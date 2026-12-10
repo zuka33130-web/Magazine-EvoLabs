@@ -1,4 +1,4 @@
-import { EvoNarrativeProfile, EvoProfileDetail, EvoLabZone } from '../types.ts';
+import { EvoNarrativeProfile, EvoProfileDetail, EvoLabZone } from '../types';
 
 export const EVO_IDENTITY = {
   title: 'EVO LABS',
