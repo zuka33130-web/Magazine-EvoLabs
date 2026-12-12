@@ -17,7 +17,11 @@ export interface ProcessCategorySnapshot {
   sessionId: string;
   sequence: number;
   error: string | null;
+  /** Bounded selection size (union of top CPU/RAM), not total active processes. */
   count: UniversalDataField<number>;
+  selectedCount: UniversalDataField<number>;
+  totalCount: UniversalDataField<number>;
+  selection: 'TOP_CPU_RAM_UNION';
   items: NormalizedProcessEntry[];
   fields: Record<string, UniversalDataField>;
 }

@@ -160,6 +160,8 @@ test('real HTTP agent: health has no credential, origin/host/token/pairing prote
   const paired = await fetch(base + '/v1/pair', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
   assert.equal(paired.status, 200); const credential = await paired.json(); assert.match(credential.sessionToken, /^[a-f0-9]{64}$/);
   const headers = { Origin: origin, 'X-Evo-Agent-Token': credential.sessionToken };
+  assert.equal((await fetch(base + '/v1/machine', { headers: { Origin: origin, 'X-Evo-Agent-Token': 'f'.repeat(64) } })).status, 401);
+  assert.equal((await fetch(base + '/v1/telemetry', { headers: { Origin: origin, Authorization: 'Bearer invalid-token' } })).status, 401);
   assert.equal((await fetch(base + '/v1/telemetry', { headers: { ...headers, Origin: 'http://localhost:4000' } })).status, 401);
   assert.equal((await fetch(base + '/v1/telemetry', { headers: { 'X-Evo-Agent-Token': credential.sessionToken } })).status, 401);
   const response = await fetch(base + '/v1/telemetry', { headers }); assert.equal(response.status, 200); const payload = await response.json();

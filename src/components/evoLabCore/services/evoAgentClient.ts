@@ -52,9 +52,9 @@ export interface AgentWindowsService {
   displayName: string;
   state: string;
   startMode: string;
-  processId: number;
+  processId: number | null;
   startName: string;
-  workingSetMb: number;
+  workingSetMb: number | null;
   experimentAllowed: boolean;
 }
 
@@ -63,6 +63,15 @@ export interface AgentServicesResponse {
   services: AgentWindowsService[];
   experimentAllowlist: string[];
   timestamp: string;
+  activeExperiment?: {
+    experimentId: string; serviceName: string; restoreAction: 'STOP' | 'START';
+    initialState: string; initialStartMode: string; autoRollbackAtUtc: string;
+  } | null;
+}
+
+export interface AgentServiceExperimentOptions {
+  autoRollbackMs?: number;
+  rollbackExperimentId?: string;
 }
 
 export interface AgentServiceExperimentResponse {
@@ -75,6 +84,32 @@ export interface AgentServiceExperimentResponse {
   message: string;
   provenance: 'SYSTEM_REPORTED';
   safety: string;
+  experimentId?: string;
+  autoRollbackAtUtc?: string | null;
+  restoredBy?: 'USER' | 'AUTO_TIMER' | 'AGENT_SHUTDOWN';
+}
+
+export type EvoCaptureErrorCode =
+  | 'AGENT_NOT_CONNECTED'
+  | 'PAIRING_REQUIRED'
+  | 'PLATFORM_UNSUPPORTED'
+  | 'CAPTURE_FAILED';
+
+export function classifyEvoCaptureError(
+  error?: unknown,
+  health?: AgentHealth | null
+): EvoCaptureErrorCode {
+  const message = String(error ?? '').toUpperCase();
+  if (message.includes('PLATFORM_UNSUPPORTED') || message.includes('PLATFORM_NOT_SUPPORTED') || health?.isWindows === false) {
+    return 'PLATFORM_UNSUPPORTED';
+  }
+  if (message.includes('PAIRING_REQUIRED') || message.includes('UNAUTHORIZED_TOKEN') || message.includes('HTTP_401')) {
+    return 'PAIRING_REQUIRED';
+  }
+  if (message.includes('AGENT_NOT_CONNECTED') || message.includes('AGENT_UNREACHABLE') || (!message && !health)) {
+    return 'AGENT_NOT_CONNECTED';
+  }
+  return 'CAPTURE_FAILED';
 }
 
 export interface AgentMachineImportResult {
@@ -83,7 +118,7 @@ export interface AgentMachineImportResult {
   rawPayload?: any;
   health?: AgentHealth;
   error?: string;
-  errorCode?: 'PAIRING_REQUIRED' | 'AGENT_NOT_CONNECTED' | 'HANDSHAKE_FAILED' | 'INVENTORY_QUERY_FAILED' | 'INVALID_PAYLOAD';
+  errorCode?: 'PAIRING_REQUIRED' | 'AGENT_NOT_CONNECTED' | 'PLATFORM_UNSUPPORTED' | 'HANDSHAKE_FAILED' | 'INVENTORY_QUERY_FAILED' | 'INVALID_PAYLOAD';
   stage?: 'HEALTH_CHECK' | 'HANDSHAKE' | 'MACHINE_QUERY' | 'VALIDATION' | 'ADAPTATION' | 'PERSISTENCE' | 'COMPLETED';
 }
 
@@ -130,6 +165,7 @@ export class EvoAgentClient {
 
     const health = await this.pingAgent(timeoutMs);
     if (!health || health.status !== 'OK') throw new Error('AGENT_NOT_CONNECTED: iniciá EVO Local Agent en 127.0.0.1:43921.');
+    if (!health.isWindows) throw new Error(`PLATFORM_UNSUPPORTED: EVO Local Agent requiere Windows nativo; plataforma actual ${health.platform}.`);
     if (health.pairingRequired === undefined) throw new Error('AGENT_UPDATE_REQUIRED: actualizá el agente a 1.1.0; health antiguo no permite emparejamiento seguro.');
     throw new Error('PAIRING_REQUIRED: ingresá el código de la consola del agente en ANALIZAR MI PC → Observabilidad.');
   }
@@ -187,13 +223,24 @@ export class EvoAgentClient {
           stage: 'HEALTH_CHECK',
         };
       }
+      if (!health.isWindows) {
+        return {
+          success: false,
+          error: `PLATFORM_UNSUPPORTED: el inventario CIM/WMI requiere Windows nativo (${health.platform}).`,
+          errorCode: 'PLATFORM_UNSUPPORTED',
+          stage: 'HEALTH_CHECK',
+          health,
+        };
+      }
       token = await this.ensureHandshake(2000);
     } catch (error) {
+      const code = classifyEvoCaptureError(error, health);
       return {
         success: false,
         error: error instanceof Error ? error.message : 'AGENT_NOT_CONNECTED',
-        errorCode: error instanceof Error && error.message.includes('PAIRING_REQUIRED') ? 'PAIRING_REQUIRED' : 'HANDSHAKE_FAILED',
+        errorCode: code === 'CAPTURE_FAILED' ? 'HANDSHAKE_FAILED' : code,
         stage: 'HEALTH_CHECK',
+        health,
       };
     }
 
@@ -214,10 +261,11 @@ export class EvoAgentClient {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        if (response.status === 401) this.resetSessionToken();
         return {
           success: false,
           error: errorData.message || `ERROR EN /v1/machine: HTTP ${response.status} en EVO Local Agent.`,
-          errorCode: 'INVENTORY_QUERY_FAILED',
+          errorCode: response.status === 401 ? 'PAIRING_REQUIRED' : 'INVENTORY_QUERY_FAILED',
           stage: 'MACHINE_QUERY',
           health,
         };
@@ -442,10 +490,13 @@ export class EvoAgentClient {
    */
   public static async applyServiceExperiment(
     serviceName: string,
-    action: 'STOP' | 'START'
-  ): Promise<AgentServiceExperimentResponse | null> {
+    action: 'STOP' | 'START',
+    options: AgentServiceExperimentOptions = {}
+  ): Promise<AgentServiceExperimentResponse> {
+    const token = await this.ensureHandshake(1800);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
-      const token = await this.ensureHandshake(1800);
       const response = await fetch(`${this.AGENT_BASE_URL}/v1/services/experiment`, {
         method: 'POST',
         headers: {
@@ -453,12 +504,16 @@ export class EvoAgentClient {
           'Content-Type': 'application/json',
           'X-Evo-Agent-Token': token,
         },
-        body: JSON.stringify({ serviceName, action }),
+        body: JSON.stringify({ serviceName, action, ...options }),
+        signal: controller.signal,
       });
-      if (!response.ok) return null;
-      return await response.json();
-    } catch {
-      return null;
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.success) {
+        throw new Error(String(payload?.message || payload?.error || `SERVICE_EXPERIMENT_HTTP_${response.status}`));
+      }
+      return payload as AgentServiceExperimentResponse;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 }

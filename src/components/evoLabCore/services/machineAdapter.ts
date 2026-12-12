@@ -9,6 +9,20 @@ import { UserHardwarePassport } from '../../../types';
 import { WindowsDetectionService } from './windowsDetectionService';
 
 export class MachineAdapter {
+  private static numberOrNull(...values: unknown[]): number | null {
+    for (const value of values) {
+      if (value === null || value === undefined || value === '') continue;
+      const parsed = typeof value === 'number' ? value : Number(value);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    return null;
+  }
+
+  private static positiveOrNull(...values: unknown[]): number | null {
+    const value = this.numberOrNull(...values);
+    return value !== null && value > 0 ? value : null;
+  }
+
   /**
    * Builds an empty machine where every unproven field is strictly UNKNOWN
    */
@@ -23,7 +37,7 @@ export class MachineAdapter {
       motherboard: {
         model: 'UNKNOWN',
         socket: 'UNKNOWN',
-        ramSlots: 0,
+        ramSlots: null,
         ramType: 'UNKNOWN',
         pcieGen: 'UNKNOWN',
         formFactor: 'UNKNOWN',
@@ -32,40 +46,40 @@ export class MachineAdapter {
       cpu: {
         model: 'UNKNOWN',
         socket: 'UNKNOWN',
-        cores: 0,
-        threads: 0,
-        tdpW: 0,
-        hasIGPU: false,
+        cores: null,
+        threads: null,
+        tdpW: null,
+        hasIGPU: null,
         provenance: 'UNKNOWN',
       },
       ram: {
-        sizeGb: 0,
-        configuredSpeedMts: 0,
+        sizeGb: null,
+        configuredSpeedMts: null,
         type: 'UNKNOWN',
-        channels: 0,
+        channels: null,
         provenance: 'UNKNOWN',
       },
       gpu: {
         model: 'UNKNOWN',
-        vramGb: 0,
-        isDedicated: false,
-        powerW: 0,
+        vramGb: null,
+        isDedicated: null,
+        powerW: null,
         provenance: 'UNKNOWN',
       },
       storage: {
         model: 'UNKNOWN',
         type: 'UNKNOWN',
-        capacityGb: 0,
+        capacityGb: null,
         provenance: 'UNKNOWN',
       },
       psu: {
-        wattageW: 0,
+        wattageW: null,
         rating: 'UNKNOWN',
         provenance: 'UNKNOWN',
       },
       cooling: {
         type: 'UNKNOWN',
-        tdpCapacityW: 0,
+        tdpCapacityW: null,
         provenance: 'UNKNOWN',
       },
       chassis: {
@@ -74,13 +88,13 @@ export class MachineAdapter {
         provenance: 'UNKNOWN',
       },
       fans: {
-        count: 0,
-        sizeMm: 0,
+        count: null,
+        sizeMm: null,
         provenance: 'UNKNOWN',
       },
       display: {
         resolution: 'UNKNOWN',
-        refreshHz: 0,
+        refreshHz: null,
         provenance: 'UNKNOWN',
       },
     };
@@ -181,7 +195,7 @@ export class MachineAdapter {
       raw.status === 503 ||
       raw.code === 'PLATFORM_NOT_SUPPORTED' ||
       raw.code === 'UNAUTHORIZED_TOKEN' ||
-      raw.code === 'AUTODETECTION_FAILED' ||
+      ['PLATFORM_UNSUPPORTED', 'AGENT_NOT_CONNECTED', 'PAIRING_REQUIRED', 'CAPTURE_FAILED', 'AUTODETECTION_FAILED'].includes(raw.code) ||
       raw.hardware === null
     ) {
       throw new Error(String(raw.message || raw.error || raw.code || 'AUTODETECTION_FAILED'));
@@ -192,8 +206,9 @@ export class MachineAdapter {
       typeof cpuModelRaw === 'string' &&
       cpuModelRaw.trim().length > 0 &&
       cpuModelRaw.trim().toUpperCase() !== 'UNKNOWN';
-    const ramTotalNum = Number(raw.ram?.totalCapacityGB ?? raw.ram?.sizeGb ?? raw.RAM?.TotalGB ?? 0);
-    const hasRam = Number.isFinite(ramTotalNum) && ramTotalNum > 0;
+    const ramTotalNum = this.positiveOrNull(raw.ram?.totalCapacityGB, raw.ram?.sizeGb, raw.RAM?.TotalGB);
+    const hasRamCapacity = ramTotalNum !== null;
+    const hasRam = hasRamCapacity;
     const hasGpu = Array.isArray(raw.gpu)
       ? raw.gpu.some((g: any) => typeof (g?.name ?? g?.model) === 'string' && (g.name ?? g.model).trim() !== '' && (g.name ?? g.model).trim().toUpperCase() !== 'UNKNOWN')
       : Boolean(
@@ -213,10 +228,10 @@ export class MachineAdapter {
       Timestamp: raw.timestamp || new Date().toISOString(),
       CPU: {
         Model: raw.cpu?.name || raw.cpu?.model || 'UNKNOWN',
-        Cores: raw.cpu?.numberOfCores ?? raw.cpu?.cores ?? 0,
-        LogicalProcessors: raw.cpu?.numberOfLogicalProcessors ?? raw.cpu?.threads ?? 0,
-        MaxClockMhz: raw.cpu?.maxClockSpeedMhz ?? raw.cpu?.maxClockMhz ?? undefined,
-        CurrentClockMhz: raw.cpu?.currentClockSpeedMhz ?? raw.cpu?.currentClockMhz ?? undefined,
+        Cores: this.positiveOrNull(raw.cpu?.numberOfCores, raw.cpu?.cores),
+        LogicalProcessors: this.positiveOrNull(raw.cpu?.numberOfLogicalProcessors, raw.cpu?.threads),
+        MaxClockMhz: this.positiveOrNull(raw.cpu?.maxClockSpeedMhz, raw.cpu?.maxClockMhz),
+        CurrentClockMhz: this.positiveOrNull(raw.cpu?.currentClockSpeedMhz, raw.cpu?.currentClockMhz),
       },
       Motherboard: {
         Manufacturer: raw.motherboard?.manufacturer,
@@ -229,19 +244,31 @@ export class MachineAdapter {
         ReleaseDate: raw.bios?.releaseDate,
       },
       RAM: {
-        ModulesCount: raw.ram?.modulesCount ?? (Array.isArray(raw.ram?.modules) ? raw.ram.modules.length : 0),
-        TotalGB: raw.ram?.totalCapacityGB ?? raw.ram?.sizeGb ?? (
-          Array.isArray(raw.ram?.modules)
-            ? raw.ram.modules.reduce((sum: number, m: any) => sum + (m.capacityGB || m.capacityGb || m.sizeGb || 0), 0)
-            : 0
+        ConfiguredClockMhz: this.positiveOrNull(raw.ram?.configuredSpeedMhz, raw.ram?.configuredSpeedMts),
+        SpeedMhz: this.positiveOrNull(raw.ram?.spdSpeedMhz, raw.ram?.spdSpeedMts),
+        ModulesCount: this.numberOrNull(
+          raw.ram?.modulesCount,
+          Array.isArray(raw.ram?.modules) ? raw.ram.modules.length : null
+        ),
+        TotalGB: this.positiveOrNull(
+          raw.ram?.totalCapacityGB,
+          raw.ram?.sizeGb,
+          Array.isArray(raw.ram?.modules) && raw.ram.modules.length > 0
+            ? (() => {
+                const capacities = raw.ram.modules.map((m: any) => this.positiveOrNull(m.capacityGB, m.capacityGb, m.sizeGb));
+                return capacities.every((value: number | null): value is number => value !== null)
+                  ? capacities.reduce((sum: number, value: number) => sum + value, 0)
+                  : null;
+              })()
+            : null
         ),
         Modules: Array.isArray(raw.ram?.modules)
           ? raw.ram.modules.map((m: any) => ({
-              CapacityGB: m.capacityGB ?? m.capacityGb ?? m.sizeGb ?? 0,
+              CapacityGB: this.positiveOrNull(m.capacityGB, m.capacityGb, m.sizeGb),
               Manufacturer: m.manufacturer,
               PartNumber: m.partNumber,
-              ConfiguredClockMhz: m.configuredClockSpeedMhz ?? m.configuredClockMhz ?? m.speedMhz ?? undefined,
-              SpeedMhz: m.speedMhz ?? m.configuredClockSpeedMhz ?? undefined,
+              ConfiguredClockMhz: this.positiveOrNull(m.configuredClockSpeedMhz, m.configuredClockMhz),
+              SpeedMhz: this.positiveOrNull(m.speedMhz),
               DeviceLocator: m.deviceLocator,
               BankLabel: m.bankLabel,
               SMBIOSMemoryType: m.smbiosMemoryType ?? m.SMBIOSMemoryType,
@@ -250,18 +277,18 @@ export class MachineAdapter {
       },
       GPU: Array.isArray(raw.gpu)
         ? raw.gpu.map((g: any) => {
-            const isDedicated = g.isDedicated ?? WindowsDetectionService.isDedicatedGpu(g.name || g.model || '');
+            const isDedicated = g.isDedicated ?? WindowsDetectionService.classifyGpuDedication(g.name || g.model || '');
             return {
               Model: g.name || g.model,
               DriverVersion: g.driverVersion,
-              AdapterRAM_GB: isDedicated
+              AdapterRAM_GB: isDedicated === true && g.vramReliable !== false
                 ? (g.adapterRAM_GB ?? g.vramGb ?? (g.adapterRAMBytes ? g.adapterRAMBytes / (1024 * 1024 * 1024) : null))
                 : null,
               Resolution:
                 g.currentHorizontalResolution && g.currentVerticalResolution
                   ? `${g.currentHorizontalResolution}x${g.currentVerticalResolution}`
                   : g.resolution,
-              RefreshRate: g.currentRefreshRate ?? g.refreshHz,
+              RefreshRate: this.positiveOrNull(g.currentRefreshRate, g.refreshHz),
             };
           })
         : raw.primaryGpu
@@ -269,14 +296,14 @@ export class MachineAdapter {
             {
               Model: raw.primaryGpu.name || raw.primaryGpu.model,
               DriverVersion: raw.primaryGpu.driverVersion,
-              AdapterRAM_GB: (raw.primaryGpu.isDedicated ?? WindowsDetectionService.isDedicatedGpu(raw.primaryGpu.name || raw.primaryGpu.model || ''))
+              AdapterRAM_GB: (raw.primaryGpu.isDedicated ?? WindowsDetectionService.classifyGpuDedication(raw.primaryGpu.name || raw.primaryGpu.model || '')) === true && raw.primaryGpu.vramReliable !== false
                 ? (raw.primaryGpu.adapterRAM_GB ?? raw.primaryGpu.vramGb)
                 : null,
               Resolution:
                 raw.primaryGpu.currentHorizontalResolution && raw.primaryGpu.currentVerticalResolution
                   ? `${raw.primaryGpu.currentHorizontalResolution}x${raw.primaryGpu.currentVerticalResolution}`
                   : raw.primaryGpu.resolution,
-              RefreshRate: raw.primaryGpu.currentRefreshRate ?? raw.primaryGpu.refreshHz,
+              RefreshRate: this.positiveOrNull(raw.primaryGpu.currentRefreshRate, raw.primaryGpu.refreshHz),
             },
           ]
         : [],
@@ -285,16 +312,14 @@ export class MachineAdapter {
             Model: d.model,
             Interface: d.interfaceType || d.interface,
             MediaType: d.mediaType,
-            SizeGB: d.sizeGB ?? d.capacityGb ?? (d.sizeBytes ? d.sizeBytes / (1024 * 1024 * 1024) : null),
+            SizeGB: this.positiveOrNull(d.sizeGB, d.capacityGb, d.sizeBytes ? d.sizeBytes / (1024 * 1024 * 1024) : null),
           }))
         : [],
-      Network: Array.isArray(raw.network)
-        ? raw.network.map((n: any) => ({
-            Name: n.name,
-            AdapterType: n.adapterType,
-            ConnectionID: n.netConnectionID,
-          }))
-        : [],
+      Network: (Array.isArray(raw.network) ? raw.network : raw.network ? [raw.network] : []).map((n: any) => ({
+        Name: n.name ?? n.Name,
+        AdapterType: n.adapterType ?? n.AdapterType,
+        ConnectionID: n.netConnectionID ?? n.ConnectionID,
+      })),
       OS: {
         Edition: raw.os?.caption || raw.os?.name,
         Version: raw.os?.version,
@@ -304,6 +329,7 @@ export class MachineAdapter {
     };
 
     const machine = WindowsDetectionService.buildMachineFromTelemetry(formattedTelemetry);
+    machine.machineType = undefined;
     machine.source = 'AUTODETECT';
     machine.notes = 'Telemetría capturada directamente por EVO Local Agent (Windows CIM/WMI nativo en 127.0.0.1:43921).';
     return machine;
@@ -314,10 +340,24 @@ export class MachineAdapter {
    * Strictly respects: no invented PSU, cooler, case, fans, channels, or VRAM.
    */
   static fromDetectedHardware(rawTelemetry: any): Machine {
-    if (!rawTelemetry) {
+    if (
+      !rawTelemetry ||
+      typeof rawTelemetry !== 'object' ||
+      rawTelemetry.error ||
+      rawTelemetry.hardware === null ||
+      ['PLATFORM_NOT_SUPPORTED', 'PLATFORM_UNSUPPORTED', 'AGENT_NOT_CONNECTED', 'PAIRING_REQUIRED'].includes(rawTelemetry.code)
+    ) {
       return this.createBlankMachine();
     }
-    return WindowsDetectionService.buildMachineFromTelemetry(rawTelemetry);
+    try {
+      return this.fromAgentPayload(WindowsDetectionService.toAgentInventoryPayload(rawTelemetry));
+    } catch {
+      return this.createBlankMachine();
+    }
+  }
+
+  static normalizeAgentPayload(rawTelemetry: any): any {
+    return WindowsDetectionService.toAgentInventoryPayload(rawTelemetry);
   }
 
   /**

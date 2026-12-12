@@ -21,7 +21,11 @@ import { WindowsServicesExperimentManager } from './windowsServices.js';
 import { AgentHealthResponse } from './types.js';
 
 const HOST: string = '127.0.0.1';
-const PORT: number = 43921;
+const PORT = Number(process.env.EVO_AGENT_PORT ?? 43921);
+if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535) {
+  console.error('[FATAL] EVO_AGENT_PORT debe ser un puerto TCP válido (1024–65535).');
+  process.exit(1);
+}
 
 // Guard against misconfiguration: MUST NOT listen on 0.0.0.0
 if (HOST.startsWith('0.0.0.0')) {
@@ -195,8 +199,9 @@ const server = http.createServer(async (req, res) => {
         res.end(
           JSON.stringify(
             {
-              error: 'AUTODETECTION_FAILED',
-              code: 'PLATFORM_NOT_SUPPORTED',
+              error: 'PLATFORM_UNSUPPORTED (PLATFORM_NOT_SUPPORTED)',
+              code: 'PLATFORM_UNSUPPORTED',
+              legacyCode: 'PLATFORM_NOT_SUPPORTED',
               message:
                 'EVO Local Agent requiere Windows nativo para consultar proveedores CIM/WMI (Win32_*).',
               platform: process.platform,
@@ -219,6 +224,7 @@ const server = http.createServer(async (req, res) => {
           JSON.stringify(
             {
               error: 'AUTODETECTION_FAILED',
+              code: 'CAPTURE_FAILED',
               message: err?.message || 'Error al recolectar inventario.',
               hardware: null,
             },
@@ -272,6 +278,7 @@ const server = http.createServer(async (req, res) => {
             provenance: 'SYSTEM_REPORTED',
             services,
             experimentAllowlist: WindowsServicesExperimentManager.getAllowedExperimentServices(),
+            activeExperiment: windowsServicesManager.getActiveExperiment(),
             timestamp: new Date().toISOString(),
           },
           null,
@@ -300,7 +307,11 @@ const server = http.createServer(async (req, res) => {
       try {
         const result = await windowsServicesManager.applyExperiment(
           serviceName,
-          action as 'STOP' | 'START'
+          action as 'STOP' | 'START',
+          {
+            autoRollbackMs: body?.autoRollbackMs === undefined ? undefined : Number(body.autoRollbackMs),
+            rollbackExperimentId: typeof body?.rollbackExperimentId === 'string' ? body.rollbackExperimentId : undefined,
+          }
         );
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(
@@ -316,7 +327,11 @@ const server = http.createServer(async (req, res) => {
           )
         );
       } catch (err: any) {
-        const status = String(err?.message || '').includes('SERVICE_NOT_ALLOWLISTED') ? 403 : 500;
+        const message = String(err?.message || 'SERVICE_EXPERIMENT_FAILED');
+        const status = message.includes('SERVICE_NOT_ALLOWLISTED') ? 403
+          : message.includes('PLATFORM_NOT_SUPPORTED') ? 503
+          : /EXPERIMENT_ALREADY_ACTIVE|SERVICE_ALREADY|SERVICE_TRANSITIONAL/.test(message) ? 409
+          : /INVALID_|LEASE_|SERVICE_NOT_FOUND/.test(message) ? 400 : 500;
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({

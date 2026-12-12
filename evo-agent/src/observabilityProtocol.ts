@@ -30,6 +30,9 @@ export interface ObservabilityFrame {
   platform: string;
   samples: TelemetrySample[];
   processes: ResourceProcess[];
+  /** Total CIM process instances; `processes` is only the bounded top-CPU/top-RAM union. */
+  processTotalCount?: number | null;
+  processSelection?: 'TOP_CPU_RAM_UNION';
   processError: string | null;
 }
 export const METRICS: Record<string, { label: string; unit: MetricUnit; source: string }> = {

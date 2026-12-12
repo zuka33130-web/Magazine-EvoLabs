@@ -56,12 +56,19 @@ export class OptimizationEngine {
     });
 
     // 2. RAM XMP/EXPO Latency Experiment
-    if (machine.ram.configuredSpeedMts < 4800 && machine.ram.type !== 'DDR5') {
+    const configuredMts = machine.ram.configuredSpeedMts;
+    const spdMts = machine.ram.spdSpeedMts;
+    const ramChannels = machine.ram.channels;
+    if (
+      configuredMts !== null && configuredMts > 0 &&
+      spdMts !== null && spdMts !== undefined && spdMts > configuredMts &&
+      ramChannels !== null && ramChannels > 0
+    ) {
       experiments.push({
         id: 'opt-ram-xmp',
         name: 'Activación de Perfil de Memoria XMP / EXPO en BIOS',
         targetSubsystem: 'ram',
-        descriptionEs: 'Cargar el perfil de frecuencias y latencias calibrado por el fabricante de la RAM en lugar de la especificación básica JEDEC (ej: pasar de 2133 MT/s a 3200 MT/s).',
+        descriptionEs: `Verificar en BIOS si el perfil XMP/EXPO del módulo permite alcanzar su velocidad SPD reportada (${spdMts} MT/s) frente a los ${configuredMts} MT/s configurados. Requiere medición posterior; no se da por aplicado desde el navegador.`,
         riskLevel: 'LOW',
         reversibility: {
           isReversible: true,
@@ -71,7 +78,7 @@ export class OptimizationEngine {
           id: `ev-ram-before-${Date.now()}`,
           subsystem: 'ram',
           metricName: 'Ancho de Banda Teórico de Memoria',
-          value: Math.round((machine.ram.configuredSpeedMts * 64 * 2) / 8 / 1000 * 10) / 10,
+          value: Math.round((configuredMts * 8 * ramChannels) / 1000 * 10) / 10,
           unit: 'GB/s',
           provenance: 'DERIVED',
           source: 'Frecuencia Efectiva de Bus DRAM',

@@ -6,6 +6,7 @@
 export type DataProvenance =
   | 'MEASURED'
   | 'SYSTEM_REPORTED'
+  | 'BROWSER_REPORTED'
   | 'CALCULATED'
   | 'ESTIMATED'
   | 'SIMULATED'
@@ -76,7 +77,11 @@ export function createDataField<T>(params: CreateDataFieldParams<T>): UniversalD
     source: params.source || 'UNKNOWN',
     provenance: hasValue ? params.provenance : 'UNKNOWN',
     capturedAtUtc,
-    validity: params.validity ?? (hasValue ? 'VALID' : 'UNKNOWN'),
+    validity: hasValue
+      ? params.validity ?? 'VALID'
+      : params.validity && params.validity !== 'VALID'
+      ? params.validity
+      : 'UNKNOWN',
     errorMessage: params.errorMessage ?? (hasValue ? null : 'DATA_UNAVAILABLE'),
     ...(params.category ? { category: params.category } : {}),
     ...(params.sequence !== undefined ? { sequence: params.sequence } : {}),

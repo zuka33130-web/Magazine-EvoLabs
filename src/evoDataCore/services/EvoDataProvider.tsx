@@ -134,6 +134,13 @@ export const EvoDataProvider: React.FC<EvoDataProviderProps> = ({
       getNetwork: (opts) => core.getNetwork(opts),
       getServices: (opts) => core.getServices(opts),
       getSnapshot: (opts) => core.getSnapshot(opts),
+      getTelemetryHistory: () => core.getTelemetryHistory(),
+      getSnapshotHistory: () => core.getSnapshotHistory(),
+      applyServiceExperiment: async (serviceName, action, options) => {
+        const response = await core.applyServiceExperiment(serviceName, action, options);
+        syncState();
+        return response;
+      },
       checkConnection,
       pairAgent,
       disconnectAgent,
@@ -146,6 +153,7 @@ export const EvoDataProvider: React.FC<EvoDataProviderProps> = ({
       autoRefreshEnabled,
       refresh,
       core,
+      syncState,
       checkConnection,
       pairAgent,
       disconnectAgent,

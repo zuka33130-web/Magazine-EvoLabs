@@ -68,9 +68,9 @@ function toAgentServices(snap: ServicesCategorySnapshot | null): AgentWindowsSer
     displayName: item.displayName,
     state: item.state.value ?? 'Unknown',
     startMode: item.startMode.value ?? 'Unknown',
-    processId: item.processId.value ?? 0,
+    processId: item.processId.value,
     startName: item.startName.value ?? 'Unknown',
-    workingSetMb: item.workingSetMb.value ?? 0,
+    workingSetMb: item.workingSetMb.value,
     experimentAllowed: item.experimentAllowed,
   }));
 }
@@ -1492,8 +1492,8 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                     Estado real:{' '}
                     <strong className="text-white">{selectedRealService?.state || 'UNKNOWN'}</strong>
                     {' · '}Inicio: <strong className="text-white">{selectedRealService?.startMode || 'UNKNOWN'}</strong>
-                    {' · '}PID: <strong className="text-white">{selectedRealService?.processId || 0}</strong>
-                    {' · '}Working Set: <strong className="text-white">{selectedRealService?.workingSetMb || 0} MB</strong>
+                    {' · '}PID: <strong className="text-white">{selectedRealService?.processId ?? 'UNKNOWN'}</strong>
+                    {' · '}Working Set: <strong className="text-white">{selectedRealService?.workingSetMb === null || selectedRealService?.workingSetMb === undefined ? 'UNKNOWN' : `${selectedRealService.workingSetMb} MB`}</strong>
                   </div>
 
                   <button

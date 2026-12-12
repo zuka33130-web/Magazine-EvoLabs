@@ -178,8 +178,9 @@ type MainIntention =
 type LabSubTab = 'todos' | 'guiados' | 'simuladores' | 'experimentos' | 'casos';
 const EvoObservabilityCenter = lazy(() => import('../observability/EvoObservabilityCenter'));
 const EvoDataCoreMonitor = lazy(() => import('../observability/EvoDataCoreMonitor'));
+const EvoEvidenceLab = lazy(() => import('../observability/EvoEvidenceLab'));
 
-type DiagnoseSubTab = 'expedientes' | 'consola' | 'pcb' | 'sectores' | 'observability' | 'datacore';
+type DiagnoseSubTab = 'expedientes' | 'consola' | 'pcb' | 'sectores' | 'observability' | 'datacore' | 'evidence';
 
 const ToolMicrovisual: React.FC<{ toolId: string; actionKey: string; simpleName: string; accentColor: string }> = ({
   toolId,
@@ -510,7 +511,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   }, [activeIntention]);
 
   const hasSubView =
-    (activeIntention === 'diagnosticar' && (diagnoseTab === 'observability' || diagnoseTab === 'datacore')) ||
+    (activeIntention === 'diagnosticar' && ['observability', 'datacore', 'evidence'].includes(diagnoseTab)) ||
     practiceLabId !== null ||
     selectedTomeProfile !== null ||
     selectedLevelNumber !== null ||
@@ -594,7 +595,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           setIsBuildArchitectOpen(false);
           return true;
         }
-        if (activeIntention === 'diagnosticar' && (diagnoseTab === 'observability' || diagnoseTab === 'datacore')) {
+        if (activeIntention === 'diagnosticar' && ['observability', 'datacore', 'evidence'].includes(diagnoseTab)) {
           setDiagnoseTab('expedientes');
           return true;
         }
@@ -1743,6 +1744,13 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               <span className="block text-sm font-bold text-cyan-300">EVO DATA CORE MONITOR →</span>
               <span className="block mt-1 text-xs text-slate-300">Núcleo centralizado · caché UTC, procedencia, campos UNKNOWN e inspector JSON</span>
             </button>
+
+            <button type="button" onClick={() => setDiagnoseTab('evidence')}
+              className="w-full text-left p-4 rounded-xl bg-[#15201d] border border-emerald-500/40 text-slate-100 hover:bg-[#1b2c27] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300 cursor-pointer md:col-span-2"
+              aria-expanded={diagnoseTab === 'evidence'}>
+              <span className="block text-sm font-bold text-emerald-300">LABORATORIO DE EVIDENCIA A–D →</span>
+              <span className="block mt-1 text-xs text-slate-300">Inventario con procedencia · LIVE UTC · diagnóstico explicado · A/B real reversible</span>
+            </button>
           </div>
           {diagnoseTab === 'observability' ? (
             <Suspense fallback={<p role="status">Cargando centro de observabilidad…</p>}>
@@ -1751,6 +1759,10 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           ) : diagnoseTab === 'datacore' ? (
             <Suspense fallback={<p role="status">Cargando EVO Data Core Monitor…</p>}>
               <EvoDataCoreMonitor onBack={() => setDiagnoseTab('expedientes')} />
+            </Suspense>
+          ) : diagnoseTab === 'evidence' ? (
+            <Suspense fallback={<p role="status">Cargando laboratorio de evidencia…</p>}>
+              <EvoEvidenceLab onBack={() => setDiagnoseTab('expedientes')} />
             </Suspense>
           ) : <>
           {/* Banner Principal: ACÁ NO SIMULAMOS. ACÁ ANALIZAMOS TU EQUIPO. */}

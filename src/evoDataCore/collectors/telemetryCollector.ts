@@ -67,7 +67,7 @@ export class TelemetryCollector {
     }
 
     if (!health.isWindows) {
-      const err = `PLATFORM_NOT_SUPPORTED: plataforma ${health.platform} no soporta contadores CIM de Windows.`;
+      const err = `PLATFORM_UNSUPPORTED (PLATFORM_NOT_SUPPORTED): plataforma ${health.platform} no soporta contadores CIM de Windows.`;
       const unavailable = createUnavailableTelemetryBundle(err, { ...params, nowMs }, 'UNAVAILABLE');
       return { ...unavailable, health, error: err };
     }

@@ -50,7 +50,7 @@ export interface MachineMotherboard {
   model: string;
   socket: string;
   chipset?: string;
-  ramSlots: number;
+  ramSlots: number | null;
   ramType: 'DDR4' | 'DDR5' | 'DDR3' | 'UNKNOWN';
   pcieGen: string; // ej: "PCIe 4.0", "PCIe 5.0"
   formFactor: 'ATX' | 'Micro-ATX' | 'Mini-ITX' | 'Laptop' | 'UNKNOWN';
@@ -61,43 +61,45 @@ export interface MachineMotherboard {
 export interface MachineCPU {
   model: string;
   socket: string;
-  cores: number;
-  threads: number;
+  cores: number | null;
+  threads: number | null;
   pCores?: number;
   eCores?: number;
   baseClockGhz?: number;
   boostClockGhz?: number;
-  tdpW: number;
-  hasIGPU: boolean;
+  tdpW: number | null;
+  hasIGPU: boolean | null;
+  hasIGPUProvenance?: EpistemicProvenance;
   provenance: EpistemicProvenance;
   source?: string;
 }
 
 export interface MachineRAM {
-  sizeGb: number;
-  configuredSpeedMts: number;
-  spdSpeedMts?: number;
+  sizeGb: number | null;
+  configuredSpeedMts: number | null;
+  spdSpeedMts?: number | null;
   type: 'DDR4' | 'DDR5' | 'DDR3' | 'UNKNOWN';
-  channels: number; // 0 = UNKNOWN, 1 = Single, 2 = Dual
-  slotsUsed?: number;
-  totalSlots?: number;
+  channels: number | null; // null + UNKNOWN si no hay evidencia; 0 sólo si fue medido/reportado
+  slotsUsed?: number | null;
+  totalSlots?: number | null;
   provenance: EpistemicProvenance;
   source?: string;
 }
 
 export interface MachineGPU {
   model: string;
-  vramGb: number;
-  isDedicated: boolean;
+  vramGb: number | null;
+  isDedicated: boolean | null;
+  isDedicatedProvenance?: EpistemicProvenance;
   pcieGen?: string;
-  powerW: number;
+  powerW: number | null;
   provenance: EpistemicProvenance;
   source?: string;
 }
 
 export interface MachineStorage {
   type: 'NVMe M.2' | 'SATA SSD' | 'HDD' | 'UNKNOWN';
-  capacityGb: number;
+  capacityGb: number | null;
   model?: string;
   healthPct?: number;
   provenance: EpistemicProvenance;
@@ -105,7 +107,7 @@ export interface MachineStorage {
 }
 
 export interface MachinePSU {
-  wattageW: number;
+  wattageW: number | null;
   rating?: string; // ej: "80+ Bronze", "80+ Gold", "OEM Laptop"
   provenance: EpistemicProvenance;
   source?: string;
@@ -114,14 +116,15 @@ export interface MachinePSU {
 export interface MachineCooling {
   model?: string;
   type: 'Stock Fan' | 'Air Tower' | 'AIO Liquid 240mm' | 'AIO Liquid 360mm' | 'Laptop Vapor Chamber' | 'UNKNOWN';
-  tdpCapacityW: number;
+  tdpCapacityW: number | null;
   provenance: EpistemicProvenance;
   source?: string;
 }
 
 export interface MachineDisplay {
   resolution: string; // ej: "1920x1080", "2560x1440"
-  refreshHz: number;
+  refreshHz: number | null;
+  refreshProvenance?: EpistemicProvenance;
   provenance: EpistemicProvenance;
   source?: string;
 }
@@ -139,8 +142,8 @@ export interface MachineCase {
 
 export interface MachineFans {
   model?: string;
-  count: number;
-  sizeMm: number;
+  count: number | null;
+  sizeMm: number | null;
   rgb?: boolean;
   provenance: EpistemicProvenance;
   source?: string;
@@ -331,11 +334,11 @@ export interface Machine {
     model: string;
     manufacturer?: string;
     partNumber?: string;
-    capacityGb?: number;
-    sizeGb: number;
-    speedMts: number;
-    configuredClockSpeedMts?: number;
-    configuredClockSpeed?: number;
+    capacityGb?: number | null;
+    sizeGb: number | null;
+    speedMts: number | null;
+    configuredClockSpeedMts?: number | null;
+    configuredClockSpeed?: number | null;
     deviceLocator?: string;
     bankLabel?: string;
     type: 'DDR4' | 'DDR5' | 'DDR3' | 'UNKNOWN';
@@ -345,7 +348,7 @@ export interface Machine {
   }[];
   storageDrives?: {
     model: string;
-    capacityGb: number;
+    capacityGb: number | null;
     type: 'NVMe M.2' | 'SATA SSD' | 'HDD' | 'UNKNOWN';
     interface?: string;
     partNumber?: string;
@@ -353,7 +356,7 @@ export interface Machine {
   monitors?: {
     model: string;
     resolution: string;
-    refreshHz: number;
+    refreshHz: number | null;
     adaptiveSync?: string;
     connectionType?: string;
   }[];

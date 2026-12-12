@@ -1525,11 +1525,14 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
 
                 {/* 4 Physical Slots */}
                 {[
-                  { id: 'DIMM_A1', x: 605, pop: isDualChannel, name: 'A1' },
-                  { id: 'DIMM_A2', x: 640, pop: true, name: 'A2' },
-                  { id: 'DIMM_B1', x: 675, pop: false, name: 'B1' },
-                  { id: 'DIMM_B2', x: 710, pop: isDualChannel, name: 'B2' },
-                ].map((slot) => (
+                  { id: 'DIMM_A1', x: 605, name: 'A1' },
+                  { id: 'DIMM_A2', x: 640, name: 'A2' },
+                  { id: 'DIMM_B1', x: 675, name: 'B1' },
+                  { id: 'DIMM_B2', x: 710, name: 'B2' },
+                ].map((slot, slotIndex) => {
+                  const reportedModule = machine.ramModules?.[slotIndex];
+                  const slotKnown = Array.isArray(machine.ramModules);
+                  return (
                   <g key={slot.id}>
                     {/* Slot casing */}
                     <rect x={slot.x} y="110" width="24" height="160" fill="#18181b" stroke="#3f3f46" strokeWidth="1" rx="2" />
@@ -1538,24 +1541,25 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                     <rect x={slot.x - 1} y="268" width="26" height="6" fill="#e4e4e7" rx="1" />
 
                     {/* Installed Stick */}
-                    {slot.pop ? (
+                    {reportedModule ? (
                       <g>
                         <rect x={slot.x + 2} y="114" width="20" height="152" fill="#042f2e" stroke="#10b981" strokeWidth="1" rx="2" />
                         <line x1={slot.x + 12} y1="120" x2={slot.x + 12} y2="260" stroke="#059669" strokeWidth="2" strokeDasharray="3 3" />
                         <text x={slot.x + 4} y="190" fill="#6ee7b7" fontSize="7" fontWeight="black" transform={`rotate(-90 ${slot.x + 4} 190)`}>
-                          {machine.ram.sizeGb / (isDualChannel ? 2 : 1)}GB
+                          {reportedModule.capacityGb ?? reportedModule.sizeGb ?? 'UNKNOWN'}GB
                         </text>
                       </g>
                     ) : (
                       <text x={slot.x + 6} y="195" fill="#52525b" fontSize="6" transform={`rotate(-90 ${slot.x + 6} 195)`}>
-                        VACÍO
+                        {slotKnown ? 'VACÍO' : 'SIN DATOS'}
                       </text>
                     )}
                     <text x={slot.x + 5} y="285" fill="#94a3b8" fontSize="7" fontWeight="bold">
                       {slot.name}
                     </text>
                   </g>
-                ))}
+                  );
+                })}
 
                 {/* Compact HUD for RAM */}
                 <text x="598" y="300" fill="#ffffff" fontSize="8" fontWeight="bold">
@@ -1913,12 +1917,12 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                     {activeSubsystem === 'CPU' && (machine.cpu.cores > 0 ? `${machine.cpu.cores} Cores ${machine.cpu.tdpW > 0 ? `/ ${machine.cpu.tdpW}W TDP` : ''}` : (machine.cpu.model !== 'UNKNOWN' ? machine.cpu.model : 'CPU: UNKNOWN'))}
                     {activeSubsystem === 'RAM' && (machine.ram.sizeGb > 0 ? `${machine.ram.sizeGb} GB @ ${machine.ram.configuredSpeedMts > 0 ? `${machine.ram.configuredSpeedMts} MT/s` : 'UNKNOWN'}` : 'RAM: UNKNOWN')}
                     {activeSubsystem === 'GPU' && (machine.gpu.model !== 'UNKNOWN' ? `${machine.gpu.model} ${machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb}GB` : ''}` : 'GPU: UNKNOWN')}
-                    {activeSubsystem === 'VRAM' && (machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB GDDR6/X` : 'VRAM: UNKNOWN')}
+                    {activeSubsystem === 'VRAM' && (machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB (tipo VRAM no expuesto)` : 'VRAM: UNKNOWN')}
                     {activeSubsystem === 'STORAGE' && (machine.storage.capacityGb > 0 ? `${machine.storage.capacityGb} GB ${machine.storage.type}` : 'STORAGE: UNKNOWN')}
-                    {activeSubsystem === 'PSU' && (machine.psu.wattageW > 0 ? `${machine.psu.wattageW}W Certificada` : 'PSU: UNKNOWN')}
+                    {activeSubsystem === 'PSU' && (machine.psu.wattageW > 0 ? `${machine.psu.wattageW}W ${machine.psu.rating !== 'UNKNOWN' ? machine.psu.rating : '(certificación UNKNOWN)'}` : 'PSU: UNKNOWN')}
                     {activeSubsystem === 'COOLING' && (machine.cooling.model !== 'UNKNOWN' ? machine.cooling.model : 'COOLING: UNKNOWN')}
-                    {activeSubsystem === 'CHIPSET' && (machine.motherboard?.chipset && machine.motherboard.chipset !== 'UNKNOWN' ? `${machine.motherboard.chipset} ATX Bus Directo` : 'CHIPSET: UNKNOWN')}
-                    {activeSubsystem === 'NETWORK' && '2.5 Gbps Enlace'}
+                    {activeSubsystem === 'CHIPSET' && (machine.motherboard?.chipset && machine.motherboard.chipset !== 'UNKNOWN' ? `${machine.motherboard.chipset}${machine.motherboard.formFactor !== 'UNKNOWN' ? ` · ${machine.motherboard.formFactor}` : ''}` : 'CHIPSET: UNKNOWN')}
+                    {activeSubsystem === 'NETWORK' && (machine.network?.ethernet?.[0] || machine.network?.wifi || 'RED: UNKNOWN')}
                     {activeSubsystem === 'BUS' && (machine.motherboard?.pcieGen && machine.motherboard.pcieGen !== 'UNKNOWN' ? `${machine.motherboard.pcieGen} x16` : 'BUS: UNKNOWN')}
                   </span>
                 </div>

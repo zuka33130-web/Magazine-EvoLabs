@@ -98,6 +98,8 @@ export class AgentTelemetryManager {
       schemaVersion: EOE_SCHEMA_VERSION, agentVersion: EOE_AGENT_VERSION, sessionId: this.sessionId, sequence: ++this.sequence,
       timestampUtc: counterEnd, platform: process.platform, samples,
       processes: native ? (windows.processes || []).slice(0, 10).filter(p => Number.isInteger(p.pid) && p.pid > 0 && typeof p.name === 'string').map(p => ({ pid: p.pid, name: p.name.slice(0, 120), cpuPercent: number(p.cpuPercent), workingSetBytes: number(p.workingSetBytes) })) : [],
+      processTotalCount: native && Number.isInteger(windows.processTotalCount) && windows.processTotalCount! >= 0 ? windows.processTotalCount! : null,
+      processSelection: 'TOP_CPU_RAM_UNION',
       processError: windows.error || windows.processError || (!windows.processes?.length ? 'PROCESS_COUNTER_UNAVAILABLE' : null),
     };
     return {

@@ -476,10 +476,14 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
         powerW: 285,
         provenance: 'SIMULATED',
       },
-      psu: {
-        ...machine.psu,
-        wattageW: Math.max(750, machine.psu.wattageW),
-      },
+      psu: machine.psu.wattageW !== null && machine.psu.wattageW >= 750
+        ? machine.psu
+        : {
+            ...machine.psu,
+            wattageW: 750,
+            rating: 'UNKNOWN',
+            provenance: 'SIMULATED',
+          },
     };
 
     const upReport = EvoDigitalTwinEngine.runFullSimulation(

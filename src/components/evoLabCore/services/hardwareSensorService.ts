@@ -1,383 +1,428 @@
 // ============================================================================
-// EVO LABS DIGITAL COMPUTER LAB — NATIVE HARDWARE SENSOR SERVICE
-// Principle: "LA COMPUTADORA ENTRA PRIMERO AL LABORATORIO. NO SE ADIVINA. SE MIDE."
+// EVO LABS — BROWSER RUNTIME SENSOR SERVICE (PARTIAL, NON-INVENTORY)
+// Principle: "NO LO CREAS. COMPRUÉBALO."
+// Browser APIs describe a restricted runtime view, never a complete physical PC.
 // ============================================================================
 
-import { Machine, EpistemicProvenance } from '../types';
+import { MachineAdapter } from './machineAdapter';
+import type { EpistemicProvenance, Machine } from '../types';
 
 export interface SiliconSensorReport {
+  scope: 'BROWSER_RUNTIME_PARTIAL';
+  capturedAt: string;
   os: {
-    name: string;
-    version: string;
-    arch: string;
-    platform: string;
+    name: string | null;
+    version: string | null;
+    arch: string | null;
+    platform: string | null;
     userAgent: string;
+    provenance: EpistemicProvenance;
+    architectureProvenance: EpistemicProvenance;
   };
   cpu: {
-    logicalCores: number;
-    estimatedCores: number;
-    inferredModel: string;
-    architecture: string;
+    logicalCores: number | null;
+    /** @deprecated Nombre histórico; representa núcleos físicos y siempre es null en navegador. */
+    estimatedCores: number | null;
+    physicalCores: number | null;
+    inferredModel: string | null;
+    model: string | null;
+    architecture: string | null;
+    provenance: EpistemicProvenance;
+    modelProvenance: 'UNKNOWN';
   };
   gpu: {
-    rawRenderer: string;
-    rawVendor: string;
-    cleanModel: string;
-    isDedicated: boolean;
-    estimatedVramGb: number;
+    rawRenderer: string | null;
+    rawVendor: string | null;
+    cleanModel: string | null;
+    isDedicated: boolean | null;
+    estimatedVramGb: number | null;
+    provenance: EpistemicProvenance;
+    dedicationProvenance: 'UNKNOWN';
+    vramProvenance: 'UNKNOWN';
   };
   memory: {
-    deviceMemoryGb: number;
-    estimatedSpeedMts: number;
-    type: 'DDR4' | 'DDR5' | 'UNKNOWN';
+    deviceMemoryGb: number | null;
+    estimatedSpeedMts: number | null;
+    type: 'UNKNOWN';
+    provenance: EpistemicProvenance;
+    note: string;
   };
   display: {
-    resolution: string;
-    refreshHz: number;
-    colorDepth: number;
-    pixelRatio: number;
+    resolution: string | null;
+    refreshHz: number | null;
+    colorDepth: number | null;
+    pixelRatio: number | null;
+    resolutionProvenance: EpistemicProvenance;
+    refreshProvenance: EpistemicProvenance;
+    colorDepthProvenance: EpistemicProvenance;
+    pixelRatioProvenance: EpistemicProvenance;
+    refreshNote: string;
   };
   network: {
-    type: string;
-    downlinkMbps?: number;
-    rttMs?: number;
+    type: string | null;
+    downlinkMbps: number | null;
+    rttMs: number | null;
+    provenance: EpistemicProvenance;
+    downlinkProvenance: EpistemicProvenance;
+    rttProvenance: EpistemicProvenance;
   };
   audio: {
-    sampleRate: number;
-    channels: number;
+    sampleRate: number | null;
+    channels: number | null;
+    provenance: EpistemicProvenance;
+    channelsProvenance: EpistemicProvenance;
   };
   devices: {
-    microphonesCount: number;
-    camerasCount: number;
-    audioOutputsCount: number;
+    microphonesCount: number | null;
+    camerasCount: number | null;
+    audioOutputsCount: number | null;
+    provenance: EpistemicProvenance;
+    note: string;
   };
+}
+
+export interface BrowserSensorEnvironment {
+  navigator?: any;
+  window?: any;
+  document?: any;
+  requestAnimationFrame?: (callback: (time: number) => void) => number;
+}
+
+function finiteNonNegative(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function finitePositive(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function textOrNull(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim();
+  return clean && clean.toUpperCase() !== 'UNKNOWN' ? clean : null;
+}
+
+export function parseBrowserUserAgent(userAgent: string): {
+  name: string | null;
+  version: string | null;
+} {
+  const ua = String(userAgent || '');
+  if (/Windows/i.test(ua)) {
+    const token = ua.match(/Windows NT ([0-9.]+)/i)?.[1] ?? null;
+    return {
+      name: 'Microsoft Windows',
+      // NT 10.0 es compartido por Windows 10 y 11: no se inventa la edición comercial.
+      version: token ? `NT ${token}${token === '10.0' ? ' (UA no distingue Windows 10/11)' : ''}` : null,
+    };
+  }
+  if (/Macintosh|Mac OS X/i.test(ua)) {
+    const version = ua.match(/Mac OS X ([0-9_]+)/)?.[1]?.replace(/_/g, '.') ?? null;
+    return { name: 'Apple macOS', version };
+  }
+  if (/CrOS/i.test(ua)) return { name: 'ChromeOS', version: null };
+  if (/Android/i.test(ua)) {
+    return { name: 'Android', version: ua.match(/Android ([0-9.]+)/i)?.[1] ?? null };
+  }
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    return { name: 'Apple iOS / iPadOS', version: ua.match(/OS ([0-9_]+)/)?.[1]?.replace(/_/g, '.') ?? null };
+  }
+  if (/Linux/i.test(ua)) return { name: 'Linux', version: null };
+  return { name: null, version: null };
+}
+
+function parseReportedArchitecture(ua: string): string | null {
+  // WOW64 describe la arquitectura del proceso del navegador, no un inventario de CPU.
+  if (/\b(?:Win64|x86_64|x64)\b/i.test(ua)) return 'x86_64 (token UA)';
+  if (/\b(?:ARM64|aarch64)\b/i.test(ua)) return 'ARM64 (token UA)';
+  if (/\b(?:i686|i386|x86)\b/i.test(ua)) return 'x86 (token UA)';
+  return null;
 }
 
 export class HardwareSensorService {
   /**
-   * Samples live browser & hardware silicon telemetries with zero mock data.
+   * Devuelve exclusivamente evidencia disponible en el navegador. La Machine de
+   * compatibilidad queda INCOMPLETE/isDetected=false y no debe reemplazar el
+   * inventario principal obtenido por EVO Local Agent mediante EvoDataCore.
    */
-  static async sampleLiveSilicon(): Promise<{ report: SiliconSensorReport; machine: Machine }> {
-    // 1. OS & User Agent
-    const ua = navigator.userAgent;
-    let osName = 'Windows';
-    let osVer = '11 / 10';
-    const isWindows = /Windows/i.test(ua);
-    const isMac = /Macintosh|Mac OS X/i.test(ua);
-    const isLinux = /Linux/i.test(ua);
+  static async sampleLiveSilicon(
+    environment?: BrowserSensorEnvironment
+  ): Promise<{ report: SiliconSensorReport; machine: Machine }> {
+    const nav = environment?.navigator ?? (typeof navigator !== 'undefined' ? navigator : undefined);
+    const win = environment?.window ?? (typeof window !== 'undefined' ? window : undefined);
+    const doc = environment?.document ?? (typeof document !== 'undefined' ? document : undefined);
+    const raf = environment?.requestAnimationFrame ??
+      (typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame.bind(globalThis) : undefined);
+    const ua = String(nav?.userAgent || '');
+    const parsedOs = parseBrowserUserAgent(ua);
 
-    if (isWindows) {
-      osName = 'Microsoft Windows';
-      if (/Windows NT 10.0/i.test(ua)) osVer = '11 / 10 64-bit';
-      else if (/Windows NT 6.3/i.test(ua)) osVer = '8.1 64-bit';
-      else if (/Windows NT 6.1/i.test(ua)) osVer = '7 64-bit';
-    } else if (isMac) {
-      osName = 'Apple macOS';
-      const matchMac = ua.match(/Mac OS X ([0-9_]+)/);
-      osVer = matchMac ? matchMac[1].replace(/_/g, '.') : 'macOS';
-    } else if (isLinux) {
-      osName = 'Linux';
-      osVer = 'x86_64 Kernel';
+    let architecture = parseReportedArchitecture(ua);
+    let architectureProvenance: EpistemicProvenance = architecture ? 'BROWSER_REPORTED' : 'UNKNOWN';
+    try {
+      if (nav?.userAgentData?.getHighEntropyValues) {
+        const highEntropy = await nav.userAgentData.getHighEntropyValues(['architecture', 'bitness']);
+        const arch = textOrNull(highEntropy?.architecture);
+        const bitness = textOrNull(highEntropy?.bitness);
+        if (arch) {
+          architecture = `${arch}${bitness ? ` (${bitness}-bit)` : ''}`;
+          architectureProvenance = 'BROWSER_REPORTED';
+        }
+      }
+    } catch {
+      // Conserva únicamente el token UA si existía; nunca aplica 64-bit por defecto.
     }
 
-    const arch = /WOW64|Win64|x86_64|x64/i.test(ua) ? 'x86_64 (64-bit)' : /ARM/i.test(ua) ? 'ARM64' : '64-bit';
+    const logicalCores = finiteNonNegative(nav?.hardwareConcurrency);
+    const cpuProvenance: EpistemicProvenance = logicalCores !== null ? 'BROWSER_REPORTED' : 'UNKNOWN';
 
-    // 2. CPU Concurrency (Strict: Only actual value reported by navigator)
-    const logicalCores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 0;
-    const estimatedCores = 0; // Cores físicos no son medibles directamente desde el navegador (UNKNOWN)
-
-    // 3. WebGL GPU Extraction
-    let rawRenderer = 'Renderizador WebGL de Sistema';
-    let rawVendor = 'Fabricante WebGL';
-    let cleanGpuModel = 'UNKNOWN';
-    let isDedicatedGpu = false;
-    const estimatedVram = 0; // VRAM no es medible confiablemente desde WebGL -> 0 (UNKNOWN)
-
+    let rawRenderer: string | null = null;
+    let rawVendor: string | null = null;
+    let cleanGpuModel: string | null = null;
     try {
-      const canvas = document.createElement('canvas');
-      const gl =
-        canvas.getContext('webgl2') ||
-        canvas.getContext('webgl') ||
-        (canvas.getContext('experimental-webgl') as any);
-
+      const canvas = doc?.createElement?.('canvas');
+      const gl = canvas?.getContext?.('webgl2') || canvas?.getContext?.('webgl');
       if (gl) {
         const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
         if (debugInfo) {
-          rawRenderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || rawRenderer;
-          rawVendor = gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || rawVendor;
-        }
-
-        // Clean commercial GPU string without estimating VRAM
-        const lower = rawRenderer.toLowerCase();
-        if (lower.includes('geforce') || lower.includes('nvidia') || lower.includes('rtx') || lower.includes('gtx')) {
-          isDedicatedGpu = true;
-          const matchRtx = rawRenderer.match(/RTX\s*[0-9]{4}(\s*(Ti|SUPER))?/i);
-          const matchGtx = rawRenderer.match(/GTX\s*[0-9]{3,4}(\s*Ti)?/i);
-          if (matchRtx) {
-            cleanGpuModel = `NVIDIA GeForce ${matchRtx[0].toUpperCase()}`;
-          } else if (matchGtx) {
-            cleanGpuModel = `NVIDIA GeForce ${matchGtx[0].toUpperCase()}`;
-          } else {
-            cleanGpuModel = 'NVIDIA GeForce (Modelo Específico no expuesto)';
-          }
-        } else if (lower.includes('radeon') || lower.includes('amd')) {
-          const matchRx = rawRenderer.match(/RX\s*[0-9]{4}(\s*XT(X)?)?/i);
-          if (matchRx) {
-            isDedicatedGpu = true;
-            cleanGpuModel = `AMD Radeon ${matchRx[0].toUpperCase()}`;
-          } else {
-            cleanGpuModel = 'AMD Radeon Graphics';
-          }
-        } else if (lower.includes('arc') || lower.includes('intel')) {
-          if (lower.includes('arc')) {
-            isDedicatedGpu = true;
-            cleanGpuModel = 'Intel Arc Graphics';
-          } else if (lower.includes('iris')) {
-            cleanGpuModel = 'Intel Iris Xe Graphics';
-          } else {
-            cleanGpuModel = 'Intel UHD Graphics';
-          }
-        } else if (lower.includes('apple')) {
-          cleanGpuModel = rawRenderer.includes('M') ? `Apple Silicon (${rawRenderer})` : 'Apple Metal GPU';
+          rawRenderer = textOrNull(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL));
+          rawVendor = textOrNull(gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL));
+          // Verbatim: no se recorta ni se infiere un SKU comercial distinto.
+          cleanGpuModel = rawRenderer;
         } else {
-          cleanGpuModel = rawRenderer !== 'Renderizador WebGL de Sistema' ? rawRenderer : 'UNKNOWN';
+          // RENDERER suele ser "WebKit WebGL"/"ANGLE" y no identifica hardware físico.
+          rawRenderer = textOrNull(gl.getParameter(gl.RENDERER));
+        }
+        gl.getExtension('WEBGL_lose_context')?.loseContext?.();
+      }
+    } catch {
+      // WebGL bloqueado/no disponible => null + UNKNOWN.
+    }
+    const gpuProvenance: EpistemicProvenance = cleanGpuModel ? 'BROWSER_REPORTED' : 'UNKNOWN';
+
+    const deviceMemoryGb = finiteNonNegative(nav?.deviceMemory);
+    const width = finitePositive(win?.screen?.width);
+    const height = finitePositive(win?.screen?.height);
+    const resolution = width !== null && height !== null ? `${width}x${height}` : null;
+    const colorDepth = finiteNonNegative(win?.screen?.colorDepth);
+    const pixelRatio = finitePositive(win?.devicePixelRatio);
+    const refreshHz = await this.sampleDisplayRefreshRate(raf);
+
+    const connection = nav?.connection || nav?.mozConnection || nav?.webkitConnection || null;
+    const networkType = textOrNull(connection?.effectiveType) ?? textOrNull(connection?.type);
+    const downlinkMbps = finiteNonNegative(connection?.downlink);
+    const rttMs = finiteNonNegative(connection?.rtt);
+
+    let sampleRate: number | null = null;
+    let audioChannels: number | null = null;
+    let audioContext: any = null;
+    try {
+      const AudioContextCtor = win?.AudioContext || win?.webkitAudioContext;
+      if (AudioContextCtor) {
+        audioContext = new AudioContextCtor();
+        sampleRate = finitePositive(audioContext.sampleRate);
+        audioChannels = finiteNonNegative(audioContext.destination?.maxChannelCount);
+      }
+    } catch {
+      // Autoplay/permiso/política del navegador: desconocido, no 48000/2.
+    } finally {
+      if (audioContext?.close) await Promise.resolve(audioContext.close()).catch(() => undefined);
+    }
+
+    let microphonesCount: number | null = null;
+    let camerasCount: number | null = null;
+    let audioOutputsCount: number | null = null;
+    let devicesProvenance: EpistemicProvenance = 'UNKNOWN';
+    try {
+      if (nav?.mediaDevices?.enumerateDevices) {
+        const devices = await nav.mediaDevices.enumerateDevices();
+        if (Array.isArray(devices)) {
+          // Un 0 devuelto por una enumeración exitosa se conserva como dato real.
+          microphonesCount = devices.filter((device) => device?.kind === 'audioinput').length;
+          camerasCount = devices.filter((device) => device?.kind === 'videoinput').length;
+          audioOutputsCount = devices.filter((device) => device?.kind === 'audiooutput').length;
+          devicesProvenance = 'BROWSER_REPORTED';
         }
       }
-    } catch (e) {
-      console.warn('[HardwareSensor] WebGL GPU context query failed:', e);
-    }
-
-    // 4. Memory (deviceMemory API: strictly browser reported or 0)
-    const deviceMem = typeof navigator !== 'undefined' && (navigator as any).deviceMemory ? Number((navigator as any).deviceMemory) : 0;
-
-    // 5. Screen & Estimated Refresh Rate
-    const screenWidth = window.screen?.width || window.innerWidth;
-    const screenHeight = window.screen?.height || window.innerHeight;
-    const colorDepth = window.screen?.colorDepth || 24;
-    const pixelRatio = window.devicePixelRatio || 1;
-
-    let refreshHz = 60;
-    try {
-      refreshHz = await this.sampleDisplayRefreshRate();
     } catch {
-      refreshHz = 60;
+      // Permisos/política: los contadores quedan null, nunca mínimos 1/0/1.
     }
 
-    // 6. Network
-    const conn = (navigator as any).connection || {};
-    const networkType = conn.effectiveType || 'Banda Ancha / LAN';
-    const downlinkMbps = conn.downlink;
-    const rttMs = conn.rtt;
-
-    // 7. Audio Context
-    let sampleRate = 48000;
-    let audioChannels = 2;
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        sampleRate = ctx.sampleRate;
-        audioChannels = ctx.destination?.maxChannelCount || 2;
-        ctx.close();
-      }
-    } catch {
-      // Audio context restricted or unavailable
-    }
-
-    // 8. Media Devices enumeration
-    let mics = 1;
-    let cams = 0;
-    let speakers = 1;
-    try {
-      if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
-        const devs = await navigator.mediaDevices.enumerateDevices();
-        mics = devs.filter((d) => d.kind === 'audioinput').length || 1;
-        cams = devs.filter((d) => d.kind === 'videoinput').length;
-        speakers = devs.filter((d) => d.kind === 'audiooutput').length || 1;
-      }
-    } catch {
-      // Permission or media query restrictions
-    }
-
+    const capturedAt = new Date().toISOString();
+    const osProvenance: EpistemicProvenance = parsedOs.name ? 'BROWSER_REPORTED' : 'UNKNOWN';
     const report: SiliconSensorReport = {
+      scope: 'BROWSER_RUNTIME_PARTIAL',
+      capturedAt,
       os: {
-        name: osName,
-        version: osVer,
-        arch,
-        platform: navigator.platform || 'Win32',
+        name: parsedOs.name,
+        version: parsedOs.version,
+        arch: architecture,
+        platform: textOrNull(nav?.platform),
         userAgent: ua,
+        provenance: osProvenance,
+        architectureProvenance,
       },
       cpu: {
         logicalCores,
-        estimatedCores: 0, // Cores físicos no son medibles directamente desde el navegador (UNKNOWN)
-        inferredModel: logicalCores > 0 ? `CPU (${logicalCores} Núcleos Lógicos Concurrentes)` : 'UNKNOWN',
-        architecture: arch,
+        estimatedCores: null,
+        physicalCores: null,
+        inferredModel: null,
+        model: null,
+        architecture,
+        provenance: cpuProvenance,
+        modelProvenance: 'UNKNOWN',
       },
       gpu: {
         rawRenderer,
         rawVendor,
         cleanModel: cleanGpuModel,
-        isDedicated: isDedicatedGpu,
-        estimatedVramGb: estimatedVram,
+        isDedicated: null,
+        estimatedVramGb: null,
+        provenance: gpuProvenance,
+        dedicationProvenance: 'UNKNOWN',
+        vramProvenance: 'UNKNOWN',
       },
       memory: {
-        deviceMemoryGb: deviceMem,
-        estimatedSpeedMts: 0,
+        deviceMemoryGb,
+        estimatedSpeedMts: null,
         type: 'UNKNOWN',
+        provenance: deviceMemoryGb !== null ? 'BROWSER_REPORTED' : 'UNKNOWN',
+        note: 'navigator.deviceMemory es una aproximación limitada/capada por el navegador; no censita módulos físicos.',
       },
       display: {
-        resolution: `${screenWidth}x${screenHeight}`,
+        resolution,
         refreshHz,
         colorDepth,
         pixelRatio,
+        resolutionProvenance: resolution ? 'BROWSER_REPORTED' : 'UNKNOWN',
+        refreshProvenance: refreshHz !== null ? 'MEASURED' : 'UNKNOWN',
+        colorDepthProvenance: colorDepth !== null ? 'BROWSER_REPORTED' : 'UNKNOWN',
+        pixelRatioProvenance: pixelRatio !== null ? 'BROWSER_REPORTED' : 'UNKNOWN',
+        refreshNote: 'Cadencia de callbacks requestAnimationFrame durante la muestra; no equivale a la frecuencia máxima del panel.',
       },
       network: {
         type: networkType,
         downlinkMbps,
         rttMs,
+        provenance: networkType || downlinkMbps !== null || rttMs !== null ? 'BROWSER_REPORTED' : 'UNKNOWN',
+        // Network Information API calcula valores efectivos, no un speedtest medido por EVO.
+        downlinkProvenance: downlinkMbps !== null ? 'ESTIMATED' : 'UNKNOWN',
+        rttProvenance: rttMs !== null ? 'ESTIMATED' : 'UNKNOWN',
       },
       audio: {
         sampleRate,
         channels: audioChannels,
+        provenance: sampleRate !== null || audioChannels !== null ? 'BROWSER_REPORTED' : 'UNKNOWN',
+        channelsProvenance: audioChannels !== null ? 'BROWSER_REPORTED' : 'UNKNOWN',
       },
       devices: {
-        microphonesCount: mics,
-        camerasCount: cams,
-        audioOutputsCount: speakers,
+        microphonesCount,
+        camerasCount,
+        audioOutputsCount,
+        provenance: devicesProvenance,
+        note: 'Cantidad de dispositivos visibles para el origen y sus permisos; no inventario USB/PCI completo.',
       },
     };
 
-    // Construct Canonical Machine Entity
-    const machineId = `MCH-LIVE-${Date.now()}`;
-    const alias = `${cleanGpuModel} • ${logicalCores}c CPU (${osName})`;
+    const machine = MachineAdapter.createBlankMachine('Diagnóstico parcial del navegador');
+    const hasBrowserEvidence = Boolean(logicalCores !== null || cleanGpuModel || parsedOs.name || resolution);
+    machine.id = `MCH-BROWSER-${Date.now()}`;
+    machine.createdAt = capturedAt;
+    machine.updatedAt = capturedAt;
+    machine.source = 'AUTODETECT';
+    machine.isDetected = false;
+    machine.readyState = 'INCOMPLETE';
+    machine.overallProvenance = hasBrowserEvidence ? 'BROWSER_REPORTED' : 'UNKNOWN';
+    machine.notes =
+      'Vista parcial BROWSER_REPORTED: no es un inventario físico completo. EVO Local Agent sigue siendo la fuente principal. Modelo de CPU, núcleos físicos, VRAM, canales RAM, placa, PSU, cooler, gabinete y almacenamiento permanecen UNKNOWN/null.';
+    machine.cpu = {
+      ...machine.cpu,
+      threads: logicalCores,
+      provenance: cpuProvenance,
+      source: logicalCores !== null ? 'browser:navigator.hardwareConcurrency' : 'UNKNOWN',
+    };
+    machine.ram = {
+      ...machine.ram,
+      sizeGb: deviceMemoryGb,
+      provenance: report.memory.provenance,
+      source: deviceMemoryGb !== null ? 'browser:navigator.deviceMemory (aproximado)' : 'UNKNOWN',
+    };
+    machine.gpu = {
+      ...machine.gpu,
+      model: cleanGpuModel ?? 'UNKNOWN',
+      provenance: gpuProvenance,
+      source: cleanGpuModel ? 'browser:WEBGL_debug_renderer_info' : 'UNKNOWN',
+    };
+    machine.display = {
+      resolution: resolution ?? 'UNKNOWN',
+      refreshHz,
+      refreshProvenance: report.display.refreshProvenance,
+      provenance: resolution ? 'BROWSER_REPORTED' : refreshHz !== null ? 'MEASURED' : 'UNKNOWN',
+      source: 'browser:window.screen + requestAnimationFrame',
+    };
+    machine.os = {
+      name: parsedOs.name ? `${parsedOs.name}${parsedOs.version ? ` (${parsedOs.version})` : ''}` : 'UNKNOWN',
+      version: parsedOs.version ?? 'UNKNOWN',
+      build: architecture ?? 'UNKNOWN',
+      provenance: osProvenance,
+      source: 'browser:userAgent/userAgentData',
+    };
 
-    const machine: Machine = {
-      id: machineId,
-      alias,
-      machineType: 'DESKTOP',
-      source: 'AUTODETECT',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      isDetected: true,
-      detectedAt: new Date().toISOString(),
-      overallProvenance: 'BROWSER_REPORTED',
-      notes: `Telemetría limitada del navegador (BROWSER_REPORTED): ${logicalCores > 0 ? `${logicalCores} hilos CPU` : 'hilos UNKNOWN'}, ${deviceMem > 0 ? `${deviceMem}GB RAM (deviceMemory con tope de navegador)` : 'RAM UNKNOWN'}, ${cleanGpuModel} (${rawRenderer}), pantalla ${screenWidth}x${screenHeight}@${refreshHz}Hz. Componentes internos sin WMI/Agente marcados estrictamente como UNKNOWN.`,
-      motherboard: {
-        model: 'UNKNOWN',
-        socket: 'UNKNOWN',
-        ramSlots: 0,
-        ramType: 'UNKNOWN',
-        pcieGen: 'UNKNOWN',
-        formFactor: 'UNKNOWN',
-        provenance: 'UNKNOWN',
-      },
-      cpu: {
-        model: report.cpu.inferredModel,
-        socket: 'UNKNOWN',
-        cores: estimatedCores,
-        threads: logicalCores,
-        tdpW: 0, // UNKNOWN sin telemetría WMI/CIM directa
-        hasIGPU: !isDedicatedGpu,
-        provenance: logicalCores > 0 ? 'BROWSER_REPORTED' : 'UNKNOWN',
-      },
-      ram: {
-        sizeGb: deviceMem,
-        configuredSpeedMts: 0, // UNKNOWN en navegador
-        type: 'UNKNOWN',
-        channels: 0, // Regla 4: No derivar canales
-        provenance: deviceMem > 0 ? 'BROWSER_REPORTED' : 'UNKNOWN',
-      },
-      gpu: {
-        model: cleanGpuModel,
-        vramGb: 0, // Regla crítica: WebGL no reporta VRAM confiable -> UNKNOWN
-        isDedicated: isDedicatedGpu,
-        powerW: 0, // UNKNOWN sin ficha técnica verificada
-        provenance: cleanGpuModel !== 'UNKNOWN' ? 'BROWSER_REPORTED' : 'UNKNOWN',
-      },
-      storage: {
-        model: 'UNKNOWN',
-        type: 'UNKNOWN',
-        capacityGb: 0,
-        provenance: 'UNKNOWN', // No enumerable por APIs de navegador
-      },
-      psu: {
-        wattageW: 0,
-        rating: 'UNKNOWN',
-        provenance: 'UNKNOWN', // Regla 3: PSU no detectable por software
-      },
-      cooling: {
-        type: 'UNKNOWN',
-        tdpCapacityW: 0,
-        provenance: 'UNKNOWN', // Regla 3: Cooler no detectable por software
-      },
-      chassis: {
-        model: 'UNKNOWN',
-        formFactor: 'UNKNOWN',
-        provenance: 'UNKNOWN',
-      },
-      fans: {
-        count: 0,
-        sizeMm: 0,
-        provenance: 'UNKNOWN',
-      },
-      display: {
-        resolution: `${screenWidth}x${screenHeight}`,
-        refreshHz,
-        provenance: 'SYSTEM_REPORTED',
-      },
-      os: {
-        name: `${osName} (${osVer})`,
-        version: osVer,
-        build: arch,
-        provenance: 'SYSTEM_REPORTED',
-      },
-      peripherals: {
-        monitor: `${screenWidth}x${screenHeight} @ ${refreshHz}Hz`,
-        microphone: mics > 0 ? `${mics} Dispositivo(s) de Audio de Entrada` : undefined,
-        webcam: cams > 0 ? `${cams} Cámara(s) de Video` : undefined,
-        speakers: `${audioChannels} Canales (${sampleRate} Hz)`,
-        networkAdapter: `${networkType}${downlinkMbps ? ` • ${downlinkMbps} Mbps` : ''}`,
-      },
+    const monitorParts = [resolution, refreshHz !== null ? `${refreshHz} Hz (rAF medido)` : null].filter(Boolean);
+    machine.peripherals = {
+      ...(monitorParts.length ? { monitor: monitorParts.join(' @ ') } : {}),
+      ...(microphonesCount !== null ? { microphone: `${microphonesCount} entrada(s) visibles` } : {}),
+      ...(camerasCount !== null ? { webcam: `${camerasCount} cámara(s) visibles` } : {}),
+      ...(sampleRate !== null || audioChannels !== null
+        ? { speakers: `${audioChannels ?? 'UNKNOWN'} canales máx. · ${sampleRate ?? 'UNKNOWN'} Hz (AudioContext)` }
+        : {}),
+      ...(networkType ? { networkAdapter: `${networkType} (Network Information API; no identifica placa de red)` } : {}),
     };
 
     return { report, machine };
   }
 
-  /**
-   * Accurately measures display refresh rate by sampling requestAnimationFrame timestamps
-   */
-  private static sampleDisplayRefreshRate(): Promise<number> {
+  /** Mide cadencia rAF real; no ajusta el resultado a 60/120/144 Hz ni usa fallback. */
+  private static sampleDisplayRefreshRate(
+    raf?: (callback: (time: number) => void) => number
+  ): Promise<number | null> {
+    if (typeof raf !== 'function') return Promise.resolve(null);
     return new Promise((resolve) => {
-      let count = 0;
-      let startTime = 0;
-      const targetFrames = 15;
-
+      let first: number | null = null;
+      let previous: number | null = null;
+      let intervals = 0;
+      let settled = false;
+      const finish = (value: number | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(null), 1200);
       const step = (now: number) => {
-        if (!startTime) startTime = now;
-        count++;
-
-        if (count >= targetFrames) {
-          const delta = now - startTime;
-          const avgFrameMs = delta / (count - 1);
-          const computedHz = Math.round(1000 / avgFrameMs);
-
-          // Snap to standard refresh frequencies (60, 75, 120, 144, 165, 240, 360)
-          let snapped = computedHz;
-          if (computedHz >= 57 && computedHz <= 63) snapped = 60;
-          else if (computedHz >= 72 && computedHz <= 78) snapped = 75;
-          else if (computedHz >= 115 && computedHz <= 125) snapped = 120;
-          else if (computedHz >= 138 && computedHz <= 149) snapped = 144;
-          else if (computedHz >= 160 && computedHz <= 170) snapped = 165;
-          else if (computedHz >= 235 && computedHz <= 245) snapped = 240;
-          else if (computedHz >= 355 && computedHz <= 365) snapped = 360;
-
-          resolve(snapped);
-        } else {
-          requestAnimationFrame(step);
+        if (settled || !Number.isFinite(now)) return finish(null);
+        if (first === null) {
+          first = now;
+          previous = now;
+        } else if (now > previous!) {
+          intervals++;
+          previous = now;
+        }
+        const elapsed = first !== null ? now - first : 0;
+        if (intervals >= 19 && elapsed >= 200) {
+          const hz = (intervals * 1000) / elapsed;
+          // Filtro de validez de la medición, no tabla de frecuencias comerciales.
+          return finish(hz >= 5 && hz <= 500 ? Number(hz.toFixed(2)) : null);
+        }
+        try {
+          raf(step);
+        } catch {
+          finish(null);
         }
       };
-
-      requestAnimationFrame(step);
+      try {
+        raf(step);
+      } catch {
+        finish(null);
+      }
     });
   }
 }

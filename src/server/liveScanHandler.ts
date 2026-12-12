@@ -1,58 +1,49 @@
 import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
 
+export interface LiveScanCompatibilityResponse {
+  error: 'SERVER_LIVE_SCAN_DISABLED';
+  code: 'LOCAL_AGENT_REQUIRED';
+  hardware: null;
+  machine: null;
+  source: 'EVO_LOCAL_AGENT_VIA_EVO_DATA_CORE';
+  message: string;
+  clientErrorCodes: ['AGENT_NOT_CONNECTED', 'PAIRING_REQUIRED', 'PLATFORM_UNSUPPORTED', 'CAPTURE_FAILED'];
+  timestamp: string;
+  requestId: string;
+}
+
+/**
+ * Un servidor remoto no puede inspeccionar la PC del visitante: 127.0.0.1 en el
+ * servidor es el propio servidor. Esta ruta queda sólo como contrato de
+ * compatibilidad explícito. La captura real vive en el navegador:
+ * EvoAgentClient (127.0.0.1:43921) → HardwareCollector → EvoDataCore.
+ */
+export function buildLiveScanCompatibilityResponse(
+  now: Date = new Date(),
+  requestId: string = crypto.randomUUID()
+): LiveScanCompatibilityResponse {
+  return {
+    error: 'SERVER_LIVE_SCAN_DISABLED',
+    code: 'LOCAL_AGENT_REQUIRED',
+    hardware: null,
+    machine: null,
+    source: 'EVO_LOCAL_AGENT_VIA_EVO_DATA_CORE',
+    message:
+      'El escaneo PowerShell del servidor fue deshabilitado porque mediría el host, no tu PC. La captura se realiza desde esta página mediante EVO Local Agent y EvoDataCore. Iniciá/emparejá el agente en ANALIZAR MI PC.',
+    clientErrorCodes: ['AGENT_NOT_CONNECTED', 'PAIRING_REQUIRED', 'PLATFORM_UNSUPPORTED', 'CAPTURE_FAILED'],
+    timestamp: now.toISOString(),
+    requestId,
+  };
+}
+
 export async function handleLiveScanRequest(
   _req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
-  const { exec } = await import('child_process');
-  const isWindows = process.platform === 'win32';
-  const timestamp = new Date().toISOString();
-  const requestId =
-    typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `req-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-
-  res.setHeader('Content-Type', 'application/json');
+  res.statusCode = 410;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-
-  if (!isWindows) {
-    res.statusCode = 503;
-    res.end(
-      JSON.stringify({
-        error: 'AUTODETECTION_FAILED',
-        code: 'PLATFORM_NOT_SUPPORTED',
-        platform: process.platform,
-        hardware: null,
-        message:
-          'Live scan del servidor requiere entorno Windows con PowerShell/CIM o conexión a EVO Local Agent en la PC del usuario.',
-        timestamp,
-        requestId,
-      })
-    );
-    return;
-  }
-
-  exec(
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$c=Get-CimInstance Win32_Processor | Select-Object -First 1; $v=Get-CimInstance Win32_VideoController | Select-Object -First 1; $m=Get-CimInstance Win32_PhysicalMemory; $firstMem=$m | Select-Object -First 1; $cfgSpeed=if($firstMem.ConfiguredClockSpeed){$firstMem.ConfiguredClockSpeed}else{$firstMem.Speed}; [PSCustomObject]@{CPU=$c.Name; Cores=$c.NumberOfCores; Threads=$c.NumberOfLogicalProcessors; GPU=$v.Name; VRAM_GB=if($v.AdapterRAM){[math]::Round($v.AdapterRAM/1GB,1)}else{0}; RAM_GB=[math]::Round(($m | Measure-Object Capacity -Sum).Sum/1GB,1); RAM_Speed=$cfgSpeed; RAM_Spd_Speed=$firstMem.Speed; Provenance=\'SYSTEM_REPORTED\'} | ConvertTo-Json -Compress"',
-    (error: any, stdout: string) => {
-      if (error || !stdout?.trim()) {
-        res.statusCode = 503;
-        res.end(
-          JSON.stringify({
-            error: 'AUTODETECTION_FAILED',
-            code: 'CIM_QUERY_FAILED',
-            platform: 'win32',
-            hardware: null,
-            message: 'No se pudo consultar Win32_Processor / Win32_VideoController en este host Windows.',
-            timestamp,
-            requestId,
-          })
-        );
-      } else {
-        res.statusCode = 200;
-        res.end(stdout.trim());
-      }
-    }
-  );
+  res.setHeader('X-Evo-Hardware-Source', 'EVO_LOCAL_AGENT_ONLY');
+  res.end(JSON.stringify(buildLiveScanCompatibilityResponse()));
 }

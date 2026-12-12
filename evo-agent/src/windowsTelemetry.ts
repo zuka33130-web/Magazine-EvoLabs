@@ -18,6 +18,7 @@ try {
 } catch { $result.networkError='NETWORK_COUNTER_UNAVAILABLE' }
 try {
   $p = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -gt 0 -and $_.Name -ne '_Total' })
+  $result.processTotalCount = $p.Count
   $topCpu = @($p | Sort-Object PercentProcessorTime -Descending | Select-Object -First 5)
   $topRam = @($p | Sort-Object WorkingSetPrivate -Descending | Select-Object -First 5)
   $result.processes = @(($topCpu + $topRam) | Sort-Object IDProcess -Unique | ForEach-Object { @{ pid=$_.IDProcess; name=$_.Name; cpuPercent=$_.PercentProcessorTime; workingSetBytes=$_.WorkingSetPrivate } })
@@ -31,6 +32,7 @@ export interface WindowsCounterResult {
   memory?: { committed: unknown; limit: unknown }; memoryError?: string;
   disk?: { idle: unknown; read: unknown; write: unknown; readTicks: unknown; readBase: unknown; writeTicks: unknown; writeBase: unknown; frequency: unknown }; diskError?: string;
   network?: { name: string; receive: unknown; send: unknown }[]; networkError?: string;
+  processTotalCount?: number;
   processes?: { pid: number; name: string; cpuPercent: unknown; workingSetBytes: unknown }[]; processError?: string;
   collector?: { cpuTimeMs: unknown; rss: unknown }; timestampUtc?: string; error?: string;
 }

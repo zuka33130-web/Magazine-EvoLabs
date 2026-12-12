@@ -595,3 +595,31 @@ test('engineBridge integrates EvoDataCore snapshots with Baseline, Bottleneck, C
   assert.equal(integrityRes.status, 'SUCCESS');
   assert.ok(integrityRes.discrepancies.some((d) => d.status === 'VERIFIED'));
 });
+
+test('nested adapters/PIDs/services remain universal fields; process selection is not total and provenance distinguishes calculation', async () => {
+  const now = Date.UTC(2026, 11, 12, 12);
+  const core = new EvoDataCoreService({
+    pingAgent: async () => makeHealth(),
+    fetchMachineRaw: async () => makeRawMachine(now, {
+      network: [{ name: 'Intel Ethernet TEST', adapterType: 'Ethernet 802.3', netConnectionID: 'Ethernet', speedBps: 1_000_000_000, provenance: 'SYSTEM_REPORTED' }],
+    }),
+    fetchTelemetryStrict: async () => makeTelemetry(now, 1, { processTotalCount: 147, processSelection: 'TOP_CPU_RAM_UNION' }),
+    fetchWindowsServices: async () => makeServices(now),
+  }, undefined, () => now);
+  const snapshot = await core.getSnapshot();
+  assert.equal(snapshot.network?.adapters[0].connectionId.value, 'Ethernet');
+  assert.equal(snapshot.network?.adapters[0].linkSpeedBps.value, 1_000_000_000);
+  assert.equal(snapshot.processes?.selectedCount.value, 2);
+  assert.equal(snapshot.processes?.totalCount.value, 147);
+  assert.equal(snapshot.processes?.selectedCount.id, 'processes.selectedCount');
+  assert.equal(snapshot.telemetry?.memory.usedBytes.provenance, 'CALCULATED');
+  assert.equal(snapshot.telemetry?.agent.rssBytes.provenance, 'SYSTEM_REPORTED');
+  const allIds = new Set(core.getMonitorState().allFields.map(field => field.id));
+  assert.ok(allIds.has('network.adapters.0.connectionId'));
+  assert.ok(allIds.has('processes.101.workingSetBytes'));
+  assert.ok(allIds.has('processes.totalCount'));
+  assert.ok([...allIds].some(id => id.startsWith('services.') && id.endsWith('.state')));
+  const baseline = captureBaselineFromDataCore(snapshot);
+  assert.ok(baseline.liveReadings.every(reading => reading.status !== 'OPTIMAL'));
+  assert.ok(baseline.liveReadings.filter(reading => reading.value !== 'UNKNOWN').every(reading => reading.status === 'OBSERVED'));
+});

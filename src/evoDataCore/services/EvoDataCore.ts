@@ -9,6 +9,7 @@ import {
   type AgentHealth,
   type AgentLiveTelemetry,
   type AgentServiceExperimentResponse,
+  type AgentServiceExperimentOptions,
   type AgentServicesResponse,
 } from '../../components/evoLabCore/services/evoAgentClient';
 import { normalizeHardwarePayload } from '../normalization/hardwareNormalizer';
@@ -72,7 +73,8 @@ export interface EvoDataCoreTransport
   stopTelemetrySampling?: () => Promise<boolean>;
   applyServiceExperiment?: (
     serviceName: string,
-    action: 'STOP' | 'START'
+    action: 'STOP' | 'START',
+    options?: AgentServiceExperimentOptions
   ) => Promise<AgentServiceExperimentResponse | null>;
 }
 
@@ -85,8 +87,8 @@ export const defaultEvoDataCoreTransport: EvoDataCoreTransport = {
   disconnect: () => EvoAgentClient.disconnect(),
   startTelemetrySampling: () => EvoAgentClient.startTelemetrySampling(),
   stopTelemetrySampling: () => EvoAgentClient.stopTelemetrySampling(),
-  applyServiceExperiment: (serviceName, action) =>
-    EvoAgentClient.applyServiceExperiment(serviceName, action),
+  applyServiceExperiment: (serviceName, action, options) =>
+    EvoAgentClient.applyServiceExperiment(serviceName, action, options),
 };
 
 export const DEFAULT_EVO_DATA_CORE_CONFIG: EvoDataCoreConfig = {
@@ -416,7 +418,13 @@ export class EvoDataCoreService {
       const sequence = this.store.nextSequence('telemetry');
       const procSeq = this.store.nextSequence('processes');
       const netSeq = this.store.nextSequence('network');
-      const hwEntry = this.store.getEntry('hardware', nowMs);
+      // getSnapshot()/refresh('all') start hardware first. Join that same in-flight
+      // capture before normalizing network so adapter metadata is never lost to a race.
+      let hwEntry = this.store.getEntry('hardware', nowMs);
+      if (!hwEntry.data && this.inFlightHardware) {
+        await this.inFlightHardware;
+        hwEntry = this.store.getEntry('hardware', this.now());
+      }
 
       const bundle = await this.telemetryCollector.collectBundle({
         sessionId: this.sessionId,
@@ -665,12 +673,13 @@ export class EvoDataCoreService {
 
   public async applyServiceExperiment(
     serviceName: string,
-    action: 'STOP' | 'START'
+    action: 'STOP' | 'START',
+    options: AgentServiceExperimentOptions = {}
   ): Promise<AgentServiceExperimentResponse | null> {
     if (!this.transport.applyServiceExperiment) {
       return null;
     }
-    const response = await this.transport.applyServiceExperiment(serviceName, action);
+    const response = await this.transport.applyServiceExperiment(serviceName, action, options);
     if (response) {
       this.store.invalidate('services');
       this.store.invalidate('telemetry');
@@ -840,6 +849,7 @@ export class EvoDataCoreService {
     const provenanceBreakdown: Record<DataProvenance, number> = {
       MEASURED: 0,
       SYSTEM_REPORTED: 0,
+      BROWSER_REPORTED: 0,
       CALCULATED: 0,
       ESTIMATED: 0,
       SIMULATED: 0,

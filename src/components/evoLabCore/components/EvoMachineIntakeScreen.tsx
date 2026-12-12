@@ -35,7 +35,7 @@ import { Machine } from '../types';
 import { HardwareSensorService, SiliconSensorReport } from '../services/hardwareSensorService';
 import { MachineAdapter } from '../services/machineAdapter';
 import { EvoCaseRepository } from '../services/caseRepository';
-import { EvoAgentClient, AgentHealth, AgentMachineImportResult } from '../services/evoAgentClient';
+import type { AgentHealth } from '../services/evoAgentClient';
 import { EvoDataCore } from '../../../evoDataCore';
 import { useLabAestheticMode } from '../../../utils/labAestheticMode';
 
@@ -109,21 +109,17 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
     setAgentError(null);
 
     try {
-      const result: AgentMachineImportResult = await EvoAgentClient.importThisPc(5000);
+      // Única captura: HardwareCollector + HardwareNormalizer + caché/eventos de EvoDataCore.
+      const snapshot = await EvoDataCore.getHardware({ forceRefresh: true });
+      const health = EvoDataCore.getMonitorState().agentHealth;
+      setAgentHealth(health);
 
-      if (result.success && result.machine) {
-        // Sync captured inventory into centralized EvoDataCore cache without re-querying WMI
-        if (result.rawPayload) {
-          EvoDataCore.ingestHardwarePayload(result.rawPayload, result.health ?? null);
-        }
-        // Successful intake directly from Windows CIM/WMI
-        setAgentHealth(result.health || null);
-        onImportThisPc(result.machine);
+      if (!snapshot.error && snapshot.canonicalMachine) {
+        MachineAdapter.saveActiveMachine(snapshot.canonicalMachine);
+        onImportThisPc(snapshot.canonicalMachine);
       } else {
-        // STRICT: Agent not reachable / error -> Show EVO AGENT NO CONECTADO
-        setAgentError(result.error || 'EVO AGENT NO CONECTADO');
+        setAgentError(snapshot.error || 'CAPTURE_FAILED: inventario no disponible.');
         setShowAgentNotConnectedModal(true);
-        setAgentHealth(null);
       }
     } catch (err: any) {
       setAgentError(err?.message || 'EVO AGENT NO CONECTADO');
@@ -933,25 +929,25 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
                 <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800">
                   <span className="text-zinc-500 block text-[10px]">NÚCLEOS LÓGICOS (JS):</span>
                   <span className="text-white font-bold text-sm">
-                    {quickSensorReport.cpu.logicalCores > 0 ? `${quickSensorReport.cpu.logicalCores} Threads` : 'No expuesto'}
+                    {quickSensorReport.cpu.logicalCores !== null ? `${quickSensorReport.cpu.logicalCores} Threads (BROWSER_REPORTED)` : 'UNKNOWN'}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800">
                   <span className="text-zinc-500 block text-[10px]">MEMORIA ESTIMADA (JS):</span>
                   <span className="text-white font-bold text-sm">
-                    {quickSensorReport.memory.deviceMemoryGb > 0 ? `${quickSensorReport.memory.deviceMemoryGb} GB` : 'No expuesto'}
+                    {quickSensorReport.memory.deviceMemoryGb !== null ? `${quickSensorReport.memory.deviceMemoryGb} GB aprox. (BROWSER_REPORTED)` : 'UNKNOWN'}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 col-span-2">
                   <span className="text-zinc-500 block text-[10px]">RENDERIZADOR GPU (WEBGL):</span>
                   <span className="text-white font-bold block truncate">
-                    {quickSensorReport.gpu.cleanModel || quickSensorReport.gpu.rawRenderer}
+                    {quickSensorReport.gpu.cleanModel ?? quickSensorReport.gpu.rawRenderer ?? 'UNKNOWN'}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 col-span-2">
                   <span className="text-zinc-500 block text-[10px]">PANTALLA:</span>
                   <span className="text-white font-bold">
-                    {quickSensorReport.display.resolution} @ {quickSensorReport.display.refreshHz} Hz
+                    {quickSensorReport.display.resolution ?? 'UNKNOWN'} @ {quickSensorReport.display.refreshHz ?? 'UNKNOWN'} Hz ({quickSensorReport.display.refreshProvenance})
                   </span>
                 </div>
               </div>

@@ -43,7 +43,7 @@ const isValidUtcIso = (val: unknown): val is string =>
   typeof val === 'string' && /Z$/.test(val) && Number.isFinite(Date.parse(val));
 
 function inferMetricProvenance(metricId: string, rawSource: string): DataProvenance {
-  if (rawSource.startsWith('derived:') || metricId.includes('Latency')) {
+  if (rawSource.startsWith('derived:') || metricId === 'memory.used' || metricId.includes('Latency')) {
     return 'CALCULATED';
   }
   if (
@@ -53,7 +53,8 @@ function inferMetricProvenance(metricId: string, rawSource: string): DataProvena
     metricId.startsWith('cpu.logical.') ||
     metricId === 'agent.cpu' ||
     metricId === 'collector.duration' ||
-    metricId === 'collector.cpuTime'
+    metricId === 'memory.committed' ||
+    metricId === 'memory.commitLimit'
   ) {
     return 'MEASURED';
   }
@@ -273,7 +274,11 @@ export function createUnavailableTelemetryBundle(
     fields: telemetryFields,
   };
 
-  const processesCount = createUnknownField<number>('processes.count', 'count', error, {
+  const processesCount = createUnknownField<number>('processes.selectedCount', 'count', error, {
+    ...opts,
+    category: 'processes',
+  });
+  const totalCountField = createUnknownField<number>('processes.totalCount', 'count', error, {
     ...opts,
     category: 'processes',
   });
@@ -284,8 +289,11 @@ export function createUnavailableTelemetryBundle(
     sequence: ctx.sequence,
     error,
     count: processesCount,
+    selectedCount: processesCount,
+    totalCount: totalCountField,
+    selection: 'TOP_CPU_RAM_UNION',
     items: [],
-    fields: { [processesCount.id]: processesCount },
+    fields: { [processesCount.id]: processesCount, [totalCountField.id]: totalCountField },
   };
 
   const recv = createUnknownField<number>('network.receive', 'bytes/s', error, {
@@ -321,6 +329,20 @@ export function createUnavailableTelemetryBundle(
   return { telemetry, processes, network };
 }
 
+function collectNestedFields(...groups: unknown[]): Record<string, UniversalDataField> {
+  const fields: Record<string, UniversalDataField> = {};
+  const visit = (value: any) => {
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.id === 'string' && 'provenance' in value && 'value' in value) {
+      fields[value.id] = value as UniversalDataField;
+      return;
+    }
+    for (const nested of Object.values(value)) visit(nested);
+  };
+  groups.forEach(visit);
+  return fields;
+}
+
 export function normalizeTelemetryBundle(
   rawInput: AgentLiveTelemetry | any,
   ctx: TelemetryNormalizationContext
@@ -343,7 +365,7 @@ export function normalizeTelemetryBundle(
 
   if (frame.platform !== 'win32') {
     return createUnavailableTelemetryBundle(
-      'PLATFORM_NOT_SUPPORTED: la captura del PC requiere Windows nativo.',
+      'PLATFORM_UNSUPPORTED (PLATFORM_NOT_SUPPORTED): la captura del PC requiere Windows nativo.',
       ctx,
       'UNAVAILABLE'
     );
@@ -616,7 +638,7 @@ export function normalizeTelemetryBundle(
   const processCountField =
     processItems.length > 0 || !processError
       ? createDataField<number>({
-          id: 'processes.count',
+          id: 'processes.selectedCount',
           value: processItems.length,
           unit: 'count',
           source: 'cim:Win32_PerfFormattedData_PerfProc_Process',
@@ -626,7 +648,7 @@ export function normalizeTelemetryBundle(
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
         })
-      : createUnknownField<number>('processes.count', 'count', processError, {
+      : createUnknownField<number>('processes.selectedCount', 'count', processError, {
           source: 'cim:Win32_PerfFormattedData_PerfProc_Process',
           capturedAtUtc,
           validity: stale ? 'STALE' : 'UNKNOWN',
@@ -635,6 +657,17 @@ export function normalizeTelemetryBundle(
           sessionId: ctx.sessionId,
         });
 
+  const rawTotal = frame.processTotalCount;
+  const totalCountField = !processError && typeof rawTotal === 'number' && Number.isInteger(rawTotal) && rawTotal >= 0
+    ? createDataField<number>({
+        id: 'processes.totalCount', value: rawTotal, unit: 'count',
+        source: 'cim:Win32_PerfFormattedData_PerfOS_System.Processes',
+        provenance: 'SYSTEM_REPORTED', capturedAtUtc, category: 'processes', sequence: ctx.sequence, sessionId: ctx.sessionId,
+      })
+    : createUnknownField<number>('processes.totalCount', 'count', processError || 'PROCESS_TOTAL_COUNT_NOT_REPORTED', {
+        source: 'cim:Win32_PerfFormattedData_PerfOS_System.Processes', capturedAtUtc, category: 'processes', sequence: ctx.sequence, sessionId: ctx.sessionId,
+      });
+
   const processes: ProcessCategorySnapshot = {
     category: 'processes',
     capturedAtUtc,
@@ -642,99 +675,50 @@ export function normalizeTelemetryBundle(
     sequence: ctx.sequence,
     error: processError,
     count: processCountField,
+    selectedCount: processCountField,
+    totalCount: totalCountField,
+    selection: 'TOP_CPU_RAM_UNION',
     items: processItems,
-    fields: { [processCountField.id]: processCountField },
+    fields: collectNestedFields(processCountField, totalCountField, processItems),
   };
 
-  // Network
+  // Network throughput + adapter inventory captured by HardwareCollector.
   const recvField = getOrUnknown('network.receive', 'bytes/s', 'network');
   const sendField = getOrUnknown('network.send', 'bytes/s', 'network');
-  const hwMachineNet = ctx.hardwareSnapshot?.canonicalMachine?.network;
-  const hwNetAdapters: any[] = [];
-  if (hwMachineNet?.ethernet) {
-    hwMachineNet.ethernet.forEach((name) => hwNetAdapters.push({ name, adapterType: 'Ethernet' }));
-  }
-  if (hwMachineNet?.wifi) {
-    hwNetAdapters.push({ name: hwMachineNet.wifi, adapterType: 'Wi-Fi' });
-  }
-
-  const adapters = hwNetAdapters.map((a, idx) => ({
-    name: createDataField<string>({
-      id: `network.adapters.${idx}.name`,
-      value: a.name,
-      unit: 'text',
-      source: 'cim:Win32_NetworkAdapter.Name',
-      provenance: 'SYSTEM_REPORTED',
-      capturedAtUtc,
+  const hardwareNetwork = ctx.hardwareSnapshot?.network;
+  const adapters: NetworkCategorySnapshot['adapters'] = (hardwareNetwork?.adapters ?? []).map((adapter, idx) => {
+    const rehome = <T,>(field: UniversalDataField<T>, suffix: string): UniversalDataField<T> => ({
+      ...field,
+      id: `network.adapters.${idx}.${suffix}`,
       category: 'network',
       sequence: ctx.sequence,
       sessionId: ctx.sessionId,
-    }),
-    adapterType: createDataField<string>({
-      id: `network.adapters.${idx}.adapterType`,
-      value: a.adapterType,
-      unit: 'text',
-      source: 'cim:Win32_NetworkAdapter.AdapterType',
-      provenance: 'SYSTEM_REPORTED',
-      capturedAtUtc,
-      category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-    connectionId: createUnknownField<string>(`network.adapters.${idx}.connectionId`, 'text', 'CONNECTION_ID_NOT_CACHED', {
-      source: 'cim:Win32_NetworkAdapter',
-      capturedAtUtc,
-      category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-    linkSpeedBps: createUnknownField<number>(`network.adapters.${idx}.linkSpeedBps`, 'bps', 'LINK_SPEED_NOT_CACHED', {
-      source: 'cim:Win32_NetworkAdapter',
-      capturedAtUtc,
-      category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-  }));
-
-  const adaptersCount =
-    adapters.length > 0
-      ? createDataField<number>({
-          id: 'network.adaptersCount',
-          value: adapters.length,
-          unit: 'count',
-          source: 'cim:Win32_NetworkAdapter',
-          provenance: 'SYSTEM_REPORTED',
-          capturedAtUtc,
-          category: 'network',
-          sequence: ctx.sequence,
-          sessionId: ctx.sessionId,
-        })
-      : createUnknownField<number>('network.adaptersCount', 'count', 'NETWORK_ADAPTER_INVENTORY_NOT_LOADED', {
-          source: 'cim:Win32_NetworkAdapter',
-          capturedAtUtc,
-          category: 'network',
-          sequence: ctx.sequence,
-          sessionId: ctx.sessionId,
-        });
+    });
+    return {
+      name: rehome(adapter.name, 'name'),
+      adapterType: rehome(adapter.adapterType, 'adapterType'),
+      connectionId: rehome(adapter.connectionId, 'connectionId'),
+      linkSpeedBps: rehome(adapter.linkSpeedBps, 'linkSpeedBps'),
+    };
+  });
+  const adaptersCount: UniversalDataField<number> = hardwareNetwork
+    ? {
+        ...hardwareNetwork.adaptersCount,
+        id: 'network.adaptersCount',
+        category: 'network',
+        sequence: ctx.sequence,
+        sessionId: ctx.sessionId,
+      }
+    : createUnknownField<number>('network.adaptersCount', 'count', 'NETWORK_ADAPTER_INVENTORY_NOT_LOADED', {
+        source: 'cim:Win32_NetworkAdapter', capturedAtUtc, category: 'network', sequence: ctx.sequence, sessionId: ctx.sessionId,
+      });
 
   const networkError = recvField.errorMessage || sendField.errorMessage || null;
-
   const network: NetworkCategorySnapshot = {
-    category: 'network',
-    capturedAtUtc,
-    sessionId: ctx.sessionId,
-    sequence: ctx.sequence,
-    error: networkError,
-    receiveBytesPerSec: recvField,
-    sendBytesPerSec: sendField,
-    adaptersCount,
-    adapters,
-    fields: {
-      [recvField.id]: recvField,
-      [sendField.id]: sendField,
-      [adaptersCount.id]: adaptersCount,
-    },
+    category: 'network', capturedAtUtc, sessionId: ctx.sessionId, sequence: ctx.sequence,
+    error: networkError, receiveBytesPerSec: recvField, sendBytesPerSec: sendField,
+    adaptersCount, adapters,
+    fields: collectNestedFields(recvField, sendField, adaptersCount, adapters),
   };
 
   return { telemetry, processes, network };
@@ -866,7 +850,7 @@ export function normalizeServicesPayload(
             value: svc.workingSetMb,
             unit: 'MB',
             source: 'cim:Win32_Process.WorkingSetSize',
-            provenance: 'MEASURED',
+            provenance: 'SYSTEM_REPORTED',
             capturedAtUtc,
             category: 'services',
             sequence: ctx.sequence,
@@ -903,7 +887,7 @@ export function normalizeServicesPayload(
     count,
     experimentAllowlist: Array.isArray(raw.experimentAllowlist) ? [...raw.experimentAllowlist] : [],
     items,
-    fields: { [count.id]: count },
+    fields: collectNestedFields(count, items),
   };
 }
 

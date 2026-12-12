@@ -13,7 +13,7 @@ export interface BaselineMetricReading {
   provenance: EpistemicProvenance;
   source: string;
   confidencePct: number;
-  status: 'OPTIMAL' | 'ELEVATED' | 'LIMITING' | 'UNKNOWN';
+  status: 'OBSERVED' | 'OPTIMAL' | 'ELEVATED' | 'LIMITING' | 'UNKNOWN';
   notes: string;
 }
 
@@ -52,7 +52,7 @@ export class BaselineEngine {
       provenance: isCpuKnown ? machine.cpu.provenance : 'UNKNOWN',
       source: machine.isDetected ? 'WMI Win32_Processor' : isCpuKnown ? 'Ficha Técnica Declarada' : 'Sin telemetría',
       confidencePct: !isCpuKnown ? 0 : machine.isDetected ? 100 : 90,
-      status: isCpuKnown ? 'OPTIMAL' : 'UNKNOWN',
+      status: isCpuKnown ? 'OBSERVED' : 'UNKNOWN',
       notes: isCpuKnown
         ? `Modelo: ${machine.cpu.model.split('@')[0].trim()} (TDP: ${hasCpuTdp ? `${machine.cpu.tdpW}W` : 'UNKNOWN'})`
         : 'Procesador no detectado (UNKNOWN).',
@@ -71,7 +71,7 @@ export class BaselineEngine {
       provenance: isRamKnown ? machine.ram.provenance : 'UNKNOWN',
       source: machine.isDetected ? 'WMI Win32_PhysicalMemory' : isRamKnown ? 'Configuración de Silicio' : 'Sin telemetría',
       confidencePct: !isRamKnown ? 0 : machine.isDetected ? 100 : 90,
-      status: !isRamKnown ? 'UNKNOWN' : isSingleChannel ? 'ELEVATED' : 'OPTIMAL',
+      status: !isRamKnown ? 'UNKNOWN' : isSingleChannel ? 'ELEVATED' : 'OBSERVED',
       notes: !isRamKnown
         ? 'Memoria RAM no detectada (UNKNOWN).'
         : isSingleChannel
@@ -95,10 +95,10 @@ export class BaselineEngine {
       provenance: isGpuKnown ? machine.gpu.provenance : 'UNKNOWN',
       source: machine.isDetected ? 'WMI Win32_VideoController' : isGpuKnown ? 'Especificación de Video' : 'Sin telemetría',
       confidencePct: !isGpuKnown ? 0 : hasGpuVram ? (machine.isDetected ? 95 : 90) : 70,
-      status: !isGpuKnown ? 'UNKNOWN' : 'OPTIMAL',
+      status: !isGpuKnown ? 'UNKNOWN' : 'OBSERVED',
       notes: !isGpuKnown
         ? 'Adaptador gráfico no detectado (UNKNOWN).'
-        : `${machine.gpu.model} (${machine.gpu.isDedicated ? 'GPU Dedicada' : 'Gráficos Integrados en CPU'}${hasGpuVram ? '' : ' • VRAM dedicada UNKNOWN'})`,
+        : `${machine.gpu.model} (${machine.gpu.isDedicated === true ? 'GPU Dedicada' : machine.gpu.isDedicated === false ? 'Gráficos Integrados' : 'Dedicación GPU UNKNOWN'}${hasGpuVram ? '' : ' • VRAM dedicada UNKNOWN'})`,
     });
 
     // 4. STORAGE Reading
@@ -113,7 +113,7 @@ export class BaselineEngine {
       provenance: isStorageKnown ? machine.storage.provenance : 'UNKNOWN',
       source: isStorageKnown ? (machine.storage.model || 'Unidad de Almacenamiento') : 'Sin telemetría',
       confidencePct: isStorageKnown ? 85 : 0,
-      status: isStorageKnown ? 'OPTIMAL' : 'UNKNOWN',
+      status: isStorageKnown ? 'OBSERVED' : 'UNKNOWN',
       notes: isStorageKnown
         ? `Interfaz: ${machine.storage.type}`
         : 'Almacenamiento no detectado (UNKNOWN).',
@@ -145,9 +145,11 @@ export class BaselineEngine {
 
     // 6. POWER / PSU Margin (strictly avoid calculating margin when PSU, CPU TDP, or dedicated GPU power is UNKNOWN)
     const psuW = machine.psu.provenance !== 'UNKNOWN' && machine.psu.wattageW > 0 ? machine.psu.wattageW : null;
-    const gpuPowerKnown = !machine.gpu.isDedicated
-      ? (isGpuKnown ? (machine.gpu.powerW > 0 ? machine.gpu.powerW : 15) : null)
-      : (isGpuKnown && machine.gpu.powerW > 0 ? machine.gpu.powerW : null);
+    const gpuPowerKnown = machine.gpu.isDedicated === null || !isGpuKnown
+      ? null
+      : machine.gpu.powerW > 0
+      ? machine.gpu.powerW
+      : null;
     const canComputePsuMargin = psuW !== null && cpuTdp !== null && gpuPowerKnown !== null;
     const estPwrDraw = canComputePsuMargin ? cpuTdp + gpuPowerKnown + 75 : null;
     const psuMargin = canComputePsuMargin && estPwrDraw !== null ? psuW - estPwrDraw : null;
@@ -159,15 +161,15 @@ export class BaselineEngine {
         ? `${psuMargin}W Margen (${psuW}W PSU / ~${estPwrDraw}W Pico)`
         : 'UNKNOWN',
       unit: canComputePsuMargin ? 'Watts' : '',
-      provenance: canComputePsuMargin ? 'DERIVED' : 'UNKNOWN',
+      provenance: canComputePsuMargin ? 'ESTIMATED' : 'UNKNOWN',
       source: canComputePsuMargin ? 'Cálculo de Consumo Estimado de Rieles' : 'No detectable por software',
-      confidencePct: canComputePsuMargin ? 92 : 0,
+      confidencePct: canComputePsuMargin ? 60 : 0,
       status: !canComputePsuMargin || psuMargin === null ? 'UNKNOWN' : psuMargin < 50 ? 'ELEVATED' : 'OPTIMAL',
       notes: !canComputePsuMargin || psuMargin === null
         ? 'Fuente (PSU) o consumos TDP/TGP marcados como UNKNOWN. No se estima holgura eléctrica sin datos declarados o medidos.'
         : psuMargin < 50
         ? 'Holgura eléctrica reducida. Transitorios de corriente podrían disparar OCP.'
-        : `Margen de ${psuMargin}W suficiente para absorber transitorios y envejecimiento de capacitores.`,
+        : `Margen estimado de ${psuMargin}W usando +75W para placa/periféricos; verificar consumo real y transitorios con instrumental.`,
     });
 
     // Evaluate summary and limiter candidate

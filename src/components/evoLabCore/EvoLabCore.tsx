@@ -480,7 +480,7 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
                         {isElite && <span className="text-emerald-500/60">DIMM_REAL</span>}
                       </div>
                       <span className="text-white font-bold">
-                        {activeMachine.ram.sizeGb}GB {activeMachine.ram.type}
+                        {activeMachine.ram.sizeGb ?? 'UNKNOWN'}GB {activeMachine.ram.type}
                       </span>
                     </div>
 

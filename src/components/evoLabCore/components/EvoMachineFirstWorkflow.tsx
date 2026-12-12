@@ -29,7 +29,8 @@ import {
 } from 'lucide-react';
 import { Machine, EpistemicProvenance } from '../types';
 import { BaselineSnapshot, BaselineEngine } from '../services/baselineEngine';
-import { EvoAgentClient } from '../services/evoAgentClient';
+import { EvoDataCore } from '../../../evoDataCore';
+import { MachineAdapter } from '../services/machineAdapter';
 import { EvoLiveMachineBusDiagram } from '../components/EvoLiveMachineBusDiagram';
 
 interface EvoMachineFirstWorkflowProps {
@@ -75,8 +76,9 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
   const handleLiveHardwareImport = async () => {
     setIsSamplingLiveSensor(true);
     try {
-      const result = await EvoAgentClient.importThisPc();
-      if (result.success && result.machine) {
+      const snapshot = await EvoDataCore.getHardware({ forceRefresh: true });
+      if (!snapshot.error && snapshot.canonicalMachine) {
+        MachineAdapter.saveActiveMachine(snapshot.canonicalMachine);
         setHasEnteredBench(true);
       } else {
         onImportThisPc();
@@ -325,7 +327,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {machine.cpu.model.split('@')[0]}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  {machine.cpu.cores}c / {machine.cpu.threads}t • {machine.cpu.tdpW}W TDP
+                  {machine.cpu.cores ?? 'UNKNOWN'}c / {machine.cpu.threads ?? 'UNKNOWN'}t • {machine.cpu.tdpW ?? 'UNKNOWN'}W TDP
                 </div>
               </div>
 
@@ -338,10 +340,10 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {getProvBadge(machine.ram.provenance)}
                 </div>
                 <div className="font-bold text-white text-xs">
-                  {machine.ram.sizeGb} GB {machine.ram.type !== 'UNKNOWN' ? machine.ram.type : ''}
+                  {machine.ram.sizeGb ?? 'UNKNOWN'} GB {machine.ram.type !== 'UNKNOWN' ? machine.ram.type : ''}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  {machine.ram.configuredSpeedMts} MT/s
+                  {machine.ram.configuredSpeedMts ?? 'UNKNOWN'} MT/s
                 </div>
               </div>
 
@@ -357,7 +359,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {machine.gpu.model}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  {machine.gpu.vramGb} GB VRAM • {machine.gpu.powerW}W
+                  {machine.gpu.vramGb ?? 'UNKNOWN'} GB VRAM • {machine.gpu.powerW ?? 'UNKNOWN'}W
                 </div>
               </div>
 
@@ -370,7 +372,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {getProvBadge(machine.storage.provenance)}
                 </div>
                 <div className="font-bold text-white text-xs truncate">
-                  {machine.storage.capacityGb} GB
+                  {machine.storage.capacityGb ?? 'UNKNOWN'} GB
                 </div>
                 <div className="text-[10px] text-zinc-400 truncate">
                   {machine.storage.type}
@@ -402,7 +404,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {getProvBadge(machine.psu.provenance)}
                 </div>
                 <div className="font-bold text-white text-xs">
-                  {machine.psu.wattageW}W
+                  {machine.psu.wattageW ?? 'UNKNOWN'}W
                 </div>
                 <div className="text-[10px] text-zinc-400 truncate">
                   {machine.psu.rating || '80+ Certified'}
@@ -421,7 +423,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {machine.cooling.type}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  Cap: {machine.cooling.tdpCapacityW}W
+                  Cap: {machine.cooling.tdpCapacityW ?? 'UNKNOWN'}W
                 </div>
               </div>
             </div>

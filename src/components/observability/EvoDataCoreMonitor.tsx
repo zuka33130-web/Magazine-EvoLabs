@@ -58,6 +58,10 @@ const PROVENANCE_STYLES: Record<DataProvenance, { label: string; badge: string }
     label: 'SYSTEM_REPORTED',
     badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
   },
+  BROWSER_REPORTED: {
+    label: 'BROWSER_REPORTED',
+    badge: 'bg-sky-500/15 text-sky-200 border-sky-400/40',
+  },
   CALCULATED: {
     label: 'CALCULATED',
     badge: 'bg-purple-500/15 text-purple-300 border-purple-500/40',

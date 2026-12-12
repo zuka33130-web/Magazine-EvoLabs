@@ -5,7 +5,7 @@
 import { createContext, useContext } from 'react';
 import type { DataCategory } from '../types/provenance.types';
 import type { HardwareCategorySnapshot } from '../types/hardware.types';
-import type { TelemetryCategorySnapshot } from '../types/telemetry.types';
+import type { TelemetryCategorySnapshot, TelemetryHistoryEntry } from '../types/telemetry.types';
 import type {
   NetworkCategorySnapshot,
   ProcessCategorySnapshot,
@@ -17,6 +17,7 @@ import type {
   EvoDataMonitorState,
   SystemSnapshot,
 } from '../types/system.types';
+import type { AgentServiceExperimentResponse, AgentServiceExperimentOptions } from '../../components/evoLabCore/services/evoAgentClient';
 import type { CacheableCategory } from '../storage/telemetryStore';
 
 export interface EvoDataContextValue {
@@ -32,6 +33,9 @@ export interface EvoDataContextValue {
   getNetwork: (options?: { forceRefresh?: boolean }) => Promise<NetworkCategorySnapshot>;
   getServices: (options?: { forceRefresh?: boolean }) => Promise<ServicesCategorySnapshot>;
   getSnapshot: (options?: { forceRefresh?: boolean; includeServices?: boolean }) => Promise<SystemSnapshot>;
+  getTelemetryHistory: () => TelemetryHistoryEntry[];
+  getSnapshotHistory: () => SystemSnapshot[];
+  applyServiceExperiment: (serviceName: string, action: 'STOP' | 'START', options?: AgentServiceExperimentOptions) => Promise<AgentServiceExperimentResponse | null>;
   checkConnection: () => Promise<AgentConnectionStatus>;
   pairAgent: (code: string) => Promise<AgentConnectionStatus>;
   disconnectAgent: () => Promise<AgentConnectionStatus>;

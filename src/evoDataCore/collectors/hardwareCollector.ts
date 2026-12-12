@@ -56,7 +56,7 @@ export class HardwareCollector {
     }
 
     if (!health.isWindows) {
-      const err = `PLATFORM_NOT_SUPPORTED: plataforma ${health.platform} no soporta inventario CIM/WMI de Windows.`;
+      const err = `PLATFORM_UNSUPPORTED (PLATFORM_NOT_SUPPORTED): plataforma ${health.platform} no soporta inventario CIM/WMI de Windows.`;
       return {
         snapshot: createUnavailableHardwareSnapshot(err, { ...params, nowMs }, 'UNAVAILABLE'),
         health,

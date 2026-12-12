@@ -8,7 +8,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useEvoAuth } from './EvoAuthProvider';
 import { db, handleFirestoreError, OperationType } from '../services/firebase';
 import { EvoPaywallModal } from '../components/common/EvoPaywallModal';
@@ -64,10 +64,11 @@ export const EvoAccessProvider: React.FC<{
       return;
     }
 
+    // No limitar a 50: cada compra tiene grants independientes y todos deben
+    // participar en la resolución para preservar accesos de otras órdenes.
     const q = query(
       collection(db, 'entitlements'),
-      where('uid', '==', user.uid),
-      limit(50)
+      where('uid', '==', user.uid)
     );
 
     const unsubscribe = onSnapshot(

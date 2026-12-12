@@ -67,9 +67,9 @@ function mapServicesSnapshotToAgent(snapshot: ServicesCategorySnapshot): AgentWi
     displayName: item.displayName,
     state: item.state.value ?? 'Unknown',
     startMode: item.startMode.value ?? 'Unknown',
-    processId: item.processId.value ?? 0,
+    processId: item.processId.value,
     startName: item.startName.value ?? 'Unknown',
-    workingSetMb: item.workingSetMb.value ?? 0,
+    workingSetMb: item.workingSetMb.value,
     experimentAllowed: item.experimentAllowed,
   }));
 }
@@ -494,7 +494,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
       const targetSvc = realServices.find(
         (s) => s.name.toLowerCase() === pendingRealAction.serviceName.toLowerCase()
       );
-      const ramBefore = targetSvc ? targetSvc.workingSetMb : 0;
+      const ramBefore = targetSvc?.workingSetMb ?? null;
 
       const res = await EvoDataCore.applyServiceExperiment(
         pendingRealAction.serviceName,
@@ -509,7 +509,11 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
         const updatedSvc = latestInventory.find(
           (s) => s.name.toLowerCase() === pendingRealAction.serviceName.toLowerCase()
         );
-        const ramAfter = updatedSvc ? updatedSvc.workingSetMb : 0;
+        const ramAfter = updatedSvc?.workingSetMb ?? null;
+        if (ramBefore === null || ramAfter === null) {
+          setTelemetryDelta(null);
+          return;
+        }
         const ramDelta = ramAfter - ramBefore;
 
         setTelemetryDelta({
@@ -537,7 +541,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
           },
           whatYouGained:
             pendingRealAction.action === 'STOP'
-              ? `Memoria de proceso (WorkingSet) reportada por SO: -${Math.abs(ramDelta).toFixed(1)} MB`
+              ? `Cambio de WorkingSet del servicio reportado por SO: ${ramDelta.toFixed(1)} MB (no equivale a RAM total liberada)`
               : `Servicio iniciado en SO. Memoria asignada: ${ramAfter} MB`,
           whatYouLost:
             pendingRealAction.action === 'STOP'
@@ -1351,7 +1355,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                       <div className="text-right font-mono text-[10.5px] shrink-0">
                         <span className="text-zinc-400 block">{rSvc.startMode}</span>
                         <span className="text-emerald-400 text-[10px]">
-                          {rSvc.workingSetMb} MB | PID: {rSvc.processId || 'N/A'}
+                          {rSvc.workingSetMb === null ? 'UNKNOWN' : `${rSvc.workingSetMb} MB`} | PID: {rSvc.processId ?? 'UNKNOWN'}
                         </span>
                       </div>
                     </div>
@@ -1636,13 +1640,13 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                 <div className="p-2.5 rounded bg-black/60 border border-zinc-900">
                   <span className="text-zinc-500 text-[10px] block">PID PROCESO:</span>
                   <span className="text-emerald-400 font-bold">
-                    {selectedRealService.processId > 0 ? selectedRealService.processId : 'UNKNOWN'}
+                    {selectedRealService.processId !== null && selectedRealService.processId > 0 ? selectedRealService.processId : selectedRealService.processId === 0 ? '0 (sin proceso)' : 'UNKNOWN'}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded bg-black/60 border border-zinc-900">
                   <span className="text-zinc-500 text-[10px] block">RAM DE PROCESO:</span>
-                  <span className="text-emerald-400 font-bold">{selectedRealService.workingSetMb} MB</span>
+                  <span className="text-emerald-400 font-bold">{selectedRealService.workingSetMb === null ? 'UNKNOWN' : `${selectedRealService.workingSetMb} MB`}</span>
                 </div>
               </div>
 

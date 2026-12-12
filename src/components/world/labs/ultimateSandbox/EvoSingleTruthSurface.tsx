@@ -33,6 +33,9 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { EvoThermalHistoryModal } from './EvoThermalHistoryModal';
+import { EvoDataCore } from '../../../../evoDataCore';
+import { MachineAdapter } from '../../../evoLabCore/services/machineAdapter';
+import { classifyEvoCaptureError } from '../../../evoLabCore/services/evoAgentClient';
 
 // ============================================================================
 // EPISTEMOLOGICAL CLASSIFICATION (EPISTEMIC PROVENANCE SYSTEM)
@@ -42,7 +45,7 @@ import { EvoThermalHistoryModal } from './EvoThermalHistoryModal';
 // ESTIMATED: Proyección analítica basada en modelos empíricos de silicio y cuellos de botella reales.
 // SIMULATED: Simulación hipotética de componentes que NO están físicamente en la máquina (Sandbox cruzado).
 // Epistemic Provenance tags
-export type EpistemicProvenance = 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'SYSTEM_REPORTED' | 'UNKNOWN';
+export type EpistemicProvenance = 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'SYSTEM_REPORTED' | 'CALCULATED' | 'UNKNOWN';
 
 export interface TelemetryMetric<T> {
   value: T;
@@ -58,41 +61,41 @@ export interface TelemetryMetric<T> {
 export interface StructuredSystemTelemetry {
   cpu: {
     model: string;
-    cores: number;
-    threads: number;
-    pCores: number;
-    eCores: number;
-    baseClockGhz: number;
-    boostClockGhz: number;
-    tjMaxC: number;
-    currentTempC: TelemetryMetric<number>;
+    cores: number | null;
+    threads: number | null;
+    pCores: number | null;
+    eCores: number | null;
+    baseClockGhz: number | null;
+    boostClockGhz: number | null;
+    tjMaxC: number | null;
+    currentTempC: TelemetryMetric<number | null>;
     provenance: EpistemicProvenance;
   };
   memory: {
-    totalGb: number;
-    spdSpeedMts: number;          // Velocidad SPD Nominal (ej. 5600 MT/s)
-    configuredSpeedMts: number;   // Velocidad Efectiva Configurada (ej. 5600 MT/s JEDEC/XMP)
-    channels: number;             // Cantidad de canales físicos (ej. 2 = Dual Channel)
-    busWidthBits: number;         // Ancho de bus total (ej. 64 / 128 bit)
-    effectiveBandwidthGbps: TelemetryMetric<number>; // Medido empíricamente o computado formalmente
+    totalGb: number | null;
+    spdSpeedMts: number | null;          // Velocidad SPD Nominal (ej. 5600 MT/s)
+    configuredSpeedMts: number | null;   // Velocidad Efectiva Configurada (ej. 5600 MT/s JEDEC/XMP)
+    channels: number | null;             // Cantidad de canales físicos (ej. 2 = Dual Channel)
+    busWidthBits: number | null;         // Ancho de bus total (ej. 64 / 128 bit)
+    effectiveBandwidthGbps: TelemetryMetric<number | null>; // Medido empíricamente o computado formalmente
     moduleType: string;
     provenance: EpistemicProvenance;
   };
   gpu: {
     model: string;
-    vramDedicatedGb: number;
-    vramSharedGb: number;
+    vramDedicatedGb: number | null;
+    vramSharedGb: number | null;
     driverVersion: string;
-    temperatureC: TelemetryMetric<number>;
+    temperatureC: TelemetryMetric<number | null>;
     provenance: EpistemicProvenance;
   };
   kernel: {
-    isrLatencyMs: TelemetryMetric<number>;     // Pico de interrupción ISR real
-    dpcLatencyMs: TelemetryMetric<number>;     // Pico de ejecución DPC real
+    isrLatencyMs: TelemetryMetric<number | null>;     // Pico de interrupción ISR real
+    dpcLatencyMs: TelemetryMetric<number | null>;     // Pico de ejecución DPC real
     culpritDriver: string;                     // Driver con mayor tiempo de atención (dxgkrnl, ntoskrnl, etc.)
-    interruptRatePerSec: number;
-    dpcRatePerSec: number;
-    timerResolutionMs: number;                 // 0.500 ms (optimizado) vs 15.625 ms (stock)
+    interruptRatePerSec: number | null;
+    dpcRatePerSec: number | null;
+    timerResolutionMs: number | null;                 // 0.500 ms (optimizado) vs 15.625 ms (stock)
     provenance: EpistemicProvenance;
   };
   overallProvenance: EpistemicProvenance;
@@ -819,22 +822,98 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
     };
   }, [ingestReceivedTelemetry]);
 
-  // Escáner en vivo vía endpoint Node.js / Vite
+  // Captura local unificada: nunca consulta hardware del servidor web.
   const [isScanningLive, setIsScanningLive] = useState(false);
+  const [liveBridgeMessage, setLiveBridgeMessage] = useState<string | null>(null);
   const handleLiveBridgeScan = useCallback(async () => {
     setIsScanningLive(true);
+    setLiveBridgeMessage(null);
     try {
-      const res = await fetch('/api/telemetry/live-scan');
-      if (res.ok) {
-        const data = await res.json();
-        ingestReceivedTelemetry(data);
+      const hardware = await EvoDataCore.getHardware({ forceRefresh: true });
+      if (hardware.error || !hardware.canonicalMachine) {
+        const code = classifyEvoCaptureError(hardware.error);
+        setLiveBridgeMessage(`${code}: ${hardware.error || 'Inventario no disponible.'}`);
+        return;
       }
+
+      const cpuModel = hardware.cpu.model.value;
+      const configuredSpeed = hardware.ram.configuredSpeedMts.value;
+      const channels = hardware.ram.channels.value;
+      const theoreticalBandwidth = configuredSpeed !== null && channels !== null
+        ? Number(((configuredSpeed * 8 * channels) / 1000).toFixed(1))
+        : null;
+      const source = 'EvoDataCore / EVO Local Agent';
+      setSnapshot((prev) => ({
+        ...prev,
+        cpu: {
+          ...prev.cpu,
+          model: cpuModel ?? 'UNKNOWN',
+          cores: hardware.cpu.cores.value,
+          threads: hardware.cpu.threads.value,
+          pCores: null,
+          eCores: null,
+          baseClockGhz: null,
+          boostClockGhz: null,
+          tjMaxC: null,
+          currentTempC: {
+            value: hardware.temperatures.cpuPackageCelsius.value,
+            provenance: hardware.temperatures.cpuPackageCelsius.value !== null ? 'MEASURED' : 'UNKNOWN',
+            source: hardware.temperatures.cpuPackageCelsius.source,
+            unit: '°C',
+          },
+          provenance: cpuModel ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        },
+        memory: {
+          ...prev.memory,
+          totalGb: hardware.ram.totalGb.value,
+          spdSpeedMts: hardware.ram.spdSpeedMts.value,
+          configuredSpeedMts: configuredSpeed,
+          channels,
+          busWidthBits: channels !== null ? channels * 64 : null,
+          effectiveBandwidthGbps: {
+            value: theoreticalBandwidth,
+            provenance: theoreticalBandwidth !== null ? 'CALCULATED' : 'UNKNOWN',
+            source: theoreticalBandwidth !== null ? 'MT/s × 8 bytes × canales reportados' : 'Canales de memoria UNKNOWN',
+            unit: 'GB/s',
+          },
+          moduleType: hardware.ram.type.value ?? 'UNKNOWN',
+          provenance: hardware.ram.totalGb.value !== null ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        },
+        gpu: {
+          ...prev.gpu,
+          model: hardware.gpu.primaryModel.value ?? 'UNKNOWN',
+          vramDedicatedGb: hardware.gpu.vramGb.value,
+          vramSharedGb: null,
+          driverVersion: hardware.gpu.driverVersion.value ?? 'UNKNOWN',
+          temperatureC: {
+            value: hardware.temperatures.gpuCoreCelsius.value,
+            provenance: hardware.temperatures.gpuCoreCelsius.value !== null ? 'MEASURED' : 'UNKNOWN',
+            source: hardware.temperatures.gpuCoreCelsius.source,
+            unit: '°C',
+          },
+          provenance: hardware.gpu.primaryModel.value ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        },
+        kernel: {
+          isrLatencyMs: { value: null, provenance: 'UNKNOWN', source: 'ETW no capturado en inventario', unit: 'ms' },
+          dpcLatencyMs: { value: null, provenance: 'UNKNOWN', source: 'ETW no capturado en inventario', unit: 'ms' },
+          culpritDriver: 'UNKNOWN',
+          interruptRatePerSec: null,
+          dpcRatePerSec: null,
+          timerResolutionMs: null,
+          provenance: 'UNKNOWN',
+        },
+        overallProvenance: cpuModel || hardware.ram.totalGb.value !== null ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        ingestedAt: hardware.capturedAtUtc,
+      }));
+      MachineAdapter.saveActiveMachine(hardware.canonicalMachine);
+      setLiveBridgeMessage(`Captura SYSTEM_REPORTED sincronizada desde ${source} (${hardware.capturedAtUtc}).`);
     } catch (err) {
-      console.warn('[EVO LABS] Endpoint /api/telemetry/live-scan no disponible:', err);
+      const message = err instanceof Error ? err.message : 'CAPTURE_FAILED';
+      setLiveBridgeMessage(`${classifyEvoCaptureError(message)}: ${message}`);
     } finally {
-      setTimeout(() => setIsScanningLive(false), 500);
+      setIsScanningLive(false);
     }
-  }, [ingestReceivedTelemetry]);
+  }, []);
 
   // Spotlight Command shortcut (Ctrl + K / Cmd + K)
   useEffect(() => {
@@ -1281,8 +1360,11 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               title="Disparar escaneo en vivo mediante puente Node.js / Electron (child_process.exec)"
             >
               <Command className={`w-2.5 h-2.5 ${isScanningLive ? 'animate-spin text-amber-400' : ''}`} />
-              {isScanningLive ? 'SCANNING...' : 'LIVE BRIDGE'}
+              {isScanningLive ? 'SCANNING...' : 'LIVE AGENT'}
             </button>
+            {liveBridgeMessage && (
+              <span className="text-[9px] text-amber-300 max-w-md" role="status">{liveBridgeMessage}</span>
+            )}
           </div>
         </div>
 

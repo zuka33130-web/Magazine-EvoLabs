@@ -60,7 +60,7 @@ export class ServicesCollector {
     }
 
     if (!health.isWindows) {
-      const err = `PLATFORM_NOT_SUPPORTED: plataforma ${health.platform} no posee servicios Windows.`;
+      const err = `PLATFORM_UNSUPPORTED (PLATFORM_NOT_SUPPORTED): plataforma ${health.platform} no posee servicios Windows.`;
       return {
         snapshot: createUnavailableServicesSnapshot(err, { ...params, nowMs }, 'UNAVAILABLE'),
         health,

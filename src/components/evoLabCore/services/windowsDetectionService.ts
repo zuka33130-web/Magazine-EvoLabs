@@ -7,11 +7,11 @@
 import { Machine, EpistemicProvenance } from '../types';
 
 export interface WindowsRawModuleRam {
-  CapacityGB: number;
+  CapacityGB: number | null;
   Manufacturer?: string;
   PartNumber?: string;
-  ConfiguredClockMhz?: number;
-  SpeedMhz?: number;
+  ConfiguredClockMhz?: number | null;
+  SpeedMhz?: number | null;
   DeviceLocator?: string;
   BankLabel?: string;
   SMBIOSMemoryType?: number;
@@ -22,7 +22,7 @@ export interface WindowsRawGpu {
   DriverVersion?: string;
   AdapterRAM_GB?: number | null;
   Resolution?: string;
-  RefreshRate?: number;
+  RefreshRate?: number | null;
 }
 
 export interface WindowsRawDisk {
@@ -44,10 +44,10 @@ export interface WindowsTelemetryPayload {
   Timestamp?: string;
   CPU?: {
     Model: string;
-    Cores?: number;
-    LogicalProcessors?: number;
-    MaxClockMhz?: number;
-    CurrentClockMhz?: number;
+    Cores?: number | null;
+    LogicalProcessors?: number | null;
+    MaxClockMhz?: number | null;
+    CurrentClockMhz?: number | null;
   };
   Motherboard?: {
     Manufacturer?: string;
@@ -60,8 +60,10 @@ export interface WindowsTelemetryPayload {
     ReleaseDate?: string;
   };
   RAM?: {
-    ModulesCount?: number;
-    TotalGB?: number;
+    ModulesCount?: number | null;
+    TotalGB?: number | null;
+    ConfiguredClockMhz?: number | null;
+    SpeedMhz?: number | null;
     Modules?: WindowsRawModuleRam[];
   };
   GPU?: WindowsRawGpu[] | WindowsRawGpu;
@@ -196,11 +198,10 @@ exit /b 0
     }
   }
 
-  /**
-   * Checks whether a GPU model name is an integrated GPU (iGPU) or discrete GPU (dGPU)
-   */
-  static isDedicatedGpu(gpuName: string): boolean {
-    const lower = gpuName.toLowerCase();
+  /** Clasificación heurística explícita; null cuando el nombre no aporta evidencia. */
+  static classifyGpuDedication(gpuName: string): boolean | null {
+    const lower = String(gpuName || '').trim().toLowerCase();
+    if (!lower || lower === 'unknown') return null;
     if (
       lower.includes('uhd') ||
       lower.includes('iris') ||
@@ -231,7 +232,21 @@ exit /b 0
       return true;
     }
 
-    return false;
+    return null;
+  }
+
+  /** Compatibilidad para consumidores antiguos; detección nueva usa classifyGpuDedication. */
+  static isDedicatedGpu(gpuName: string): boolean | null {
+    return this.classifyGpuDedication(gpuName);
+  }
+
+  private static classifyStorageType(disk?: WindowsRawDisk): Machine['storage']['type'] {
+    if (!disk) return 'UNKNOWN';
+    const value = `${disk.Model || ''} ${disk.Interface || ''} ${disk.MediaType || ''}`.toLowerCase();
+    if (value.includes('nvme') || value.includes('m.2')) return 'NVMe M.2';
+    if (value.includes('ssd') || value.includes('solid state')) return 'SATA SSD';
+    if (value.includes('hdd') || value.includes('rotational')) return 'HDD';
+    return 'UNKNOWN';
   }
 
   /**
@@ -239,12 +254,15 @@ exit /b 0
    * ABSOLUTELY NO FAKE DEFAULTS for PSU, Cooling, Case, Fans, VRAM, Motherboard, etc.
    */
   static buildMachineFromTelemetry(raw: WindowsTelemetryPayload | any): Machine {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.error || raw.hardware === null || raw.code) {
+      throw new Error(String(raw?.message || raw?.error || raw?.code || 'AUTODETECTION_FAILED: payload vacío.'));
+    }
     const p = raw.CPU ? raw : this.normalizeLegacyTelemetry(raw);
 
     // 1. CPU
     const cpuModel = p.CPU?.Model || p.CPU_Model || p.CPU || 'UNKNOWN';
-    const cpuCores = p.CPU?.Cores ?? p.Cores ?? 0;
-    const cpuThreads = p.CPU?.LogicalProcessors ?? p.Threads ?? 0;
+    const cpuCores = p.CPU?.Cores ?? p.Cores ?? null;
+    const cpuThreads = p.CPU?.LogicalProcessors ?? p.Threads ?? null;
     const maxClockMhz = p.CPU?.MaxClockMhz;
     const baseClockGhz = maxClockMhz && maxClockMhz > 0 ? Number((maxClockMhz / 1000).toFixed(2)) : undefined;
 
@@ -262,14 +280,22 @@ exit /b 0
     const rawRamModules: WindowsRawModuleRam[] = Array.isArray(p.RAM?.Modules)
       ? p.RAM.Modules
       : [];
-    const totalRamGb = rawRamModules.length > 0
-      ? Number(rawRamModules.reduce((acc, m) => acc + (m.CapacityGB || 0), 0).toFixed(2))
-      : (p.RAM?.TotalGB ?? p.RAM_GB ?? 0);
+    const reportedCapacities = rawRamModules
+      .map((m) => m.CapacityGB)
+      .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0);
+    const hasModuleArray = Array.isArray(p.RAM?.Modules);
+    const allModuleCapacitiesKnown = hasModuleArray && rawRamModules.length > 0 &&
+      reportedCapacities.length === rawRamModules.length;
+    const totalRamGb = allModuleCapacitiesKnown
+      ? Number(reportedCapacities.reduce((acc, value) => acc + value, 0).toFixed(2))
+      : !hasModuleArray
+      ? (p.RAM?.TotalGB ?? p.RAM_GB ?? null)
+      : null;
 
     // Configured clock
     const firstConfiguredClock = rawRamModules.find((m) => m.ConfiguredClockMhz && m.ConfiguredClockMhz > 0)?.ConfiguredClockMhz;
     const firstSpeed = rawRamModules.find((m) => m.SpeedMhz && m.SpeedMhz > 0)?.SpeedMhz;
-    const ramSpeed = firstConfiguredClock || firstSpeed || p.RAM_Speed || 0;
+    const ramSpeed = firstConfiguredClock ?? p.RAM?.ConfiguredClockMhz ?? p.RAM_Speed ?? null;
 
     // RAM Type: usar SMBIOSMemoryType cuando exista. NO inferir DDR por velocidad.
     let ramType: 'DDR4' | 'DDR5' | 'DDR3' | 'UNKNOWN' = 'UNKNOWN';
@@ -279,7 +305,7 @@ exit /b 0
     else if (smbiosType === 24) ramType = 'DDR3';
 
     // Channels: NO asumir Dual Channel por cantidad de módulos -> estrictamente 0 (UNKNOWN)
-    const ramChannels = 0; // 0 = UNKNOWN without explicit multichannel reporting
+    const ramChannels = null; // null = UNKNOWN without explicit multichannel reporting
 
     // 4. GPUs
     const rawGpus: WindowsRawGpu[] = Array.isArray(p.GPU)
@@ -292,17 +318,17 @@ exit /b 0
 
     let primaryGpu: WindowsRawGpu = rawGpus[0] || { Model: 'UNKNOWN' };
     // If multiple GPUs exist, select discrete GPU as primary if available
-    const dedicatedCandidate = rawGpus.find((g) => this.isDedicatedGpu(g.Model));
+    const dedicatedCandidate = rawGpus.find((g) => this.classifyGpuDedication(g.Model) === true);
     if (dedicatedCandidate) {
       primaryGpu = dedicatedCandidate;
     }
 
     const gpuModel = primaryGpu.Model || 'UNKNOWN';
-    const isDedicated = this.isDedicatedGpu(gpuModel);
+    const isDedicated = this.classifyGpuDedication(gpuModel);
 
     // VRAM: RULE 3: NO interpretar AdapterRAM como VRAM real en una iGPU.
     // Para gráfica integrada: VRAM dedicada = UNKNOWN (0 / null) salvo provider fiable. NO calcular VRAM = RAM/2.
-    const rawVram = isDedicated ? (primaryGpu.AdapterRAM_GB ?? p.VRAM_GB) : null;
+    const rawVram = isDedicated === true ? (primaryGpu.AdapterRAM_GB ?? p.VRAM_GB) : null;
     const isVramReliable = Boolean(
       isDedicated &&
       rawVram &&
@@ -310,7 +336,7 @@ exit /b 0
       rawVram > 0.4 &&
       rawVram <= 64
     );
-    const vramGb = isVramReliable ? Number((rawVram as number).toFixed(1)) : 0;
+    const vramGb = isVramReliable ? Number((rawVram as number).toFixed(1)) : null;
     const vramProvenance: EpistemicProvenance = isVramReliable ? 'SYSTEM_REPORTED' : 'UNKNOWN';
 
     // 5. Storage
@@ -323,19 +349,8 @@ exit /b 0
       : [];
 
     const primaryDisk = rawDisks[0];
-    let storageType: 'NVMe M.2' | 'SATA SSD' | 'HDD' | 'UNKNOWN' = 'UNKNOWN';
-    if (primaryDisk) {
-      const diskStr = `${primaryDisk.Model || ''} ${primaryDisk.Interface || ''} ${primaryDisk.MediaType || ''}`.toLowerCase();
-      if (diskStr.includes('nvme') || diskStr.includes('m.2')) {
-        storageType = 'NVMe M.2';
-      } else if (diskStr.includes('ssd') || diskStr.includes('solid state')) {
-        storageType = 'SATA SSD';
-      } else if (diskStr.includes('hdd') || diskStr.includes('hard disk') || diskStr.includes('rotational')) {
-        storageType = 'HDD';
-      }
-    }
-
-    const storageCapacityGb = primaryDisk?.SizeGB ? Math.round(primaryDisk.SizeGB) : 0;
+    const storageType = this.classifyStorageType(primaryDisk);
+    const storageCapacityGb = primaryDisk?.SizeGB && primaryDisk.SizeGB > 0 ? Math.round(primaryDisk.SizeGB) : null;
     const storageProvenance: EpistemicProvenance = primaryDisk ? 'SYSTEM_REPORTED' : 'UNKNOWN';
 
     // 6. Network
@@ -346,13 +361,13 @@ exit /b 0
       : [];
 
     const ethernetAdapters = rawNetworks
-      .filter((n) => !n.Name.toLowerCase().includes('wi-fi') && !n.Name.toLowerCase().includes('wireless'))
-      .map((n) => n.Name);
-    const wifiAdapter = rawNetworks.find((n) => n.Name.toLowerCase().includes('wi-fi') || n.Name.toLowerCase().includes('wireless'))?.Name;
+      .filter((n) => typeof n.Name === 'string' && n.Name.trim() && !/wi-fi|wireless/i.test(n.Name))
+      .map((n) => n.Name.trim());
+    const wifiAdapter = rawNetworks.find((n) => typeof n.Name === 'string' && /wi-fi|wireless/i.test(n.Name))?.Name?.trim();
 
     // 7. Display
     let resolution = 'UNKNOWN';
-    let refreshHz = 0;
+    let refreshHz: number | null = null;
     if (primaryGpu.Resolution) {
       resolution = primaryGpu.Resolution;
     }
@@ -361,9 +376,20 @@ exit /b 0
     }
 
     // 8. OS
-    const osEdition = p.OS?.Edition || 'Microsoft Windows';
+    const osEdition = p.OS?.Edition || 'UNKNOWN';
     const osVersion = p.OS?.Version;
     const osBuild = p.OS?.Build;
+
+    const hasAnyEvidence = Boolean(
+      (typeof cpuModel === 'string' && cpuModel !== 'UNKNOWN') ||
+      (totalRamGb !== null && totalRamGb > 0) ||
+      (gpuModel && gpuModel !== 'UNKNOWN') ||
+      rawDisks.some((disk) => disk.Model || (disk.SizeGB ?? 0) > 0) ||
+      hasMb || biosVendor || biosVer || rawNetworks.length > 0 || osEdition !== 'UNKNOWN'
+    );
+    if (!hasAnyEvidence) {
+      throw new Error('AUTODETECTION_FAILED: el payload no contiene hardware ni sistema identificables.');
+    }
 
     // Construct Canonical Machine with ZERO INVENTED HARDWARE
     const machineId = `MCH-WIN-${Date.now()}`;
@@ -372,7 +398,6 @@ exit /b 0
     const machine: Machine = {
       id: machineId,
       alias,
-      machineType: 'DESKTOP',
       source: 'AUTODETECT',
       isDetected: true,
       detectedAt: new Date().toISOString(),
@@ -384,7 +409,7 @@ exit /b 0
         model: hasMb ? `${mbManufacturer ? `${mbManufacturer} ` : ''}${mbModel}` : 'UNKNOWN',
         socket: 'UNKNOWN',
         chipset: undefined,
-        ramSlots: 0, // NO inventar slots físicos
+        ramSlots: null, // NO inventar slots físicos
         ramType,
         pcieGen: 'UNKNOWN',
         formFactor: 'UNKNOWN',
@@ -399,8 +424,9 @@ exit /b 0
         cores: cpuCores,
         threads: cpuThreads,
         baseClockGhz,
-        tdpW: 0, // UNKNOWN until user or spec verification, NEVER FAKE 65W!
-        hasIGPU: !isDedicated || cpuModel.toLowerCase().includes('intel'),
+        tdpW: null, // UNKNOWN until user or spec verification, NEVER FAKE 65W!
+        hasIGPU: null,
+        hasIGPUProvenance: 'UNKNOWN',
         provenance: cpuModel !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
         source: cpuModel !== 'UNKNOWN' ? 'CIM:Win32_Processor' : 'UNSUPPORTED_BY_WMI',
       },
@@ -409,13 +435,13 @@ exit /b 0
       ram: {
         sizeGb: totalRamGb,
         configuredSpeedMts: ramSpeed,
-        spdSpeedMts: firstSpeed || ramSpeed,
+        spdSpeedMts: firstSpeed ?? p.RAM?.SpeedMhz ?? p.RAM_Spd_Speed ?? null,
         type: ramType,
-        channels: ramChannels, // 0 = UNKNOWN (No asumir Dual Channel)
-        slotsUsed: rawRamModules.length,
-        totalSlots: undefined,
-        provenance: totalRamGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-        source: totalRamGb > 0 ? 'CIM:Win32_PhysicalMemory' : 'UNSUPPORTED_BY_WMI',
+        channels: ramChannels, // null = UNKNOWN (No asumir Dual Channel)
+        slotsUsed: hasModuleArray ? rawRamModules.length : null,
+        totalSlots: null,
+        provenance: totalRamGb !== null && totalRamGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        source: totalRamGb !== null && totalRamGb > 0 ? 'CIM:Win32_PhysicalMemory' : 'UNSUPPORTED_BY_WMI',
       },
 
       // GPU: Exactly reported model & driver
@@ -423,7 +449,8 @@ exit /b 0
         model: gpuModel,
         vramGb,
         isDedicated,
-        powerW: 0, // UNKNOWN until user or official datasheet, NEVER FAKE WATTAGE!
+        isDedicatedProvenance: isDedicated === null ? 'UNKNOWN' : 'DERIVED',
+        powerW: null, // UNKNOWN until user or official datasheet, NEVER FAKE WATTAGE!
         provenance: gpuModel !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
         source: gpuModel !== 'UNKNOWN' ? 'CIM:Win32_VideoController' : 'UNSUPPORTED_BY_WMI',
       },
@@ -439,7 +466,7 @@ exit /b 0
 
       // PSU: Windows CANNOT detect PSU -> STRICTLY UNKNOWN!
       psu: {
-        wattageW: 0,
+        wattageW: null,
         rating: 'UNKNOWN',
         provenance: 'UNKNOWN',
         source: 'UNSUPPORTED_BY_WMI',
@@ -448,7 +475,7 @@ exit /b 0
       // COOLING: Windows CANNOT detect cooler -> STRICTLY UNKNOWN!
       cooling: {
         type: 'UNKNOWN',
-        tdpCapacityW: 0,
+        tdpCapacityW: null,
         provenance: 'UNKNOWN',
         source: 'UNSUPPORTED_BY_WMI',
       },
@@ -463,8 +490,8 @@ exit /b 0
 
       // FANS: Windows CANNOT detect fans -> STRICTLY UNKNOWN!
       fans: {
-        count: 0,
-        sizeMm: 0,
+        count: null,
+        sizeMm: null,
         provenance: 'UNKNOWN',
         source: 'UNSUPPORTED_BY_WMI',
       },
@@ -503,18 +530,18 @@ exit /b 0
         name: osEdition,
         version: osVersion,
         build: osBuild,
-        provenance: 'SYSTEM_REPORTED',
-        source: 'CIM:Win32_OperatingSystem',
+        provenance: osEdition !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        source: osEdition !== 'UNKNOWN' ? 'CIM:Win32_OperatingSystem' : 'UNSUPPORTED_BY_WMI',
       },
 
       // Granular Module Details
       ramModules: rawRamModules.map((m) => ({
-        model: m.PartNumber || m.Manufacturer || 'Módulo DIMM',
+        model: m.PartNumber || m.Manufacturer || 'UNKNOWN',
         manufacturer: m.Manufacturer,
         partNumber: m.PartNumber,
         capacityGb: m.CapacityGB,
         sizeGb: m.CapacityGB,
-        speedMts: m.ConfiguredClockMhz || m.SpeedMhz || 0,
+        speedMts: m.SpeedMhz ?? null,
         configuredClockSpeedMts: m.ConfiguredClockMhz,
         configuredClockSpeed: m.ConfiguredClockMhz,
         deviceLocator: m.DeviceLocator,
@@ -527,16 +554,17 @@ exit /b 0
 
       storageDrives: rawDisks.map((d) => ({
         model: d.Model,
-        capacityGb: d.SizeGB ? Math.round(d.SizeGB) : 0,
-        type: d.Model.toLowerCase().includes('nvme') ? 'NVMe M.2' : 'SATA SSD',
+        capacityGb: d.SizeGB && d.SizeGB > 0 ? Math.round(d.SizeGB) : null,
+        type: this.classifyStorageType(d),
         interface: d.Interface,
       })),
 
       gpus: rawGpus.map((g) => ({
         model: g.Model,
-        vramGb: g.AdapterRAM_GB && g.AdapterRAM_GB > 0 && g.AdapterRAM_GB <= 64 ? Number(g.AdapterRAM_GB.toFixed(1)) : 0,
-        isDedicated: this.isDedicatedGpu(g.Model),
-        powerW: 0,
+        vramGb: this.classifyGpuDedication(g.Model) === true && g.AdapterRAM_GB && g.AdapterRAM_GB > 0 && g.AdapterRAM_GB <= 64 ? Number(g.AdapterRAM_GB.toFixed(1)) : null,
+        isDedicated: this.classifyGpuDedication(g.Model),
+        isDedicatedProvenance: this.classifyGpuDedication(g.Model) === null ? 'UNKNOWN' : 'DERIVED',
+        powerW: null,
         provenance: 'SYSTEM_REPORTED',
       })),
     };
@@ -549,45 +577,139 @@ exit /b 0
    */
   private static normalizeLegacyTelemetry(raw: any): WindowsTelemetryPayload {
     return {
+      Protocol: raw.Protocol,
+      Provenance: raw.Provenance || raw.provenance || 'SYSTEM_REPORTED',
+      Timestamp: raw.Timestamp || raw.timestamp,
       CPU: {
         Model: raw.CPU || raw.cpuModel || 'UNKNOWN',
-        Cores: raw.Cores || raw.cores,
-        LogicalProcessors: raw.Threads || raw.threads,
-        MaxClockMhz: raw.maxClockMhz,
+        Cores: raw.Cores ?? raw.cores ?? null,
+        LogicalProcessors: raw.Threads ?? raw.threads ?? null,
+        MaxClockMhz: raw.maxClockMhz ?? null,
       },
       RAM: {
-        TotalGB: raw.RAM_GB || raw.ramCapacityGb || raw.ramSizeGb,
-        Modules: raw.ramSpeedMhz
-          ? [
-              {
-                CapacityGB: raw.RAM_GB || raw.ramSizeGb || 0,
-                ConfiguredClockMhz: raw.RAM_Speed || raw.ramSpeedMhz,
-                SpeedMhz: raw.RAM_Spd_Speed || raw.ramSpdSpeedMhz || raw.RAM_Speed || raw.ramSpeedMhz,
-              },
-            ]
-          : undefined,
+        TotalGB: raw.RAM_GB ?? raw.ramCapacityGb ?? raw.ramSizeGb ?? null,
+        ConfiguredClockMhz: raw.RAM_Speed ?? raw.ramSpeedMhz ?? null,
+        SpeedMhz: raw.RAM_Spd_Speed ?? raw.ramSpdSpeedMhz ?? null,
       },
       GPU: raw.GPU || raw.gpuModel
-        ? [
-            {
-              Model: raw.GPU || raw.gpuModel,
-              AdapterRAM_GB: raw.VRAM_GB || raw.vramGb,
-            },
-          ]
+        ? [{ Model: raw.GPU || raw.gpuModel, AdapterRAM_GB: raw.VRAM_GB ?? raw.vramGb ?? null }]
         : undefined,
-      Storage: raw.Storage_GB || raw.storageModel
-        ? [
-            {
-              Model: raw.storageModel || 'Disco Principal',
-              SizeGB: raw.Storage_GB,
-            },
-          ]
+      Storage: (raw.Storage_GB ?? 0) > 0 || raw.storageModel
+        ? [{ Model: raw.storageModel || 'UNKNOWN', SizeGB: raw.Storage_GB ?? null }]
         : undefined,
-      OS: raw.osVersion
-        ? {
-            Edition: raw.osVersion,
-          }
+      OS: raw.osVersion || raw.osCaption
+        ? { Edition: raw.osCaption || 'UNKNOWN', Version: raw.osVersion, Build: raw.osBuild, Architecture: raw.osArchitecture }
         : undefined,
+    };
+  }
+
+  /**
+   * Convierte JSON CIM del portapapeles y formatos legacy al mismo contrato que
+   * emite EVO Local Agent. No crea módulos, discos ni GPUs que el payload no trae.
+   */
+  static toAgentInventoryPayload(raw: any): any {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const isAgentShape = Boolean(raw.cpu || raw.ram || raw.primaryGpu || raw.protocol === 'EVO_LOCAL_AGENT_V1');
+    if (isAgentShape) return raw;
+    const p = raw.CPU ? raw : this.normalizeLegacyTelemetry(raw);
+    const modules: WindowsRawModuleRam[] = Array.isArray(p.RAM?.Modules) ? p.RAM.Modules : [];
+    const allCapsKnown = modules.length > 0 && modules.every(
+      (m) => typeof m.CapacityGB === 'number' && Number.isFinite(m.CapacityGB) && m.CapacityGB > 0
+    );
+    const gpuList: WindowsRawGpu[] = Array.isArray(p.GPU) ? p.GPU : p.GPU ? [p.GPU] : [];
+    const disks: WindowsRawDisk[] = Array.isArray(p.Storage) ? p.Storage : p.Storage ? [p.Storage] : [];
+    const networks: WindowsRawNetwork[] = Array.isArray(p.Network) ? p.Network : p.Network ? [p.Network] : [];
+    const smbiosToMemoryType = (value: unknown): 'DDR5' | 'DDR4' | 'DDR3' | 'UNKNOWN' =>
+      Number(value) === 34 ? 'DDR5' : Number(value) === 26 ? 'DDR4' : Number(value) === 24 ? 'DDR3' : 'UNKNOWN';
+    const gpus = gpuList.map((g) => {
+      const isDedicated = this.classifyGpuDedication(g.Model);
+      const candidateVram = isDedicated === true && typeof g.AdapterRAM_GB === 'number' &&
+        g.AdapterRAM_GB > 0.4 && g.AdapterRAM_GB <= 64 ? g.AdapterRAM_GB : null;
+      return {
+        name: g.Model || null,
+        driverVersion: g.DriverVersion ?? null,
+        adapterRAM_GB: candidateVram,
+        vramGb: candidateVram,
+        vramReliable: candidateVram !== null,
+        isDedicated,
+        resolution: g.Resolution ?? null,
+        currentRefreshRate: g.RefreshRate ?? null,
+        provenance: g.Model && g.Model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      };
+    });
+    const storage = disks.map((d) => ({
+      model: d.Model || null,
+      interfaceType: d.Interface ?? null,
+      mediaType: d.MediaType ?? null,
+      sizeGB: typeof d.SizeGB === 'number' && d.SizeGB > 0 ? d.SizeGB : null,
+      storageType: this.classifyStorageType(d),
+      provenance: d.Model && d.Model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+    }));
+    return {
+      protocol: 'EVO_LOCAL_AGENT_V1',
+      source: 'WINDOWS_CIM_WMI_CLIPBOARD',
+      overallProvenance: p.Provenance || 'SYSTEM_REPORTED',
+      timestamp: p.Timestamp || raw.timestamp || new Date().toISOString(),
+      cpu: {
+        name: p.CPU?.Model || null,
+        numberOfCores: p.CPU?.Cores ?? null,
+        numberOfLogicalProcessors: p.CPU?.LogicalProcessors ?? null,
+        maxClockSpeedMhz: p.CPU?.MaxClockMhz ?? null,
+        currentClockSpeedMhz: p.CPU?.CurrentClockMhz ?? null,
+        provenance: p.CPU?.Model && p.CPU.Model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      },
+      motherboard: {
+        manufacturer: p.Motherboard?.Manufacturer ?? null,
+        product: p.Motherboard?.Model ?? null,
+        version: p.Motherboard?.Version ?? null,
+        provenance: p.Motherboard?.Model && p.Motherboard.Model !== 'Default string' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      },
+      bios: {
+        vendor: p.BIOS?.Vendor ?? null,
+        version: p.BIOS?.Version ?? null,
+        releaseDate: p.BIOS?.ReleaseDate ?? null,
+        provenance: p.BIOS?.Vendor || p.BIOS?.Version ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      },
+      ram: {
+        totalCapacityGB: Array.isArray(p.RAM?.Modules)
+          ? (allCapsKnown ? Number(modules.reduce((sum, m) => sum + m.CapacityGB, 0).toFixed(2)) : null)
+          : (p.RAM?.TotalGB ?? null),
+        modulesCount: Array.isArray(p.RAM?.Modules) ? modules.length : (p.RAM?.ModulesCount ?? null),
+        configuredSpeedMhz: p.RAM?.ConfiguredClockMhz ?? modules.find((m) => (m.ConfiguredClockMhz ?? 0) > 0)?.ConfiguredClockMhz ?? null,
+        spdSpeedMhz: p.RAM?.SpeedMhz ?? modules.find((m) => (m.SpeedMhz ?? 0) > 0)?.SpeedMhz ?? null,
+        modules: modules.map((m) => ({
+          capacityGB: m.CapacityGB ?? null,
+          manufacturer: m.Manufacturer ?? null,
+          partNumber: m.PartNumber ?? null,
+          configuredClockSpeedMhz: m.ConfiguredClockMhz ?? null,
+          speedMhz: m.SpeedMhz ?? null,
+          deviceLocator: m.DeviceLocator ?? null,
+          bankLabel: m.BankLabel ?? null,
+          smbiosMemoryType: m.SMBIOSMemoryType ?? null,
+          memoryTypeStr: smbiosToMemoryType(m.SMBIOSMemoryType),
+          provenance: 'SYSTEM_REPORTED',
+        })),
+        channels: null,
+        type: modules.map((m) => smbiosToMemoryType(m.SMBIOSMemoryType)).find((type) => type !== 'UNKNOWN') ?? 'UNKNOWN',
+        provenance: p.RAM ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      },
+      gpu: gpus,
+      primaryGpu: gpus.find((g) => g.isDedicated === true) ?? gpus[0] ?? null,
+      storage,
+      primaryDisk: storage[0] ?? null,
+      network: networks.map((n) => ({
+        name: n.Name || null,
+        adapterType: n.AdapterType ?? null,
+        netConnectionID: n.ConnectionID ?? null,
+        provenance: n.Name ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      })),
+      os: {
+        caption: p.OS?.Edition ?? null,
+        version: p.OS?.Version ?? null,
+        buildNumber: p.OS?.Build ?? null,
+        osArchitecture: p.OS?.Architecture ?? null,
+        provenance: p.OS?.Edition || p.OS?.Version || p.OS?.Build ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      },
     };
   }
 

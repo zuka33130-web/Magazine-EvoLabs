@@ -24,7 +24,7 @@ import { UserHardwarePassport } from '../../types';
 import { HardwareSensorService } from '../evoLabCore/services/hardwareSensorService';
 import { WindowsDetectionService } from '../evoLabCore/services/windowsDetectionService';
 import { MachineAdapter } from '../evoLabCore/services/machineAdapter';
-import { useEvoData } from '../../evoDataCore';
+import { EvoDataCore, useEvoData } from '../../evoDataCore';
 import { useEvoAccess } from '../../auth/EvoAccessContext';
 import { Lock } from 'lucide-react';
 
@@ -61,6 +61,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
     Provenance?: string;
   } | null>(null);
   const [successNotice, setSuccessNotice] = useState(false);
+  const [previewMode, setPreviewMode] = useState<'AGENT' | 'BROWSER' | 'SCRIPT' | null>(null);
   const [isSamplingLive, setIsSamplingLive] = useState(false);
 
   const handleAgentDetect = async () => {
@@ -88,6 +89,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
         return;
       }
 
+      setPreviewMode('AGENT');
       const machine = hwSnap.canonicalMachine;
       const newPassport = MachineAdapter.toHardwarePassport(machine);
 
@@ -124,29 +126,23 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
     setParseError(null);
     setAgentNotice(null);
     try {
-      const { report, machine } = await HardwareSensorService.sampleLiveSilicon();
-      const newPassport = MachineAdapter.toHardwarePassport(machine);
-
+      const { report } = await HardwareSensorService.sampleLiveSilicon();
+      setPreviewMode('BROWSER');
       setParsedData({
-        CPU: report.cpu.inferredModel,
-        Cores: report.cpu.estimatedCores > 0 ? report.cpu.estimatedCores : undefined,
-        Threads: report.cpu.logicalCores > 0 ? report.cpu.logicalCores : undefined,
-        GPU: report.gpu.cleanModel,
-        VRAM_GB: undefined,
-        RAM_GB: report.memory.deviceMemoryGb > 0 ? report.memory.deviceMemoryGb : undefined,
+        CPU: report.cpu.model ?? 'UNKNOWN (modelo no expuesto)',
+        Cores: report.cpu.physicalCores ?? undefined,
+        Threads: report.cpu.logicalCores ?? undefined,
+        GPU: report.gpu.cleanModel ?? 'UNKNOWN',
+        VRAM_GB: report.gpu.estimatedVramGb ?? undefined,
+        RAM_GB: report.memory.deviceMemoryGb ?? undefined,
         RAM_Speed: undefined,
         Provenance: 'BROWSER_REPORTED',
       });
-
-      localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
-      localStorage.setItem('evo_lab_core_active_machine_v1', JSON.stringify(machine));
-      localStorage.setItem('evo_autodetected_hardware', JSON.stringify(newPassport));
-      window.dispatchEvent(new Event('evo_hardware_updated'));
-
-      if (onHardwareDetected) {
-        onHardwareDetected(newPassport);
-      }
-      setSuccessNotice(true);
+      // La vista web es parcial: no reemplaza la Machine ni el passport del agente.
+      setAgentNotice(
+        `Diagnóstico parcial del navegador: no modificó tu inventario principal. Pantalla ${report.display.resolution ?? 'UNKNOWN'} · cadencia rAF ${report.display.refreshHz ?? 'UNKNOWN'} Hz (${report.display.refreshProvenance}) · audio ${report.audio.sampleRate ?? 'UNKNOWN'} Hz / ${report.audio.channels ?? 'UNKNOWN'} canales máx.`
+      );
+      setSuccessNotice(false);
     } catch (err: any) {
       console.error('Error auto-detecting hardware:', err);
       setParseError('No se pudo completar la telemetría del navegador. Usá EVO Local Agent o el script PowerShell abajo.');
@@ -205,22 +201,28 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
     }
 
     try {
+      setPreviewMode('SCRIPT');
       const parsed = WindowsDetectionService.parsePayload(jsonInput);
-      setParsedData(parsed as any);
+      const snapshot = EvoDataCore.ingestHardwarePayload(parsed);
+      if (snapshot.error || !snapshot.canonicalMachine) {
+        throw new Error(snapshot.error || 'CAPTURE_FAILED: no se pudo normalizar el inventario.');
+      }
+      const machine = snapshot.canonicalMachine;
+      setParsedData({
+        CPU: machine.cpu.model,
+        Cores: machine.cpu.cores ?? undefined,
+        Threads: machine.cpu.threads ?? undefined,
+        GPU: machine.gpu.model,
+        VRAM_GB: machine.gpu.vramGb ?? undefined,
+        RAM_GB: machine.ram.sizeGb ?? undefined,
+        RAM_Speed: machine.ram.configuredSpeedMts ?? undefined,
+        Provenance: machine.overallProvenance,
+      });
 
-      // Construct legitimate Machine with zero fake defaults
-      const machine = WindowsDetectionService.buildMachineFromTelemetry(parsed);
-
-      // Create unified hardware passport matching detected machine strictly
       const newPassport = MachineAdapter.toHardwarePassport(machine);
-
-      // Save to localStorage
+      MachineAdapter.saveActiveMachine(machine);
       try {
         localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
-        localStorage.setItem('evo_autodetected_hardware', JSON.stringify(parsed));
-        localStorage.setItem('evo_lab_core_active_machine_v1', JSON.stringify(machine));
-        // Dispatch storage event so other components update live
-        window.dispatchEvent(new Event('evo_hardware_updated'));
       } catch (err) {
         console.error(err);
       }
@@ -264,7 +266,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
                 </span>
               </div>
               <h2 className="font-display font-black text-lg sm:text-xl text-white tracking-tight uppercase">
-                AUTO-DETECTAR MI PC // SIN INSTALAR NADA
+                DETECTAR MI PC // EVO LOCAL AGENT + EVO DATA CORE
               </h2>
             </div>
           </div>
@@ -321,7 +323,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
               </button>
             </div>
             {agentNotice && (
-              <div className="text-[11px] text-emerald-300 font-mono">{agentNotice}</div>
+              <div className={`text-[11px] font-mono ${previewMode === 'BROWSER' ? 'text-amber-300' : 'text-emerald-300'}`}>{agentNotice}</div>
             )}
           </div>
 
@@ -360,7 +362,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
               {isSamplingLive ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>SONDEANDO SILICIO FÍSICO...</span>
+                  <span>LEYENDO APIS DEL NAVEGADOR...</span>
                 </>
               ) : (
                 <>
@@ -525,7 +527,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
               <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/50 text-emerald-300 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  <strong>¡Hardware Sincronizado Exitosamente!</strong> Todas las herramientas de EVO LABS y el Sector 02 han sido pobladas con las especificaciones reales de tu equipo.
+                  <strong>¡Hardware Sincronizado Exitosamente!</strong> EVO Data Core distribuyó los campos reportados por tu PC. Los datos no expuestos permanecen UNKNOWN; no se completaron con supuestos.
                 </span>
               </div>
             )}
@@ -537,9 +539,11 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
               <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
                 <span className="text-[11px] font-bold text-amber-400 uppercase flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5" />
-                  MÁQUINA DETECTADA Y VALIDADA:
+                  {previewMode === 'BROWSER' ? 'DIAGNÓSTICO PARCIAL DEL NAVEGADOR:' : 'MÁQUINA DETECTADA DESDE FUENTE LOCAL:'}
                 </span>
-                <span className="text-[10px] text-emerald-400 font-bold">100% SINTONIZADO</span>
+                <span className={`text-[10px] font-bold ${previewMode === 'BROWSER' ? 'text-amber-300' : 'text-emerald-400'}`}>
+                  {previewMode === 'BROWSER' ? 'NO REEMPLAZA AL AGENTE' : 'SYSTEM_REPORTED'}
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-tech">

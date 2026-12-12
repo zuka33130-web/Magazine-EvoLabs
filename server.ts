@@ -7,12 +7,13 @@ import { initializeApp, cert, getApps, getApp, type App as FirebaseAdminApp } fr
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { EVO_PRICING } from './src/data/evoPricing.ts';
-import { CANONICAL_TOMES } from './src/data/evoCatalog.ts';
 import {
+  amountToMinorUnits,
   handleGetOrderAuthorized,
   processMercadoPagoWebhook,
-  type OrderStoreAdapter,
+  validateOrderAgainstCatalog,
 } from './src/server/mercadoPagoHandlers.ts';
+import { createFirestoreOrderStore } from './src/server/firestorePaymentStore.ts';
 import { handleLiveScanRequest } from './src/server/liveScanHandler.ts';
 
 function loadFirebaseAppletConfig(): { projectId: string; firestoreDatabaseId: string } {
@@ -54,8 +55,13 @@ if (getApps().length > 0) {
 
 const db = getFirestore(adminApp, appletConfig.firestoreDatabaseId);
 const adminAuth = getAuth(adminApp);
+const paymentStore = createFirestoreOrderStore(db);
 
 async function startServer() {
+  if (process.env.NODE_ENV === 'production' && !process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim()) {
+    console.error('[CONFIGURATION_ERROR] MERCADOPAGO_WEBHOOK_SECRET is mandatory in production. Payment webhooks will be rejected.');
+  }
+
   const app = express();
   app.use(express.json());
 
@@ -86,29 +92,19 @@ async function startServer() {
       }
 
       const cleanedItems = Array.isArray(selectedItems) ? selectedItems.map(String) : [];
-      const validTomeIds = CANONICAL_TOMES.map((t) => t.id);
-
-      if (product.selectionRule?.type === 'TOMES') {
-        const exactCount = product.selectionRule.exact;
-        if (cleanedItems.length !== exactCount) {
-          return res.status(400).json({ error: `DENIED: Product requires exactly ${exactCount} items` });
-        }
-        for (const item of cleanedItems) {
-          if (!validTomeIds.includes(item)) {
-            return res.status(400).json({ error: `DENIED: Invalid tome id ${item}` });
-          }
-        }
-        if (new Set(cleanedItems).size !== cleanedItems.length) {
-          return res.status(400).json({ error: 'DENIED: Duplicate items not allowed' });
-        }
-      } else if (product.purchaseType === 'TOMO') {
-        if (cleanedItems.length !== 1 || !validTomeIds.includes(cleanedItems[0])) {
-          return res.status(400).json({ error: 'DENIED: Single tome purchase requires 1 valid tome id' });
-        }
-      }
-
       const amount = product.price;
       const currency = product.currency || 'USD';
+      const catalogError = validateOrderAgainstCatalog({
+        uid,
+        productId: product.id,
+        selectedItems: cleanedItems,
+        amount,
+        currency,
+        provider: 'mercadopago',
+      });
+      if (catalogError) {
+        return res.status(400).json({ error: 'INVALID_ORDER_SELECTION', code: catalogError });
+      }
 
       const orderRef = db.collection('orders').doc();
       const orderId = orderRef.id;
@@ -168,6 +164,8 @@ async function startServer() {
         currency,
         provider: 'mercadopago',
         status: 'PENDING',
+        entitlementStatus: 'NONE',
+        amountMinorUnits: amountToMinorUnits(amount),
         providerPreferenceId: preferenceId,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
@@ -193,72 +191,7 @@ async function startServer() {
     try {
       const result = await processMercadoPagoWebhook({
         req,
-        store: {
-          async getOrder(orderId: string) {
-            const snap = await db.collection('orders').doc(orderId).get();
-            return snap.exists ? (snap.data() as Record<string, any>) : null;
-          },
-          async updateOrder(orderId: string, data: Record<string, any>) {
-            await db.collection('orders').doc(orderId).update({
-              ...data,
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-          },
-          async grantEntitlements({
-            uid,
-            orderId,
-            productId,
-            entitlementType,
-            selectedItems,
-            planId,
-            expiresAt,
-          }) {
-            const batch = db.batch();
-            const product = Object.values(EVO_PRICING).find((p) => p.id === productId);
-            const resolvedType = product?.entitlementType || entitlementType || 'TOMO';
-
-            if (resolvedType === 'TOMO_PACK' || resolvedType === 'TOMO') {
-              for (const tomeId of selectedItems) {
-                const paddedId = String(tomeId).replace(/^tomo-?/i, '').padStart(2, '0');
-                const entRef = db.collection('entitlements').doc(`${uid}_TOMO_${paddedId}`);
-                batch.set(
-                  entRef,
-                  {
-                    uid,
-                    type: 'TOMO',
-                    targetId: paddedId,
-                    productId,
-                    source: 'mercadopago',
-                    orderId,
-                    status: 'active',
-                    expiresAt: null,
-                    grantedAt: FieldValue.serverTimestamp(),
-                  },
-                  { merge: true }
-                );
-              }
-            } else if (resolvedType === 'PLAN_FULL' || resolvedType === 'LIFETIME') {
-              const docKey = resolvedType === 'LIFETIME' ? 'LIFETIME' : 'PLAN_FULL';
-              const entRef = db.collection('entitlements').doc(`${uid}_${docKey}`);
-              batch.set(
-                entRef,
-                {
-                  uid,
-                  type: resolvedType,
-                  planId,
-                  productId,
-                  source: 'mercadopago',
-                  orderId,
-                  status: 'active',
-                  expiresAt,
-                  grantedAt: FieldValue.serverTimestamp(),
-                },
-                { merge: true }
-              );
-            }
-            await batch.commit();
-          },
-        },
+        store: paymentStore,
         accessToken: process.env.MERCADOPAGO_ACCESS_TOKEN,
         webhookSecret: process.env.MERCADOPAGO_WEBHOOK_SECRET,
       });

@@ -15,7 +15,13 @@
     "evo:observability": "node --import tsx --test scripts/evo-observability.test.ts",
     "evo:observability:browser": "node scripts/evo-observability-browser.mjs",
     "evo:magazine:check": "node scripts/evo-tomo02-syntax-check.mjs && node scripts/evo-magazine-regression.mjs",
-    "evo:tomo02:syntax": "node scripts/evo-tomo02-syntax-check.mjs"
+    "evo:tomo02:syntax": "node scripts/evo-tomo02-syntax-check.mjs",
+    "evo:data-core": "node --import tsx --test scripts/evo-data-core.test.ts",
+    "evo:hardware": "node --import tsx --test scripts/evo-hardware-integrity.test.ts",
+    "evo:payments": "node --import tsx --test scripts/evo-payments.test.ts",
+    "evo:evidence": "node --import tsx --test scripts/evo-evidence-lab.test.ts",
+    "evo:verify": "node --import tsx scripts/verify-all.ts",
+    "evo:integrity": "node --import tsx --test scripts/evo-data-core.test.ts scripts/evo-hardware-integrity.test.ts scripts/evo-payments.test.ts scripts/evo-observability.test.ts scripts/evo-evidence-lab.test.ts && node --import tsx scripts/verify-all.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

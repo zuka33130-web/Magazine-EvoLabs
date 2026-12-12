@@ -204,7 +204,7 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {machine.gpu.model}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
-            {machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB VRAM` : 'VRAM: UNKNOWN'} • {machine.gpu.isDedicated ? 'Dedicada' : 'Integrada'}
+            {machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB VRAM` : 'VRAM: UNKNOWN'} • {machine.gpu.isDedicated === true ? 'Dedicada' : machine.gpu.isDedicated === false ? 'Integrada' : 'Dedicación: UNKNOWN'}
           </div>
         </div>
 

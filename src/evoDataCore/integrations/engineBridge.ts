@@ -39,6 +39,7 @@ import type {
   DiscrepancyItem,
   LiveScanIntegrityResult,
 } from '../../components/evoLabCore/services/telemetryIntegrityService';
+import { classifyEvoCaptureError, type EvoCaptureErrorCode } from '../../components/evoLabCore/services/evoAgentClient';
 import type { DataProvenance, UniversalDataField } from '../types/provenance.types';
 import type { HardwareCategorySnapshot } from '../types/hardware.types';
 import type { TelemetryCategorySnapshot } from '../types/telemetry.types';
@@ -50,6 +51,8 @@ export function toEpistemicProvenance(provenance: DataProvenance): EpistemicProv
       return 'MEASURED';
     case 'SYSTEM_REPORTED':
       return 'SYSTEM_REPORTED';
+    case 'BROWSER_REPORTED':
+      return 'BROWSER_REPORTED';
     case 'CALCULATED':
       return 'DERIVED';
     case 'ESTIMATED':
@@ -176,8 +179,8 @@ function fieldToBaselineReading(
     unit: field.unit,
     provenance: toEpistemicProvenance(field.provenance),
     source: field.source,
-    confidencePct: isUnknown ? 0 : 95,
-    status: isUnknown ? 'UNKNOWN' : 'OPTIMAL',
+    confidencePct: isUnknown || field.validity !== 'VALID' ? 0 : field.provenance === 'MEASURED' ? 95 : 85,
+    status: isUnknown ? 'UNKNOWN' : 'OBSERVED',
     notes: isUnknown ? `${notes} (${field.errorMessage || 'NO_DISPONIBLE'})` : notes,
   };
 }
@@ -366,6 +369,7 @@ export function evaluateIntegrityFromDataCore(
 ): LiveScanIntegrityResult {
   const timestamp = hardware?.capturedAtUtc || new Date().toISOString();
   if (!hardware || !hardware.agentConnected || !hardware.canonicalMachine) {
+    const code: EvoCaptureErrorCode = classifyEvoCaptureError(hardware?.error, hardware?.agentConnected ? undefined : null);
     return {
       machine: null,
       status: 'UNAVAILABLE',
@@ -382,7 +386,8 @@ export function evaluateIntegrityFromDataCore(
       timestamp,
       sourceEndpoint: 'evo-data-core://hardware',
       rawPayload: hardware || { error: 'HARDWARE_UNAVAILABLE' },
-      error: hardware?.error || 'AUTODETECTION_FAILED',
+      code,
+      error: code,
       message: hardware?.error || 'Sin inventario de hardware disponible en EvoDataCore.',
     };
   }
@@ -399,6 +404,12 @@ export function evaluateIntegrityFromDataCore(
       ? 'STORAGE'
       : field.id.includes('.motherboard.')
       ? 'MOTHERBOARD'
+      : field.id.includes('.bios.')
+      ? 'BIOS'
+      : field.id.includes('.os.')
+      ? 'OS'
+      : field.id.includes('.temperatures.')
+      ? 'DISPLAY'
       : 'CPU';
 
     return {
@@ -426,6 +437,7 @@ export function evaluateIntegrityFromDataCore(
     timestamp,
     sourceEndpoint: 'evo-data-core://hardware',
     rawPayload: hardware,
+    code: null,
   };
 }
 

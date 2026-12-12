@@ -53,7 +53,7 @@ export interface AgentCapabilitiesResponse {
 }
 
 export interface WindowsProcessorInventory {
-  name: string;
+  name: string | null;
   numberOfCores: number | null;
   numberOfLogicalProcessors: number | null;
   maxClockSpeedMhz: number | null;
@@ -65,7 +65,7 @@ export interface WindowsProcessorInventory {
 
 export interface WindowsBaseBoardInventory {
   manufacturer?: string;
-  product?: string;
+  product?: string | null;
   version?: string;
   serialNumber?: string;
   provenance: EpistemicProvenance;
@@ -106,20 +106,20 @@ export interface WindowsMemoryInventory {
 }
 
 export interface WindowsVideoControllerItem {
-  name: string;
+  name: string | null;
   driverVersion?: string;
   adapterRAMBytes?: number | null;
   adapterRAM_GB?: number | null;
   currentHorizontalResolution?: number | null;
   currentVerticalResolution?: number | null;
   currentRefreshRate?: number | null;
-  isDedicated: boolean;
+  isDedicated: boolean | null;
   vramReliable: boolean;
   provenance: EpistemicProvenance;
 }
 
 export interface WindowsDiskDriveItem {
-  model: string;
+  model: string | null;
   interfaceType?: string;
   mediaType?: string;
   sizeBytes?: number | null;
@@ -129,7 +129,7 @@ export interface WindowsDiskDriveItem {
 }
 
 export interface WindowsNetworkAdapterItem {
-  name: string;
+  name: string | null;
   adapterType?: string;
   netConnectionID?: string;
   speedBps?: number | null;
@@ -137,13 +137,13 @@ export interface WindowsNetworkAdapterItem {
 }
 
 export interface WindowsOperatingSystemInventory {
-  caption: string;
-  version: string;
-  buildNumber: string;
-  osArchitecture: string;
+  caption: string | null;
+  version: string | null;
+  buildNumber: string | null;
+  osArchitecture: string | null;
   lastBootUpTime?: string;
-  totalVisibleMemorySizeKB?: number;
-  freePhysicalMemoryKB?: number;
+  totalVisibleMemorySizeKB?: number | null;
+  freePhysicalMemoryKB?: number | null;
   provenance: EpistemicProvenance;
 }
 
@@ -167,9 +167,9 @@ export interface AgentMachineInventoryResponse {
   bios: WindowsBiosInventory;
   ram: WindowsMemoryInventory;
   gpu: WindowsVideoControllerItem[];
-  primaryGpu: WindowsVideoControllerItem;
+  primaryGpu: WindowsVideoControllerItem | null;
   storage: WindowsDiskDriveItem[];
-  primaryDisk?: WindowsDiskDriveItem;
+  primaryDisk: WindowsDiskDriveItem | null;
   network: WindowsNetworkAdapterItem[];
   os: WindowsOperatingSystemInventory;
 

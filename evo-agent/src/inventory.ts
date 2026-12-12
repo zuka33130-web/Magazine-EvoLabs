@@ -25,7 +25,7 @@ export class WindowsInventoryCollector {
    * Hardcoded internally. No user input or dynamic string interpolation is EVER used.
    */
   private static readonly CIM_QUERY_SCRIPT = `
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 $proc = Get-CimInstance Win32_Processor | Select-Object -First 1
 $board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
 $bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
@@ -165,15 +165,22 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
             );
           }
 
+          let raw: any;
           try {
-            const raw = JSON.parse(rawOutput);
-            const machine = this.transformRawWmiToMachine(raw);
-            resolve(machine);
+            raw = JSON.parse(rawOutput);
           } catch (parseError: any) {
-            console.error('[EvoAgent][Inventory] Failed to parse CIM JSON output:', parseError, rawOutput);
-            reject(
-              new Error(`AUTODETECTION_FAILED: Salida CIM no es JSON válido: ${parseError.message}`)
-            );
+            console.error('[EvoAgent][Inventory] Failed to parse CIM JSON output:', parseError);
+            reject(new Error(`AUTODETECTION_FAILED: Salida CIM no es JSON válido: ${parseError.message}`));
+            return;
+          }
+          try {
+            resolve(this.transformRawWmiToMachine(raw));
+          } catch (transformError: any) {
+            reject(new Error(
+              transformError?.message?.startsWith?.('AUTODETECTION_FAILED')
+                ? transformError.message
+                : `AUTODETECTION_FAILED: Inventario CIM incompleto o inválido: ${transformError?.message || transformError}`
+            ));
           }
         }
       );
@@ -196,13 +203,24 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
     return Number.isFinite(num) && num > 0 ? num : null;
   }
 
+  private static nonNegativeNumberOrNull(val: unknown): number | null {
+    const num = typeof val === 'number' ? val : typeof val === 'string' && val.trim() ? Number(val) : NaN;
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }
+
+  private static textOrNull(val: unknown): string | null {
+    if (typeof val !== 'string') return null;
+    const clean = val.trim();
+    return clean && clean !== 'Default string' && clean.toUpperCase() !== 'UNKNOWN' ? clean : null;
+  }
+
   private transformRawWmiToMachine(raw: any): AgentMachineInventoryResponse {
     const timestamp = new Date().toISOString();
     const machineId = `MCH-WIN-AGENT-${Date.now()}`;
 
     // 1. CPU (Win32_Processor)
     const rawCpu = raw.Processor || {};
-    const cpuName = (rawCpu.Name || '').trim() || 'UNKNOWN';
+    const cpuName = WindowsInventoryCollector.textOrNull(rawCpu.Name);
     const cpuCores = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.NumberOfCores);
     const cpuThreads = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.NumberOfLogicalProcessors);
     const maxClockSpeedMhz = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.MaxClockSpeed);
@@ -216,20 +234,20 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       currentClockSpeedMhz,
       socketDesignation: rawCpu.SocketDesignation || undefined,
       architecture: rawCpu.Architecture !== undefined ? String(rawCpu.Architecture) : undefined,
-      provenance: cpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      provenance: cpuName ? 'SYSTEM_REPORTED' : 'UNKNOWN',
     };
 
     // 2. Motherboard (Win32_BaseBoard)
     const rawBoard = raw.BaseBoard || {};
-    const mbManufacturer = (rawBoard.Manufacturer || '').trim();
-    const mbProduct = (rawBoard.Product || '').trim();
+    const mbManufacturer = WindowsInventoryCollector.textOrNull(rawBoard.Manufacturer);
+    const mbProduct = WindowsInventoryCollector.textOrNull(rawBoard.Product);
     const mbVersion = (rawBoard.Version || '').trim();
     const mbSerial = (rawBoard.SerialNumber || '').trim();
-    const hasMb = Boolean(mbProduct && mbProduct !== 'Default string' && mbProduct !== 'UNKNOWN');
+    const hasMb = mbProduct !== null;
 
     const motherboardInventory: WindowsBaseBoardInventory = {
-      manufacturer: mbManufacturer || undefined,
-      product: mbProduct || (hasMb ? mbProduct : 'UNKNOWN'),
+      manufacturer: mbManufacturer ?? undefined,
+      product: mbProduct,
       version: mbVersion || undefined,
       serialNumber: mbSerial || undefined,
       provenance: hasMb ? 'SYSTEM_REPORTED' : 'UNKNOWN',
@@ -251,12 +269,8 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       ? [raw.PhysicalMemory]
       : [];
 
-    let totalCapacityBytes = 0;
     const memoryModules: WindowsPhysicalMemoryModule[] = rawMemList.map((m: any) => {
       const capBytes = WindowsInventoryCollector.positiveNumberOrNull(m.Capacity);
-      if (capBytes !== null) {
-        totalCapacityBytes += capBytes;
-      }
       const capGB = capBytes !== null ? Number((capBytes / (1024 * 1024 * 1024)).toFixed(2)) : null;
 
       const rawSmbios = m.SMBIOSMemoryType !== undefined && m.SMBIOSMemoryType !== null ? m.SMBIOSMemoryType : undefined;
@@ -287,12 +301,16 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       };
     });
 
-    // Total RAM = suma exacta de módulos reportados (o null si no fue medido)
-    const hasReportedRam = totalCapacityBytes > 0;
+    // Un total parcial no es la RAM total del equipo: todos los módulos deben tener capacidad.
+    const allModuleCapacitiesKnown = memoryModules.length > 0 && memoryModules.every((m) => m.capacityBytes !== null);
+    const totalCapacityBytes = allModuleCapacitiesKnown
+      ? memoryModules.reduce((sum, m) => sum + m.capacityBytes!, 0)
+      : 0;
+    const hasReportedRam = allModuleCapacitiesKnown && totalCapacityBytes > 0;
     const totalCapacityGB = hasReportedRam ? Number((totalCapacityBytes / (1024 * 1024 * 1024)).toFixed(2)) : null;
     const firstModule = memoryModules[0];
-    const configuredSpeedMhz = firstModule?.configuredClockSpeedMhz ?? firstModule?.speedMhz ?? null;
-    const spdSpeedMhz = firstModule?.speedMhz ?? configuredSpeedMhz ?? null;
+    const configuredSpeedMhz = firstModule?.configuredClockSpeedMhz ?? null;
+    const spdSpeedMhz = firstModule?.speedMhz ?? null;
 
     // Tipo DDR: usar SMBIOSMemoryType cuando exista. NO inferir DDR por velocidad.
     const detectedType = memoryModules.find((m) => m.memoryTypeStr && m.memoryTypeStr !== 'UNKNOWN')?.memoryTypeStr;
@@ -322,14 +340,14 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       : [];
 
     const gpuItems: WindowsVideoControllerItem[] = rawGpuList.map((g: any) => {
-      const name = (g.Name || '').trim() || 'UNKNOWN';
+      const name = WindowsInventoryCollector.textOrNull(g.Name);
       const isDedicated = this.isDedicatedGpu(name);
       const rawAdapterRam = typeof g.AdapterRAM === 'number' ? g.AdapterRAM : parseInt(g.AdapterRAM || '0', 10);
 
       // RULE 3: Identificar GPU reportada por Windows.
       // NO interpretar AdapterRAM como VRAM real en una iGPU.
       // Para gráfica integrada: VRAM dedicada = UNKNOWN (null) salvo provider fiable. NO calcular VRAM = RAM/2.
-      const isVramReliable = isDedicated && rawAdapterRam > 0 && rawAdapterRam <= 68719476736;
+      const isVramReliable = isDedicated === true && rawAdapterRam > 0 && rawAdapterRam <= 68719476736;
       const vramGB = isVramReliable ? Number((rawAdapterRam / (1024 * 1024 * 1024)).toFixed(1)) : null;
 
       return {
@@ -342,19 +360,14 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
         currentRefreshRate: g.CurrentRefreshRate || null,
         isDedicated,
         vramReliable: isVramReliable,
-        provenance: name !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: name ? 'SYSTEM_REPORTED' : 'UNKNOWN',
       };
     });
 
     // Primary GPU selection: Prefer dedicated GPU if available
     const primaryGpu =
-      gpuItems.find((g) => g.isDedicated) ||
-      gpuItems[0] || {
-        name: 'UNKNOWN',
-        isDedicated: false,
-        vramReliable: false,
-        provenance: 'UNKNOWN' as const,
-      };
+      gpuItems.find((g) => g.isDedicated === true) ||
+      gpuItems[0] || null;
 
     // 6. Disk Drives (Win32_DiskDrive)
     const rawDiskList = Array.isArray(raw.DiskDrives)
@@ -364,7 +377,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       : [];
 
     const diskItems: WindowsDiskDriveItem[] = rawDiskList.map((d: any) => {
-      const model = (d.Model || '').trim() || 'UNKNOWN';
+      const model = WindowsInventoryCollector.textOrNull(d.Model);
       const rawSize = typeof d.Size === 'number' ? d.Size : parseInt(d.Size || '0', 10);
       const sizeGB = rawSize > 0 ? Number((rawSize / (1024 * 1024 * 1024)).toFixed(1)) : null;
 
@@ -374,7 +387,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
         storageType = 'NVMe M.2';
       } else if (combined.includes('ssd') || combined.includes('solid state')) {
         storageType = 'SATA SSD';
-      } else if (combined.includes('hdd') || combined.includes('hard disk') || combined.includes('rotational')) {
+      } else if (combined.includes('hdd') || combined.includes('rotational')) {
         storageType = 'HDD';
       }
 
@@ -385,7 +398,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
         sizeBytes: rawSize > 0 ? rawSize : null,
         sizeGB,
         storageType,
-        provenance: model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: model ? 'SYSTEM_REPORTED' : 'UNKNOWN',
       };
     });
 
@@ -397,27 +410,35 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       : [];
 
     const netItems: WindowsNetworkAdapterItem[] = rawNetList.map((n: any) => ({
-      name: (n.Name || '').trim() || 'UNKNOWN',
+      name: WindowsInventoryCollector.textOrNull(n.Name),
       adapterType: (n.AdapterType || '').trim() || undefined,
       netConnectionID: (n.NetConnectionID || '').trim() || undefined,
-      speedBps: n.Speed || null,
-      provenance: 'SYSTEM_REPORTED',
+      speedBps: WindowsInventoryCollector.nonNegativeNumberOrNull(n.Speed),
+      provenance: WindowsInventoryCollector.textOrNull(n.Name) ? 'SYSTEM_REPORTED' : 'UNKNOWN',
     }));
 
     // 8. Operating System (Win32_OperatingSystem)
     const rawOs = raw.OperatingSystem || {};
+    const osCaption = WindowsInventoryCollector.textOrNull(rawOs.Caption);
+    const osVersion = WindowsInventoryCollector.textOrNull(rawOs.Version);
+    const osBuild = WindowsInventoryCollector.textOrNull(rawOs.BuildNumber);
+    const osArchitecture = WindowsInventoryCollector.textOrNull(rawOs.OSArchitecture);
     const osInventory: WindowsOperatingSystemInventory = {
-      caption: (rawOs.Caption || '').trim() || 'Microsoft Windows',
-      version: (rawOs.Version || '').trim() || 'UNKNOWN',
-      buildNumber: (rawOs.BuildNumber || '').trim() || 'UNKNOWN',
-      osArchitecture: (rawOs.OSArchitecture || '').trim() || '64-bit',
-      lastBootUpTime: rawOs.LastBootUpTime || undefined,
-      totalVisibleMemorySizeKB: rawOs.TotalVisibleMemorySize || undefined,
-      freePhysicalMemoryKB: rawOs.FreePhysicalMemory || undefined,
-      provenance: 'SYSTEM_REPORTED',
+      caption: osCaption,
+      version: osVersion,
+      buildNumber: osBuild,
+      osArchitecture,
+      lastBootUpTime: WindowsInventoryCollector.textOrNull(rawOs.LastBootUpTime) ?? undefined,
+      totalVisibleMemorySizeKB: WindowsInventoryCollector.nonNegativeNumberOrNull(rawOs.TotalVisibleMemorySize),
+      freePhysicalMemoryKB: WindowsInventoryCollector.nonNegativeNumberOrNull(rawOs.FreePhysicalMemory),
+      provenance: osCaption || osVersion || osBuild ? 'SYSTEM_REPORTED' : 'UNKNOWN',
     };
 
-    const alias = `${cpuName.split('@')[0].trim()} // ${primaryGpu.name}`;
+    const alias = `${cpuName?.split('@')[0].trim() || 'CPU UNKNOWN'} // ${primaryGpu?.name || 'GPU UNKNOWN'}`;
+
+    if (!cpuName && !hasReportedRam && !gpuItems.some((gpu) => gpu.name)) {
+      throw new Error('AUTODETECTION_FAILED: CIM/WMI no devolvió CPU, RAM ni GPU identificables.');
+    }
 
     return {
       protocol: 'EVO_LOCAL_AGENT_V1',
@@ -434,7 +455,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       gpu: gpuItems,
       primaryGpu,
       storage: diskItems,
-      primaryDisk: diskItems[0],
+      primaryDisk: diskItems[0] ?? null,
       network: netItems,
       os: osInventory,
 
@@ -494,7 +515,8 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
     };
   }
 
-  private isDedicatedGpu(gpuName: string): boolean {
+  private isDedicatedGpu(gpuName: string | null): boolean | null {
+    if (!gpuName) return null;
     const lower = gpuName.toLowerCase();
     if (
       lower.includes('uhd') ||
@@ -526,6 +548,6 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       return true;
     }
 
-    return false;
+    return null;
   }
 }

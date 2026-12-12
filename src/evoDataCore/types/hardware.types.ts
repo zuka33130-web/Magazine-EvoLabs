@@ -4,6 +4,7 @@
 
 import type { Machine } from '../../components/evoLabCore/types';
 import type { UniversalDataField } from './provenance.types';
+import type { NormalizedNetworkAdapter } from './process.types';
 
 export interface HardwareRamModule {
   capacityGb: UniversalDataField<number>;
@@ -89,6 +90,10 @@ export interface HardwareCategorySnapshot {
     buildNumber: UniversalDataField<string>;
     architecture: UniversalDataField<string>;
     lastBootUpTime: UniversalDataField<string>;
+  };
+  network: {
+    adaptersCount: UniversalDataField<number>;
+    adapters: NormalizedNetworkAdapter[];
   };
   temperatures: {
     cpuPackageCelsius: UniversalDataField<number>;
