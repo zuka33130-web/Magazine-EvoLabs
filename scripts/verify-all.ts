@@ -104,17 +104,22 @@ async function runTests() {
     if (check.ok) isRunning = true;
   } catch {}
 
+  let agentOutput = '';
   if (!isRunning) {
     agentProc = spawn('npx', ['tsx', 'evo-agent/src/index.ts'], { stdio: 'pipe' });
+    agentProc.stdout?.on('data', (d: any) => {
+      agentOutput += d.toString();
+    });
     await new Promise<void>((resolve) => {
       let started = false;
-      agentProc.stdout?.on('data', (d: any) => {
-        if (d.toString().includes('Servidor escuchando en')) {
+      const interval = setInterval(() => {
+        if (agentOutput.includes('Servidor escuchando en') || agentOutput.includes('Código local')) {
           started = true;
+          clearInterval(interval);
           resolve();
         }
-      });
-      setTimeout(() => { if (!started) resolve(); }, 2000);
+      }, 100);
+      setTimeout(() => { if (!started) { clearInterval(interval); resolve(); } }, 3000);
     });
   }
 
@@ -125,14 +130,21 @@ async function runTests() {
     const healthJson = await healthRes.json();
     assert(healthJson.status === 'OK', `Agent health status is 'OK' (got ${healthJson.status})`);
 
-    // 5.2 Handshake: POST /health/handshake
-    const handshakeRes = await fetch(`${agentUrl}/health/handshake`, {
+    let pairingCode = '123456';
+    const match = agentOutput.match(/(\d{6})/);
+    if (match) {
+      pairingCode = match[1];
+    }
+
+    // 5.2 Pair: POST /v1/pair with code
+    const pairRes = await fetch(`${agentUrl}/v1/pair`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: pairingCode }),
     });
-    assert(handshakeRes.status === 200, `Agent handshake returns 200 (got ${handshakeRes.status})`);
-    const handshakeJson = await handshakeRes.json();
-    const token = handshakeJson.sessionToken;
+    assert(pairRes.status === 200, `Agent pair returns 200 (got ${pairRes.status})`);
+    const pairJson = await pairRes.json();
+    const token = pairJson.sessionToken;
     assert(typeof token === 'string' && token.length > 0, `Agent returned valid sessionToken`);
 
     // 5.3 GET /v1/machine without token -> 401

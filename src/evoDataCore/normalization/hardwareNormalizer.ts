@@ -165,8 +165,20 @@ export function normalizeHardwarePayload(
   raw: any,
   ctx: HardwareNormalizationContext
 ): HardwareCategorySnapshot {
-  if (!raw || typeof raw !== 'object' || raw.error === 'AUTODETECTION_FAILED') {
-    const err = raw?.message || raw?.error || 'HARDWARE_PAYLOAD_UNAVAILABLE';
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    Array.isArray(raw) ||
+    raw.error ||
+    raw.status === 'ERROR' ||
+    raw.status === 401 ||
+    raw.status === 403 ||
+    raw.status === 503 ||
+    raw.code === 'PLATFORM_NOT_SUPPORTED' ||
+    raw.code === 'UNAUTHORIZED_TOKEN' ||
+    raw.hardware === null
+  ) {
+    const err = raw?.message || raw?.error || raw?.code || 'HARDWARE_PAYLOAD_UNAVAILABLE';
     return createUnavailableHardwareSnapshot(String(err), ctx, 'UNAVAILABLE');
   }
 

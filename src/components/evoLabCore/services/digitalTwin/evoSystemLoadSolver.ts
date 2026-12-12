@@ -5,11 +5,12 @@
 // ============================================================================
 
 import { Machine } from '../../types';
-import { WorkloadStack, DigitalTwinFrame, LimitingFactorKind } from './types';
+import { WorkloadStack } from './types';
 
 export class EvoSystemLoadSolver {
   /**
    * Solves instantaneous system load for all subsystems given the Machine and the active WorkloadStack.
+   * Emits null for capacity/pressure ratios when backing hardware dimensions are UNKNOWN.
    */
   static solveInstantaneousLoad(
     machine: Machine,
@@ -21,13 +22,13 @@ export class EvoSystemLoadSolver {
     cpuMultiThreadPct: number;
     gpuRasterPct: number;
     gpuComputePct: number;
-    vramUsedGb: number;
-    vramTotalGb: number;
-    vramPressurePct: number;
-    ramUsedGb: number;
-    ramTotalGb: number;
-    ramPressurePct: number;
-    ramBandwidthUsagePct: number;
+    vramUsedGb: number | null;
+    vramTotalGb: number | null;
+    vramPressurePct: number | null;
+    ramUsedGb: number | null;
+    ramTotalGb: number | null;
+    ramPressurePct: number | null;
+    ramBandwidthUsagePct: number | null;
     storageReadMBps: number;
     storageWriteMBps: number;
     storageQueuePressurePct: number;
@@ -41,24 +42,45 @@ export class EvoSystemLoadSolver {
       ...stack.backgrounds,
     ];
 
+    const hasKnownRam = machine.ram.provenance !== 'UNKNOWN' && machine.ram.sizeGb > 0;
+    const hasKnownRamBandwidth =
+      hasKnownRam && machine.ram.configuredSpeedMts > 0 && machine.ram.channels > 0;
+    const isDedicatedGpu = machine.gpu.isDedicated;
+    const hasKnownVram =
+      machine.gpu.provenance !== 'UNKNOWN' &&
+      (isDedicatedGpu ? machine.gpu.vramGb > 0 : hasKnownRam);
+
     if (activeInstances.length === 0) {
-      // Idle system baseline
+      const ramTotal = hasKnownRam ? machine.ram.sizeGb : null;
+      const ramUsed = ramTotal !== null ? parseFloat(Math.min(3.8, ramTotal * 0.3).toFixed(1)) : null;
+      const ramPressure =
+        ramTotal !== null && ramUsed !== null ? parseFloat(((ramUsed / ramTotal) * 100).toFixed(1)) : null;
+
+      const vramTotal = hasKnownVram
+        ? isDedicatedGpu
+          ? machine.gpu.vramGb
+          : Math.min(4, (ramTotal ?? 8) * 0.25)
+        : null;
+      const vramUsed = vramTotal !== null ? parseFloat(Math.min(0.4, vramTotal).toFixed(1)) : null;
+      const vramPressure =
+        vramTotal !== null && vramUsed !== null ? Math.round((vramUsed / vramTotal) * 100) : null;
+
       return {
         cpuDemandPct: 3,
         cpuSingleThreadPct: 4,
         cpuMultiThreadPct: 2,
         gpuRasterPct: 1,
         gpuComputePct: 0,
-        vramUsedGb: 0.4,
-        vramTotalGb: machine.gpu.vramGb || 2,
-        vramPressurePct: 20,
-        ramUsedGb: Math.min(3.8, machine.ram.sizeGb * 0.3),
-        ramTotalGb: machine.ram.sizeGb,
-        ramPressurePct: (3.8 / machine.ram.sizeGb) * 100,
-        ramBandwidthUsagePct: 4,
+        vramUsedGb: vramUsed,
+        vramTotalGb: vramTotal,
+        vramPressurePct: vramPressure,
+        ramUsedGb: ramUsed,
+        ramTotalGb: ramTotal,
+        ramPressurePct: ramPressure,
+        ramBandwidthUsagePct: hasKnownRamBandwidth ? 4 : null,
         storageReadMBps: 2,
         storageWriteMBps: 1,
-        storageQueuePressurePct: 1,
+        storageQueuePressurePct: machine.storage.provenance !== 'UNKNOWN' ? 1 : 0,
         encoderLoadPct: 0,
         fpsEstimate: 0,
         low1PctFps: 0,
@@ -70,8 +92,8 @@ export class EvoSystemLoadSolver {
     let totalCpuMultiThread = 0;
     let totalGpuRaster = 0;
     let totalGpuCompute = 0;
-    let totalVramDemand = 0.5; // Windows DWM base
-    let totalRamDemand = 3.6;  // Windows OS working set
+    let totalVramDemand = 0.5;
+    let totalRamDemand = 3.6;
     let totalStorageRead = 5;
     let totalStorageWrite = 3;
     let totalEncoder = 0;
@@ -85,7 +107,6 @@ export class EvoSystemLoadSolver {
         ? inst.workload.qualityScaleFactors[inst.quality]
         : 1.0;
 
-      // Primary game receives full scaling; secondary utilities scale fixed
       const isPrimary = inst.role === 'PRIMARY';
       const effectiveRes = isPrimary ? resFactor : 1.0;
       const effectiveQual = isPrimary ? qualFactor : 1.0;
@@ -102,76 +123,127 @@ export class EvoSystemLoadSolver {
     }
 
     // ------------------------------------------------------------------------
-    // Capacity normalization against Machine capabilities
+    // Capacity normalization against KNOWN Machine capabilities only
     // ------------------------------------------------------------------------
     // 1. CPU
-    const cpuCores = Math.max(2, machine.cpu.cores || 6);
-    const cpuThreads = Math.max(2, machine.cpu.threads || cpuCores * 2);
-    const cpuClockBase = machine.cpu.baseClockGhz || 3.2;
-    const cpuClockBoost = machine.cpu.boostClockGhz || 4.8;
-    const cpuIpcFactor = cpuClockBoost / 4.5; // Baseline normalized to 4.5GHz modern IPC
+    const hasKnownCpu = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.cores > 0;
+    const cpuThreads = hasKnownCpu
+      ? Math.max(1, machine.cpu.threads > 0 ? machine.cpu.threads : machine.cpu.cores)
+      : 0;
+    const knownClockGhz =
+      machine.cpu.boostClockGhz > 0
+        ? machine.cpu.boostClockGhz
+        : machine.cpu.baseClockGhz > 0
+        ? machine.cpu.baseClockGhz
+        : 0;
+    const cpuIpcFactor = knownClockGhz > 0 ? knownClockGhz / 4.5 : 1.0;
 
-    const normalizedSingleThread = Math.min(100, Math.round(totalCpuSingleThread / (cpuIpcFactor * 1.05)));
-    const normalizedMultiThread = Math.min(100, Math.round((totalCpuMultiThread * 6) / (cpuThreads * cpuIpcFactor)));
-    const cpuTotalLoad = Math.min(100, Math.round(normalizedSingleThread * 0.35 + normalizedMultiThread * 0.65));
+    const normalizedSingleThread = hasKnownCpu
+      ? Math.min(100, Math.round(totalCpuSingleThread / (cpuIpcFactor * 1.05)))
+      : 0;
+    const normalizedMultiThread =
+      hasKnownCpu && cpuThreads > 0
+        ? Math.min(100, Math.round((totalCpuMultiThread * 6) / (cpuThreads * cpuIpcFactor)))
+        : 0;
+    const cpuTotalLoad = hasKnownCpu
+      ? Math.min(100, Math.round(normalizedSingleThread * 0.35 + normalizedMultiThread * 0.65))
+      : 0;
 
     // 2. GPU
-    const isDedicatedGpu = machine.gpu.isDedicated;
-    const gpuRawPower = isDedicatedGpu ? (machine.gpu.powerW || 180) : 35;
-    // GPU compute index: 400W RTX 4090 ~ 100, 200W RTX 4070 ~ 65, 75W GTX 1650 ~ 25, iGPU ~ 10
-    const gpuCapacityFactor = isDedicatedGpu ? Math.max(0.2, (gpuRawPower / 220)) : 0.18;
+    const hasKnownGpu = machine.gpu.provenance !== 'UNKNOWN' && machine.gpu.model !== 'UNKNOWN';
+    const hasKnownGpuPower = !isDedicatedGpu || machine.gpu.powerW > 0;
+    const gpuRawPower = isDedicatedGpu ? (hasKnownGpuPower ? machine.gpu.powerW : 0) : 35;
+    const gpuCapacityFactor = hasKnownGpu
+      ? isDedicatedGpu
+        ? gpuRawPower > 0
+          ? Math.max(0.2, gpuRawPower / 220)
+          : 0
+        : 0.18
+      : 0;
 
-    const gpuRasterPct = Math.min(100, Math.round(totalGpuRaster / gpuCapacityFactor));
-    const gpuComputePct = Math.min(100, Math.round(totalGpuCompute / gpuCapacityFactor));
+    const gpuRasterPct =
+      gpuCapacityFactor > 0 ? Math.min(100, Math.round(totalGpuRaster / gpuCapacityFactor)) : 0;
+    const gpuComputePct =
+      gpuCapacityFactor > 0 ? Math.min(100, Math.round(totalGpuCompute / gpuCapacityFactor)) : 0;
 
     // 3. VRAM
-    const vramTotalGb = isDedicatedGpu ? (machine.gpu.vramGb || 8) : Math.min(4, machine.ram.sizeGb * 0.25);
-    const vramUsedGb = Math.min(vramTotalGb * 1.15, parseFloat(totalVramDemand.toFixed(1)));
-    const vramPressurePct = Math.min(100, Math.round((vramUsedGb / vramTotalGb) * 100));
+    const vramTotalGb = hasKnownVram
+      ? isDedicatedGpu
+        ? machine.gpu.vramGb
+        : Math.min(4, machine.ram.sizeGb * 0.25)
+      : null;
+    const vramUsedGb =
+      vramTotalGb !== null
+        ? Math.min(parseFloat((vramTotalGb * 1.15).toFixed(1)), parseFloat(totalVramDemand.toFixed(1)))
+        : null;
+    const vramPressurePct =
+      vramTotalGb !== null && vramTotalGb > 0 && vramUsedGb !== null
+        ? Math.min(100, Math.round((vramUsedGb / vramTotalGb) * 100))
+        : null;
 
     // 4. RAM
-    const ramTotalGb = Math.max(4, machine.ram.sizeGb || 16);
-    const ramUsedGb = Math.min(ramTotalGb, parseFloat(totalRamDemand.toFixed(1)));
-    const ramPressurePct = Math.min(100, Math.round((ramUsedGb / ramTotalGb) * 100));
+    const ramTotalGb = hasKnownRam ? machine.ram.sizeGb : null;
+    const ramUsedGb =
+      ramTotalGb !== null ? Math.min(ramTotalGb, parseFloat(totalRamDemand.toFixed(1))) : null;
+    const ramPressurePct =
+      ramTotalGb !== null && ramTotalGb > 0 && ramUsedGb !== null
+        ? Math.min(100, Math.round((ramUsedGb / ramTotalGb) * 100))
+        : null;
 
-    // Memory Bandwidth calculation
-    const ramSpeed = machine.ram.configuredSpeedMts || 3200;
-    const ramChannels = machine.ram.channels || 2;
-    const maxTheoreticalBandwidthGBps = (ramSpeed * 8 * ramChannels) / 1000; // ej: 6000 * 8 * 2 / 1000 = 96 GB/s
-    const effectiveRamDemandGBps = (cpuTotalLoad * 0.3) + (isDedicatedGpu ? 12 : 35) + (totalStorageRead / 1000);
-    const ramBandwidthUsagePct = Math.min(100, Math.round((effectiveRamDemandGBps / maxTheoreticalBandwidthGBps) * 100));
+    // Memory Bandwidth calculation ONLY when speed & channels are known
+    let ramBandwidthUsagePct: number | null = null;
+    if (hasKnownRamBandwidth) {
+      const maxTheoreticalBandwidthGBps =
+        (machine.ram.configuredSpeedMts * 8 * machine.ram.channels) / 1000;
+      const effectiveRamDemandGBps =
+        cpuTotalLoad * 0.3 + (isDedicatedGpu ? 12 : 35) + totalStorageRead / 1000;
+      ramBandwidthUsagePct =
+        maxTheoreticalBandwidthGBps > 0
+          ? Math.min(100, Math.round((effectiveRamDemandGBps / maxTheoreticalBandwidthGBps) * 100))
+          : null;
+    }
 
     // 5. Storage
     const storageType = machine.storage.type;
+    const hasKnownStorage = machine.storage.provenance !== 'UNKNOWN' && storageType !== 'UNKNOWN';
     const maxReadMBps = storageType === 'NVMe M.2' ? 5000 : storageType === 'SATA SSD' ? 540 : 160;
     const maxWriteMBps = storageType === 'NVMe M.2' ? 4200 : storageType === 'SATA SSD' ? 500 : 140;
 
-    // DirectStorage spikes during initial asset loading
     const loadPhaseFactor = currentSimulatedSeconds < 15 ? 1.8 : 1.0;
-    const storageReadMBps = Math.min(maxReadMBps, Math.round(totalStorageRead * loadPhaseFactor));
-    const storageWriteMBps = Math.min(maxWriteMBps, Math.round(totalStorageWrite));
-    const storageQueuePressurePct = Math.min(100, Math.round((storageReadMBps / maxReadMBps) * 100));
+    const storageReadMBps = hasKnownStorage
+      ? Math.min(maxReadMBps, Math.round(totalStorageRead * loadPhaseFactor))
+      : 0;
+    const storageWriteMBps = hasKnownStorage ? Math.min(maxWriteMBps, Math.round(totalStorageWrite)) : 0;
+    const storageQueuePressurePct = hasKnownStorage
+      ? Math.min(100, Math.round((storageReadMBps / maxReadMBps) * 100))
+      : 0;
 
-    // 6. FPS Projections (Calibrated mathematical model)
+    // 6. FPS Projections (Only when CPU & GPU baselines exist)
     let estimatedFps = 0;
     let low1Fps = 0;
 
-    if (stack.primary) {
-      const primaryItem = stack.primary.workload;
-      const res = stack.primary.resolution || '1080p';
-      const targetGoalFps = stack.primary.targetFps || 144;
-
-      // Base engine potential
+    if (stack.primary && hasKnownCpu && gpuCapacityFactor > 0) {
       const cpuLimitFps = Math.round((300 / Math.max(20, normalizedSingleThread)) * 60);
       const gpuLimitFps = Math.round((300 / Math.max(15, gpuRasterPct)) * 55);
-      const vramBottleneckFactor = vramPressurePct > 98 ? 0.65 : vramPressurePct > 92 ? 0.88 : 1.0;
-      const ramPressureFactor = ramPressurePct > 95 ? 0.72 : ramPressurePct > 88 ? 0.92 : 1.0;
+      const vramBottleneckFactor =
+        vramPressurePct !== null && vramPressurePct > 98
+          ? 0.65
+          : vramPressurePct !== null && vramPressurePct > 92
+          ? 0.88
+          : 1.0;
+      const ramPressureFactor =
+        ramPressurePct !== null && ramPressurePct > 95
+          ? 0.72
+          : ramPressurePct !== null && ramPressurePct > 88
+          ? 0.92
+          : 1.0;
 
       const rawFps = Math.min(cpuLimitFps, gpuLimitFps) * vramBottleneckFactor * ramPressureFactor;
       estimatedFps = Math.max(12, Math.round(rawFps));
 
-      // 1% Low is heavily impacted by RAM latency, VRAM swapping, and storage streaming spikes
-      const frametimeVariancePct = (vramPressurePct > 95 ? 0.45 : 0.15) + (ramPressurePct > 90 ? 0.25 : 0.08);
+      const frametimeVariancePct =
+        (vramPressurePct !== null && vramPressurePct > 95 ? 0.45 : 0.15) +
+        (ramPressurePct !== null && ramPressurePct > 90 ? 0.25 : 0.08);
       low1Fps = Math.max(5, Math.round(estimatedFps * (1 - frametimeVariancePct)));
     }
 

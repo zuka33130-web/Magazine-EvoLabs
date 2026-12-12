@@ -117,9 +117,9 @@ export interface WorkloadStack {
 }
 
 export interface BusState {
-  utilizationEstimatePct: number; // 0 - 100
-  effectiveDemandGbps: number;
-  availableBandwidthGbps: number;
+  utilizationEstimatePct: number | null; // 0 - 100 or null when bandwidth/topology unknown
+  effectiveDemandGbps: number | null;
+  availableBandwidthGbps: number | null;
   status: 'IDLE' | 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED' | 'UNKNOWN';
   provenance: EpistemicProvenance;
   label: string;
@@ -127,21 +127,21 @@ export interface BusState {
 
 export interface ComponentLiveMetrics {
   loadPct: number;
-  temperatureC: number;
+  temperatureC: number | null;
   targetTempLimitC: number;
-  thermalHeadroomC: number;
+  thermalHeadroomC: number | null;
   isThermalLimiting: boolean;
   isPowerLimiting: boolean;
   isThrottling: boolean;
-  effectiveClockMhz: number;
-  baseClockMhz: number;
-  boostClockMhz: number;
-  clockDropMhz: number;
-  powerW: number;
-  ratedPowerW: number;
+  effectiveClockMhz: number | null;
+  baseClockMhz: number | null;
+  boostClockMhz: number | null;
+  clockDropMhz: number | null;
+  powerW: number | null;
+  ratedPowerW: number | null;
   status: 'IDLE' | 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED' | 'FAULT' | 'UNKNOWN';
   provenance: EpistemicProvenance;
-  details: Record<string, string | number | boolean>;
+  details: Record<string, string | number | boolean | null>;
 }
 
 export interface DigitalTwinFrame {
@@ -162,47 +162,47 @@ export interface DigitalTwinFrame {
     threadsActive: number;
   };
   gpu: ComponentLiveMetrics & {
-    vramUsedGb: number;
-    vramTotalGb: number;
-    vramPressurePct: number;
+    vramUsedGb: number | null;
+    vramTotalGb: number | null;
+    vramPressurePct: number | null;
     rasterLoadPct: number;
     computeLoadPct: number;
     encoderLoadPct: number;
   };
   ram: {
-    usedGb: number;
-    totalGb: number;
-    pressurePct: number;
-    bandwidthUsagePct: number;
-    configuredSpeedMts: number;
-    status: 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED';
+    usedGb: number | null;
+    totalGb: number | null;
+    pressurePct: number | null;
+    bandwidthUsagePct: number | null;
+    configuredSpeedMts: number | null;
+    status: 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED' | 'UNKNOWN';
     provenance: EpistemicProvenance;
   };
   storage: {
     readSpeedMBps: number;
     writeSpeedMBps: number;
-    temperatureC: number;
+    temperatureC: number | null;
     queuePressurePct: number;
     interfaceSpeedMBps: number;
-    status: 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED';
+    status: 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED' | 'UNKNOWN';
     provenance: EpistemicProvenance;
   };
   psu: {
-    estimatedLoadW: number;
-    ratedWattageW: number;
-    headroomW: number;
-    headroomPct: number;
+    estimatedLoadW: number | null;
+    ratedWattageW: number | null;
+    headroomW: number | null;
+    headroomPct: number | null;
     ageYears?: number;
     ageRiskFactor: 'NONE' | 'LOW' | 'MODERATE' | 'ELEVATED';
-    stressState: 'OPTIMAL' | 'MODERATE' | 'HEAVY' | 'CRITICAL_HEADROOM';
+    stressState: 'OPTIMAL' | 'MODERATE' | 'HEAVY' | 'CRITICAL_HEADROOM' | 'UNKNOWN';
     provenance: EpistemicProvenance;
   };
   cooling: {
-    fanSpeedPct: number;
-    cpuFanRpm?: number;
-    gpuFanRpm?: number;
-    coolerCapacityW: number;
-    thermalSoakFactorPct: number; // 0 to 100 as chassis heats up
+    fanSpeedPct: number | null;
+    cpuFanRpm?: number | null;
+    gpuFanRpm?: number | null;
+    coolerCapacityW: number | null;
+    thermalSoakFactorPct: number | null; // 0 to 100 as chassis heats up
     ambientTempC: number;
   };
   buses: {
@@ -265,11 +265,11 @@ export interface DigitalTwinSessionReport {
     percentage: number;
   }[];
   peakMetrics: {
-    maxCpuTempC: number;
-    maxGpuTempC: number;
-    maxPsuLoadW: number;
-    minThermalHeadroomC: number;
-    minPowerHeadroomW: number;
+    maxCpuTempC: number | null;
+    maxGpuTempC: number | null;
+    maxPsuLoadW: number | null;
+    minThermalHeadroomC: number | null;
+    minPowerHeadroomW: number | null;
     averageFps: number;
     min1PctFps: number;
   };

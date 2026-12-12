@@ -355,18 +355,7 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         error: 'NOT_FOUND',
         message: `Endpoint '${cleanPath}' no existe en EVO Local Agent.`,
-        allowedEndpoints: [
-          'GET /health',
-          'POST /v1/pair',
-          'POST /v1/pair/revoke',
-          'GET /v1/machine',
-          'GET /v1/capabilities',
-          'GET /v1/telemetry',
-          'POST /v1/telemetry/start',
-          'POST /v1/telemetry/stop',
-          'GET /v1/services',
-          'POST /v1/services/experiment',
-        ],
+        allowedEndpoints: AgentCapabilitiesProvider.getCapabilities().allowedEndpoints,
       })
     );
   } catch (err: any) {

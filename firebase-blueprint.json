@@ -33,6 +33,52 @@
         }
       },
       "required": ["uid", "email"]
+    },
+    "Order": {
+      "title": "Checkout Order",
+      "description": "Server-authoritative Mercado Pago checkout order",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "uid": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "selectedItems": { "type": "array", "items": { "type": "string" } },
+        "amount": { "type": "number" },
+        "currency": { "type": "string" },
+        "provider": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED", "REFUNDED", "AMOUNT_MISMATCH"]
+        },
+        "providerPreferenceId": { "type": "string" },
+        "providerPaymentId": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["orderId", "uid", "productId", "amount", "currency", "status"]
+    },
+    "Entitlement": {
+      "title": "User Entitlement",
+      "description": "Server-granted tome or subscription entitlement read by client access guard",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "type": { "type": "string", "enum": ["TOMO", "PLAN_FULL", "LIFETIME"] },
+        "targetId": { "type": "string" },
+        "planId": {
+          "type": "string",
+          "enum": ["COMPLETE_MONTHLY", "COMPLETE_QUARTERLY", "COMPLETE_SEMIANNUAL", "COMPLETE_ANNUAL", "LIFETIME"]
+        },
+        "productId": { "type": "string" },
+        "source": { "type": "string" },
+        "orderId": { "type": "string" },
+        "paymentId": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "revoked", "expired"] },
+        "expiresAt": { "type": ["string", "null"] },
+        "grantedAt": { "type": "string" }
+      },
+      "required": ["uid", "type", "status"]
     }
   },
   "firestore": {
@@ -41,6 +87,18 @@
         "$ref": "#/entities/User"
       },
       "description": "User private profile documents"
+    },
+    "/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/Order"
+      },
+      "description": "Server-managed payment orders"
+    },
+    "/entitlements/{entitlementId}": {
+      "schema": {
+        "$ref": "#/entities/Entitlement"
+      },
+      "description": "Server-granted user entitlements"
     }
   }
 }

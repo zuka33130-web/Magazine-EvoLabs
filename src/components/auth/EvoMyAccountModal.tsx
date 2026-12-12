@@ -103,6 +103,14 @@ export const EvoMyAccountModal: React.FC<EvoMyAccountModalProps> = ({
                   <span className="px-2.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/40 shadow-[0_0_12px_rgba(245,158,11,0.2)]">
                     OWNER
                   </span>
+                ) : entitlements.hasCompleteAccess ? (
+                  <span className="px-2.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">
+                    {entitlements.plan}
+                  </span>
+                ) : entitlements.ownedTomes.length > 0 ? (
+                  <span className="px-2.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+                    {entitlements.ownedTomes.length} TOMO{entitlements.ownedTomes.length > 1 ? 'S' : ''}
+                  </span>
                 ) : (
                   <span className="px-2.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-zinc-800 text-zinc-300 border border-zinc-700">
                     PLAN GRATIS
@@ -164,8 +172,24 @@ export const EvoMyAccountModal: React.FC<EvoMyAccountModalProps> = ({
                 <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
                   ESTADO DE PRIVILEGIOS & ACCESO
                 </span>
-                <span className={`text-[10px] font-bold uppercase ${isOwner ? 'text-amber-400' : 'text-zinc-400'}`}>
-                  {isOwner ? 'ACCESO TOTAL // OWNER' : 'ACCESO BÁSICO // FREE'}
+                <span
+                  className={`text-[10px] font-bold uppercase ${
+                    isOwner
+                      ? 'text-amber-400'
+                      : entitlements.hasCompleteAccess
+                      ? 'text-emerald-400'
+                      : entitlements.ownedTomes.length > 0
+                      ? 'text-cyan-400'
+                      : 'text-zinc-400'
+                  }`}
+                >
+                  {isOwner
+                    ? 'ACCESO TOTAL // OWNER'
+                    : entitlements.hasCompleteAccess
+                    ? `PLAN ACTIVO // ${entitlements.plan}`
+                    : entitlements.ownedTomes.length > 0
+                    ? `TOMOS HABILITADOS (${entitlements.ownedTomes.join(', ')})`
+                    : 'ACCESO BÁSICO // FREE'}
                 </span>
               </div>
               <div className="text-xs text-zinc-300 font-sans-editorial leading-relaxed">
@@ -178,13 +202,33 @@ export const EvoMyAccountModal: React.FC<EvoMyAccountModalProps> = ({
                       Habilitado para todos los Tomos 01-12, bancos de simulación, laboratorio forense y herramientas periciales.
                     </p>
                   </div>
+                ) : entitlements.hasCompleteAccess ? (
+                  <div className="space-y-1">
+                    <p className="text-emerald-300">
+                      Suscripción activa verificada en Firestore: <strong>{entitlements.plan}</strong>.
+                    </p>
+                    <p className="text-zinc-400 text-[11px]">
+                      {entitlements.expiresAt
+                        ? `Vigencia hasta: ${new Date(entitlements.expiresAt).toLocaleDateString('es-AR')}.`
+                        : 'Acceso permanente sin fecha de vencimiento.'}
+                    </p>
+                  </div>
+                ) : entitlements.ownedTomes.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-cyan-300">
+                      Tomos habilitados en tu cuenta: <strong>{entitlements.ownedTomes.join(', ')}</strong>.
+                    </p>
+                    <p className="text-zinc-400 text-[11px]">
+                      Incluye lectura completa y exámenes de los tomos adquiridos en Firestore.
+                    </p>
+                  </div>
                 ) : (
                   <div className="space-y-1">
                     <p className="text-zinc-300">
                       Usuario en <strong>PLAN GRATIS</strong> (Modo Demostración). Acceso libre a Capítulos 01 y 02 del Tomo 01 y herramientas básicas.
                     </p>
                     <p className="text-zinc-400 text-[11px]">
-                      Para habilitar contenido completo se requiere suscripción o asignación de claim en backend.
+                      Para habilitar contenido completo se requiere suscripción o adquisición de tomos.
                     </p>
                   </div>
                 )}

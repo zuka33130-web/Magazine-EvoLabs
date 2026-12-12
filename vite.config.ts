@@ -4,55 +4,14 @@ import crypto from 'crypto';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-function telemetryApiPlugin() {
-  const pluginSessionId = `evo-session-${crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 9)}`;
+import { handleLiveScanRequest } from './src/server/liveScanHandler.ts';
 
+function telemetryApiPlugin() {
   return {
     name: 'telemetry-api-plugin',
     configureServer(server: any) {
-      server.middlewares.use('/api/telemetry/live-scan', async (req: any, res: any) => {
-        const { exec } = await import('child_process');
-        const isWindows = process.platform === 'win32';
-        const timestamp = new Date().toISOString();
-        const sessionId = pluginSessionId;
-        const requestId = crypto.randomUUID ? crypto.randomUUID() : `req-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-
-        if (!isWindows) {
-          res.statusCode = 503;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(
-            JSON.stringify({
-              error: 'AUTODETECTION_FAILED',
-              platform: process.platform,
-              hardware: null,
-              timestamp,
-              requestId,
-            })
-          );
-          return;
-        }
-
-        exec(
-          'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$c=Get-CimInstance Win32_Processor | Select-Object -First 1; $v=Get-CimInstance Win32_VideoController | Select-Object -First 1; $m=Get-CimInstance Win32_PhysicalMemory; $firstMem=$m | Select-Object -First 1; $cfgSpeed=if($firstMem.ConfiguredClockSpeed){$firstMem.ConfiguredClockSpeed}else{$firstMem.Speed}; [PSCustomObject]@{CPU=$c.Name; Cores=$c.NumberOfCores; Threads=$c.NumberOfLogicalProcessors; GPU=$v.Name; VRAM_GB=if($v.AdapterRAM){[math]::Round($v.AdapterRAM/1GB,1)}else{0}; RAM_GB=[math]::Round(($m | Measure-Object Capacity -Sum).Sum/1GB,1); RAM_Speed=$cfgSpeed; RAM_Spd_Speed=$firstMem.Speed; Provenance=\'SYSTEM_REPORTED\'} | ConvertTo-Json -Compress"',
-          (error: any, stdout: string) => {
-            res.setHeader('Content-Type', 'application/json');
-            if (error || !stdout?.trim()) {
-              res.statusCode = 503;
-              res.end(
-                JSON.stringify({
-                  error: 'AUTODETECTION_FAILED',
-                  platform: 'win32',
-                  hardware: null,
-                  timestamp,
-                  requestId,
-                })
-              );
-            } else {
-              res.statusCode = 200;
-              res.end(stdout.trim());
-            }
-          }
-        );
+      server.middlewares.use('/api/telemetry/live-scan', (req: any, res: any) => {
+        void handleLiveScanRequest(req, res);
       });
     },
   };

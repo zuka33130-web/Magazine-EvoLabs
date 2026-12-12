@@ -7,23 +7,23 @@
 import { Machine } from '../../types';
 
 export interface ThermalSimulationState {
-  cpuTemperatureC: number;
-  gpuTemperatureC: number;
-  ssdTemperatureC: number;
+  cpuTemperatureC: number | null;
+  gpuTemperatureC: number | null;
+  ssdTemperatureC: number | null;
   ambientTemperatureC: number;
-  caseInternalTemperatureC: number;
-  cpuThermalHeadroomC: number;
-  gpuThermalHeadroomC: number;
+  caseInternalTemperatureC: number | null;
+  cpuThermalHeadroomC: number | null;
+  gpuThermalHeadroomC: number | null;
   cpuTjMaxC: number;
   gpuThermalLimitC: number;
   isCpuThrottling: boolean;
   isGpuThrottling: boolean;
-  cpuEffectiveClockMhz: number;
-  gpuEffectiveClockMhz: number;
-  fanSpeedPct: number;
-  cpuFanRpm: number;
-  gpuFanRpm: number;
-  thermalSoakFactorPct: number;
+  cpuEffectiveClockMhz: number | null;
+  gpuEffectiveClockMhz: number | null;
+  fanSpeedPct: number | null;
+  cpuFanRpm: number | null;
+  gpuFanRpm: number | null;
+  thermalSoakFactorPct: number | null;
 }
 
 export class ThermalSimulationEngine {
@@ -35,7 +35,8 @@ export class ThermalSimulationEngine {
   private static readonly CHASSIS_AIR_THERMAL_MASS = 600.0; // Air volume inside case
 
   /**
-   * Advances the thermal state by dtSeconds using real differential equations
+   * Advances the thermal state by dtSeconds using differential heat equations
+   * ONLY for subsystems whose physical TDP/cooler specs are known.
    */
   static stepThermal(
     machine: Machine,
@@ -43,125 +44,176 @@ export class ThermalSimulationEngine {
     cpuLoadPct: number,
     gpuLoadPct: number,
     ssdReadMBps: number,
-    elapsedSeconds: number,
+    _elapsedSeconds: number,
     dtSeconds: number = 1.0
   ): ThermalSimulationState {
     const ambient = prevState ? prevState.ambientTemperatureC : this.DEFAULT_AMBIENT_C;
-    const cpuTjMax = 100.0; // Intel/AMD TJMax
-    const gpuThermalLimit = 83.0; // NVIDIA Target / AMD 85C
+    const cpuTjMax = 100.0;
+    const gpuThermalLimit = 83.0;
+
+    const hasKnownCpuTdp = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.tdpW > 0;
+    const hasKnownCooler = machine.cooling?.provenance !== 'UNKNOWN' && (machine.cooling?.tdpCapacityW ?? 0) > 0;
+    const canModelCpuThermal = hasKnownCpuTdp && hasKnownCooler;
+
+    const hasKnownCpuBoost = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.boostClockGhz > 0;
+    const hasKnownCpuBase = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.baseClockGhz > 0;
+
+    const isDedicatedGpu = machine.gpu.isDedicated;
+    const hasKnownGpuThermal =
+      machine.gpu.provenance !== 'UNKNOWN' && (!isDedicatedGpu || machine.gpu.powerW > 0);
+    const hasKnownStorage = machine.storage.provenance !== 'UNKNOWN' && machine.storage.type !== 'UNKNOWN';
+    const hasKnownFans = Boolean(machine.fans && machine.fans.provenance !== 'UNKNOWN' && machine.fans.count > 0);
 
     // Initial state at t=0
     if (!prevState) {
+      const initCpuTemp = canModelCpuThermal ? ambient + 12.0 : null;
+      const initGpuTemp = hasKnownGpuThermal ? ambient + 10.0 : null;
+      const initCaseTemp = canModelCpuThermal || hasKnownGpuThermal ? ambient + 4.0 : null;
+      const initSsdTemp = hasKnownStorage && initCaseTemp !== null ? ambient + 14.0 : null;
+
       return {
-        cpuTemperatureC: ambient + 12.0, // Idle ~34C
-        gpuTemperatureC: ambient + 10.0, // Idle ~32C
-        ssdTemperatureC: ambient + 14.0, // Idle ~36C
+        cpuTemperatureC: initCpuTemp,
+        gpuTemperatureC: initGpuTemp,
+        ssdTemperatureC: initSsdTemp,
         ambientTemperatureC: ambient,
-        caseInternalTemperatureC: ambient + 4.0,
-        cpuThermalHeadroomC: cpuTjMax - (ambient + 12.0),
-        gpuThermalHeadroomC: gpuThermalLimit - (ambient + 10.0),
+        caseInternalTemperatureC: initCaseTemp,
+        cpuThermalHeadroomC: initCpuTemp !== null ? cpuTjMax - initCpuTemp : null,
+        gpuThermalHeadroomC: initGpuTemp !== null ? gpuThermalLimit - initGpuTemp : null,
         cpuTjMaxC: cpuTjMax,
         gpuThermalLimitC: gpuThermalLimit,
         isCpuThrottling: false,
         isGpuThrottling: false,
-        cpuEffectiveClockMhz: (machine.cpu.boostClockGhz || 4.8) * 1000,
-        gpuEffectiveClockMhz: 2600,
-        fanSpeedPct: 30,
-        cpuFanRpm: 800,
-        gpuFanRpm: 0, // 0dB fan stop at idle
-        thermalSoakFactorPct: 0,
+        cpuEffectiveClockMhz: hasKnownCpuBoost
+          ? Math.round(machine.cpu.boostClockGhz * 1000)
+          : hasKnownCpuBase
+          ? Math.round(machine.cpu.baseClockGhz * 1000)
+          : null,
+        gpuEffectiveClockMhz: isDedicatedGpu && hasKnownGpuThermal ? 2600 : null,
+        fanSpeedPct: hasKnownCooler || hasKnownFans ? 30 : null,
+        cpuFanRpm: hasKnownCooler ? 800 : null,
+        gpuFanRpm: isDedicatedGpu && hasKnownGpuThermal ? 0 : null,
+        thermalSoakFactorPct: initCaseTemp !== null ? 0 : null,
       };
     }
 
-    // 1. Power draw in Watts (Heat Generated)
-    const cpuBaseTdp = machine.cpu.tdpW || 65;
-    const cpuMaxPower = cpuBaseTdp > 65 ? cpuBaseTdp * 1.8 : 120; // PL2 / PPT
-    const cpuInstantPowerW = 15 + (cpuMaxPower - 15) * Math.pow(cpuLoadPct / 100, 1.2);
+    const prevCaseTemp = prevState.caseInternalTemperatureC ?? ambient + 4.0;
 
-    const isDedicatedGpu = machine.gpu.isDedicated;
-    const gpuTgp = isDedicatedGpu ? (machine.gpu.powerW || 200) : 15;
-    const gpuInstantPowerW = isDedicatedGpu
-      ? 12 + (gpuTgp - 12) * Math.pow(gpuLoadPct / 100, 1.3)
-      : 8 + 15 * (gpuLoadPct / 100);
+    // 1. Airflow / Fans
+    const caseFansCount = hasKnownFans ? machine.fans.count : 0;
+    const airflowEfficiency = hasKnownFans ? Math.min(1.2, 0.65 + caseFansCount * 0.12) : 0.75;
 
-    // 2. Cooler Dissipation Capability
-    const coolerCapacityW = machine.cooling?.tdpCapacityW || 150;
-    const caseFansCount = machine.fans?.count || 2;
-    const airflowEfficiency = Math.min(1.2, 0.65 + caseFansCount * 0.12);
-
-    // Dynamic Fan curve (Response to temp)
-    const maxTemp = Math.max(prevState.cpuTemperatureC, prevState.gpuTemperatureC);
-    const targetFanSpeedPct = Math.min(
-      100,
-      Math.max(30, Math.round(((maxTemp - 40) / 45) * 100))
+    const knownMaxTemp = Math.max(
+      prevState.cpuTemperatureC ?? 0,
+      prevState.gpuTemperatureC ?? 0
     );
-    // Smooth fan ramp-up (fans take a few seconds to reach target RPM)
-    const fanSpeedPct = Math.round(prevState.fanSpeedPct + (targetFanSpeedPct - prevState.fanSpeedPct) * 0.15);
-    const cpuFanRpm = Math.round(600 + (fanSpeedPct / 100) * 1400); // 600 - 2000 RPM
-    const gpuFanRpm = isDedicatedGpu ? (maxTemp > 50 ? Math.round(800 + (fanSpeedPct / 100) * 1600) : 0) : 0;
+    const prevFanPct = prevState.fanSpeedPct ?? 30;
+    const targetFanSpeedPct = knownMaxTemp > 0
+      ? Math.min(100, Math.max(30, Math.round(((knownMaxTemp - 40) / 45) * 100)))
+      : 30;
+    const fanSpeedPct = hasKnownCooler || hasKnownFans
+      ? Math.round(prevFanPct + (targetFanSpeedPct - prevFanPct) * 0.15)
+      : null;
 
-    // Heat Dissipated by CPU cooler (Watts)
-    const cpuCoolerEffectiveness = (coolerCapacityW / 180.0) * (fanSpeedPct / 100) * airflowEfficiency;
-    const cpuDeltaT = prevState.cpuTemperatureC - prevState.caseInternalTemperatureC;
-    const cpuHeatDissipatedW = Math.max(0, cpuDeltaT * 1.8 * cpuCoolerEffectiveness);
+    // 2. CPU Differential Thermal Step (only when CPU TDP & Cooler TDP are known)
+    let newCpuTemp: number | null = null;
+    let cpuInstantPowerW = 0;
+    if (canModelCpuThermal && prevState.cpuTemperatureC !== null) {
+      const cpuBaseTdp = machine.cpu.tdpW;
+      const cpuMaxPower = cpuBaseTdp > 65 ? cpuBaseTdp * 1.8 : Math.max(cpuBaseTdp, 120);
+      cpuInstantPowerW = 15 + (cpuMaxPower - 15) * Math.pow(cpuLoadPct / 100, 1.2);
 
-    // Heat Dissipated by GPU heatsink (Watts)
-    const gpuDeltaT = prevState.gpuTemperatureC - prevState.caseInternalTemperatureC;
-    const gpuHeatDissipatedW = Math.max(0, gpuDeltaT * 2.2 * (fanSpeedPct / 100) * airflowEfficiency);
-
-    // 3. Differential Temperature Update
-    // dT = (Q_in - Q_out) * dt / Mass
-    const cpuTempChange = ((cpuInstantPowerW - cpuHeatDissipatedW) * dtSeconds) / this.CPU_COOLER_THERMAL_MASS;
-    const gpuTempChange = ((gpuInstantPowerW - gpuHeatDissipatedW) * dtSeconds) / this.GPU_COOLER_THERMAL_MASS;
-
-    const newCpuTemp = Math.max(ambient + 10, prevState.cpuTemperatureC + cpuTempChange);
-    const newGpuTemp = Math.max(ambient + 8, prevState.gpuTemperatureC + gpuTempChange);
-
-    // 4. Case Internal Thermal Soak
-    // The internal air slowly heats up from total system heat minus case exhaust airflow
-    const totalInternalHeatW = (cpuInstantPowerW + gpuInstantPowerW) * 0.45;
-    const caseExhaustW = (prevState.caseInternalTemperatureC - ambient) * 6.5 * (fanSpeedPct / 100) * airflowEfficiency;
-    const caseAirChange = ((totalInternalHeatW - caseExhaustW) * dtSeconds) / this.CHASSIS_AIR_THERMAL_MASS;
-    const newCaseTemp = Math.max(ambient, prevState.caseInternalTemperatureC + caseAirChange);
-
-    // SSD Temp (Passive heat + case ambient + NVMe IOPS read load)
-    const ssdReadLoadFactor = Math.min(1.0, ssdReadMBps / 3000);
-    const ssdTargetTemp = newCaseTemp + 8 + ssdReadLoadFactor * 24;
-    const newSsdTemp = prevState.ssdTemperatureC + (ssdTargetTemp - prevState.ssdTemperatureC) * 0.05;
-
-    // 5. Throttling and Clock Reduction Feedback Loop
-    const cpuThermalHeadroom = parseFloat((cpuTjMax - newCpuTemp).toFixed(1));
-    const gpuThermalHeadroom = parseFloat((gpuThermalLimit - newGpuTemp).toFixed(1));
-
-    const isCpuThrottling = cpuThermalHeadroom <= 2.0;
-    const isGpuThrottling = gpuThermalHeadroom <= 1.0;
-
-    // Boost clock calculation with thermal rollback
-    const baseBoostGhz = machine.cpu.boostClockGhz || 4.8;
-    let cpuEffectiveClockMhz = baseBoostGhz * 1000;
-    if (cpuThermalHeadroom < 10.0) {
-      // Progressive thermal clock decay
-      const penaltyMhz = Math.round((10.0 - Math.max(0, cpuThermalHeadroom)) * 45);
-      cpuEffectiveClockMhz = Math.max((machine.cpu.baseClockGhz || 3.2) * 1000, cpuEffectiveClockMhz - penaltyMhz);
+      const coolerCapacityW = machine.cooling.tdpCapacityW;
+      const effFan = (fanSpeedPct ?? 50) / 100;
+      const cpuCoolerEffectiveness = (coolerCapacityW / 180.0) * effFan * airflowEfficiency;
+      const cpuDeltaT = prevState.cpuTemperatureC - prevCaseTemp;
+      const cpuHeatDissipatedW = Math.max(0, cpuDeltaT * 1.8 * cpuCoolerEffectiveness);
+      const cpuTempChange = ((cpuInstantPowerW - cpuHeatDissipatedW) * dtSeconds) / this.CPU_COOLER_THERMAL_MASS;
+      newCpuTemp = Math.max(ambient + 10, prevState.cpuTemperatureC + cpuTempChange);
     }
 
-    let gpuEffectiveClockMhz = isDedicatedGpu ? 2650 : 1500;
-    if (gpuThermalHeadroom < 5.0) {
-      const gpuPenaltyMhz = Math.round((5.0 - Math.max(0, gpuThermalHeadroom)) * 60);
-      gpuEffectiveClockMhz = Math.max(1800, gpuEffectiveClockMhz - gpuPenaltyMhz);
+    // 3. GPU Differential Thermal Step (only when GPU power/provenance is known)
+    let newGpuTemp: number | null = null;
+    let gpuInstantPowerW = 0;
+    if (hasKnownGpuThermal && prevState.gpuTemperatureC !== null) {
+      const gpuTgp = isDedicatedGpu ? machine.gpu.powerW : 15;
+      gpuInstantPowerW = isDedicatedGpu
+        ? 12 + (gpuTgp - 12) * Math.pow(gpuLoadPct / 100, 1.3)
+        : 8 + 15 * (gpuLoadPct / 100);
+
+      const effFan = (fanSpeedPct ?? 50) / 100;
+      const gpuDeltaT = prevState.gpuTemperatureC - prevCaseTemp;
+      const gpuHeatDissipatedW = Math.max(0, gpuDeltaT * 2.2 * effFan * airflowEfficiency);
+      const gpuTempChange = ((gpuInstantPowerW - gpuHeatDissipatedW) * dtSeconds) / this.GPU_COOLER_THERMAL_MASS;
+      newGpuTemp = Math.max(ambient + 8, prevState.gpuTemperatureC + gpuTempChange);
     }
 
-    const thermalSoakFactorPct = Math.min(
-      100,
-      Math.round(((newCaseTemp - ambient) / 20.0) * 100)
-    );
+    // 4. Case Internal Thermal Soak (only if at least CPU or GPU heat is known)
+    let newCaseTemp: number | null = null;
+    if (canModelCpuThermal || hasKnownGpuThermal) {
+      const totalInternalHeatW = (cpuInstantPowerW + gpuInstantPowerW) * 0.45;
+      const effFan = (fanSpeedPct ?? 50) / 100;
+      const caseExhaustW = (prevCaseTemp - ambient) * 6.5 * effFan * airflowEfficiency;
+      const caseAirChange = ((totalInternalHeatW - caseExhaustW) * dtSeconds) / this.CHASSIS_AIR_THERMAL_MASS;
+      newCaseTemp = Math.max(ambient, prevCaseTemp + caseAirChange);
+    }
+
+    // 5. SSD Temp
+    let newSsdTemp: number | null = null;
+    if (hasKnownStorage && newCaseTemp !== null) {
+      const ssdReadLoadFactor = Math.min(1.0, ssdReadMBps / 3000);
+      const ssdTargetTemp = newCaseTemp + 8 + ssdReadLoadFactor * 24;
+      const prevSsd = prevState.ssdTemperatureC ?? ambient + 14.0;
+      newSsdTemp = prevSsd + (ssdTargetTemp - prevSsd) * 0.05;
+    }
+
+    // 6. Throttling and Clock Reduction Feedback Loop
+    const cpuThermalHeadroom = newCpuTemp !== null ? parseFloat((cpuTjMax - newCpuTemp).toFixed(1)) : null;
+    const gpuThermalHeadroom = newGpuTemp !== null ? parseFloat((gpuThermalLimit - newGpuTemp).toFixed(1)) : null;
+
+    const isCpuThrottling = cpuThermalHeadroom !== null && cpuThermalHeadroom <= 2.0;
+    const isGpuThrottling = gpuThermalHeadroom !== null && gpuThermalHeadroom <= 1.0;
+
+    let cpuEffectiveClockMhz: number | null = null;
+    if (hasKnownCpuBoost) {
+      const baseBoostMhz = Math.round(machine.cpu.boostClockGhz * 1000);
+      const minBaseMhz = hasKnownCpuBase ? Math.round(machine.cpu.baseClockGhz * 1000) : Math.round(baseBoostMhz * 0.75);
+      cpuEffectiveClockMhz = baseBoostMhz;
+      if (cpuThermalHeadroom !== null && cpuThermalHeadroom < 10.0) {
+        const penaltyMhz = Math.round((10.0 - Math.max(0, cpuThermalHeadroom)) * 45);
+        cpuEffectiveClockMhz = Math.max(minBaseMhz, cpuEffectiveClockMhz - penaltyMhz);
+      }
+    } else if (hasKnownCpuBase) {
+      cpuEffectiveClockMhz = Math.round(machine.cpu.baseClockGhz * 1000);
+    }
+
+    let gpuEffectiveClockMhz: number | null = null;
+    if (hasKnownGpuThermal) {
+      gpuEffectiveClockMhz = isDedicatedGpu ? 2650 : 1500;
+      if (gpuThermalHeadroom !== null && gpuThermalHeadroom < 5.0) {
+        const gpuPenaltyMhz = Math.round((5.0 - Math.max(0, gpuThermalHeadroom)) * 60);
+        gpuEffectiveClockMhz = Math.max(isDedicatedGpu ? 1800 : 1100, gpuEffectiveClockMhz - gpuPenaltyMhz);
+      }
+    }
+
+    const thermalSoakFactorPct =
+      newCaseTemp !== null
+        ? Math.min(100, Math.round(((newCaseTemp - ambient) / 20.0) * 100))
+        : null;
+
+    const cpuFanRpm = hasKnownCooler && fanSpeedPct !== null ? Math.round(600 + (fanSpeedPct / 100) * 1400) : null;
+    const gpuFanRpm =
+      isDedicatedGpu && hasKnownGpuThermal && fanSpeedPct !== null
+        ? newGpuTemp !== null && newGpuTemp > 50
+          ? Math.round(800 + (fanSpeedPct / 100) * 1600)
+          : 0
+        : null;
 
     return {
-      cpuTemperatureC: parseFloat(newCpuTemp.toFixed(1)),
-      gpuTemperatureC: parseFloat(newGpuTemp.toFixed(1)),
-      ssdTemperatureC: parseFloat(newSsdTemp.toFixed(1)),
+      cpuTemperatureC: newCpuTemp !== null ? parseFloat(newCpuTemp.toFixed(1)) : null,
+      gpuTemperatureC: newGpuTemp !== null ? parseFloat(newGpuTemp.toFixed(1)) : null,
+      ssdTemperatureC: newSsdTemp !== null ? parseFloat(newSsdTemp.toFixed(1)) : null,
       ambientTemperatureC: ambient,
-      caseInternalTemperatureC: parseFloat(newCaseTemp.toFixed(1)),
+      caseInternalTemperatureC: newCaseTemp !== null ? parseFloat(newCaseTemp.toFixed(1)) : null,
       cpuThermalHeadroomC: cpuThermalHeadroom,
       gpuThermalHeadroomC: gpuThermalHeadroom,
       cpuTjMaxC: cpuTjMax,

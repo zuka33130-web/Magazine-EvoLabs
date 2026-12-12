@@ -41,6 +41,8 @@ export interface AgentCapabilitiesResponse {
     hardwareInventory: boolean;
     realTimeTelemetry: boolean;
     telemetryStreaming: boolean;
+    windowsServicesAudit: boolean;
+    reversibleServiceExperiments: boolean;
     secureSessionToken: boolean;
     originValidation: boolean;
     shellExecutionDisabled: boolean;
@@ -52,10 +54,10 @@ export interface AgentCapabilitiesResponse {
 
 export interface WindowsProcessorInventory {
   name: string;
-  numberOfCores: number;
-  numberOfLogicalProcessors: number;
-  maxClockSpeedMhz: number;
-  currentClockSpeedMhz: number;
+  numberOfCores: number | null;
+  numberOfLogicalProcessors: number | null;
+  maxClockSpeedMhz: number | null;
+  currentClockSpeedMhz: number | null;
   socketDesignation?: string;
   architecture?: string;
   provenance: EpistemicProvenance;
@@ -77,12 +79,12 @@ export interface WindowsBiosInventory {
 }
 
 export interface WindowsPhysicalMemoryModule {
-  capacityBytes: number;
-  capacityGB: number;
+  capacityBytes: number | null;
+  capacityGB: number | null;
   manufacturer?: string;
   partNumber?: string;
-  configuredClockSpeedMhz?: number;
-  speedMhz?: number;
+  configuredClockSpeedMhz?: number | null;
+  speedMhz?: number | null;
   deviceLocator?: string;
   bankLabel?: string;
   smbiosMemoryType?: number;
@@ -91,14 +93,14 @@ export interface WindowsPhysicalMemoryModule {
 }
 
 export interface WindowsMemoryInventory {
-  totalCapacityBytes: number;
-  totalCapacityGB: number;
+  totalCapacityBytes: number | null;
+  totalCapacityGB: number | null;
   modulesCount: number;
   modules: WindowsPhysicalMemoryModule[];
-  configuredSpeedMhz?: number;
-  spdSpeedMhz?: number;
-  // Strict rule: Memory channels CANNOT be derived from slot count -> UNKNOWN (0)
-  channels: number;
+  configuredSpeedMhz?: number | null;
+  spdSpeedMhz?: number | null;
+  // Strict rule: Memory channels CANNOT be derived from slot count -> null (UNKNOWN)
+  channels: number | null;
   type: 'DDR4' | 'DDR5' | 'DDR3' | 'UNKNOWN';
   provenance: EpistemicProvenance;
 }
@@ -171,11 +173,11 @@ export interface AgentMachineInventoryResponse {
   network: WindowsNetworkAdapterItem[];
   os: WindowsOperatingSystemInventory;
 
-  // Subsystems that CANNOT be detected by software (Strictly UNKNOWN)
-  psu: UnknownSubsystem & { wattageW: 0; rating: 'UNKNOWN' };
-  cooling: UnknownSubsystem & { type: 'UNKNOWN'; tdpCapacityW: 0 };
+  // Subsystems that CANNOT be detected by software (Strictly UNKNOWN / null)
+  psu: UnknownSubsystem & { wattageW: null; rating: 'UNKNOWN' };
+  cooling: UnknownSubsystem & { type: 'UNKNOWN'; tdpCapacityW: null };
   chassis: UnknownSubsystem & { model: 'UNKNOWN'; formFactor: 'UNKNOWN' };
-  fans: UnknownSubsystem & { count: 0; sizeMm: 0 };
+  fans: UnknownSubsystem & { count: null; sizeMm: null };
 
   // Verification metadata
   epistemicAudit: {

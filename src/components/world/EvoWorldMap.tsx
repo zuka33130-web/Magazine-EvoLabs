@@ -119,7 +119,11 @@ import {
   HelpCircle,
   Globe,
   Code,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
+import { useEvoData } from '../../evoDataCore';
+import { MachineAdapter } from '../evoLabCore/services/machineAdapter';
 
 export interface EvoWorldMapProps {
   passport: UserHardwarePassport | null;
@@ -429,6 +433,70 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   const [isBuildArchitectOpen, setIsBuildArchitectOpen] = useState<boolean>(false);
   const [inspectingClaim, setInspectingClaim] = useState<VerifiedClaim | null>(null);
   const [tomeInDevMessage, setTomeInDevMessage] = useState<string | null>(null);
+  const evoData = useEvoData();
+  const [isRefreshingDetection, setIsRefreshingDetection] = useState<boolean>(false);
+  const [detectionFeedback, setDetectionFeedback] = useState<{
+    status: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
+
+  const effectivePassport = useMemo<UserHardwarePassport | null>(() => {
+    const agentMachine =
+      evoData.snapshot?.hardware && !evoData.snapshot.hardware.error
+        ? evoData.snapshot.hardware.canonicalMachine
+        : null;
+    if (agentMachine && agentMachine.overallProvenance !== 'UNKNOWN') {
+      const agentPassport = MachineAdapter.toHardwarePassport(agentMachine);
+      if (!passport) return agentPassport;
+      const agentTs = Date.parse(agentPassport.capturedAt || '');
+      const propTs = Date.parse(passport.capturedAt || '');
+      if (Number.isFinite(agentTs) && (!Number.isFinite(propTs) || agentTs >= propTs)) {
+        return agentPassport;
+      }
+    }
+    return passport;
+  }, [evoData.snapshot?.hardware, passport]);
+
+  const handleRefreshDetection = async () => {
+    setIsRefreshingDetection(true);
+    setDetectionFeedback({
+      status: 'info',
+      message: 'Consultando EVO Local Agent (127.0.0.1:43921) para actualizar inventario real...',
+    });
+    try {
+      const hwSnapshot = await evoData.getHardware({ forceRefresh: true });
+      if (!hwSnapshot.error && hwSnapshot.canonicalMachine) {
+        const refreshedPassport = MachineAdapter.toHardwarePassport(hwSnapshot.canonicalMachine);
+        MachineAdapter.saveActiveMachine(hwSnapshot.canonicalMachine);
+        try {
+          localStorage.setItem('evo_c01_specs', JSON.stringify(refreshedPassport));
+          window.dispatchEvent(new Event('evo_hardware_updated'));
+        } catch {
+          // ignore storage errors
+        }
+        onHardwareDetected?.(refreshedPassport);
+        setDetectionFeedback({
+          status: 'success',
+          message: `Detección actualizada desde EVO Local Agent (${refreshedPassport.provenance || 'SYSTEM_REPORTED'}) a las ${new Date().toLocaleTimeString()}.`,
+        });
+        return;
+      }
+
+      setDetectionFeedback({
+        status: 'info',
+        message: `Agente local sin conexión (${hwSnapshot.error || '127.0.0.1:43921'}). Abrimos el panel para emparejar agente, pegar WMI o sondear navegador.`,
+      });
+      setIsAutoDetectOpen(true);
+    } catch (err: any) {
+      setDetectionFeedback({
+        status: 'error',
+        message: err?.message || 'Error consultando EVO Local Agent. Podés usar PowerShell/navegador desde el panel.',
+      });
+      setIsAutoDetectOpen(true);
+    } finally {
+      setIsRefreshingDetection(false);
+    }
+  };
 
   const onIntentionChangeRef = useRef(onIntentionChange);
   onIntentionChangeRef.current = onIntentionChange;
@@ -1710,11 +1778,22 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                 <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setIsAutoDetectOpen(true)}
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-black font-mono-tech text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(168,85,247,0.3)]"
+                    onClick={handleRefreshDetection}
+                    disabled={isRefreshingDetection}
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:opacity-60 text-black font-mono-tech text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(168,85,247,0.3)]"
                   >
-                    <Cpu className="w-4 h-4 text-black" />
-                    <span>{passport ? 'ACTUALIZAR DETECCIÓN' : 'DETECTAR MI EQUIPO'}</span>
+                    {isRefreshingDetection ? (
+                      <Loader2 className="w-4 h-4 text-black animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4 text-black" />
+                    )}
+                    <span>
+                      {isRefreshingDetection
+                        ? 'ACTUALIZANDO...'
+                        : effectivePassport
+                        ? 'ACTUALIZAR DETECCIÓN'
+                        : 'DETECTAR MI EQUIPO'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1725,51 +1804,158 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                     <span>INFORME PERICIAL</span>
                   </button>
                 </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tech text-zinc-400 px-1">
+                  <span>
+                    Agente Windows:{' '}
+                    <strong
+                      className={
+                        evoData.monitorState.agentStatus === 'CONNECTED_PAIRED'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                      }
+                    >
+                      {evoData.monitorState.agentStatus}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsAutoDetectOpen(true)}
+                    className="text-purple-300 hover:text-purple-200 underline cursor-pointer"
+                  >
+                    Abrir asistente manual / WMI
+                  </button>
+                </div>
               </div>
             </div>
+            {detectionFeedback && (
+              <div
+                role="status"
+                className={`mt-3 p-2.5 rounded-xl border text-[11px] font-mono-tech flex items-center justify-between gap-2 ${
+                  detectionFeedback.status === 'success'
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                    : detectionFeedback.status === 'error'
+                    ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                    : 'bg-purple-950/40 border-purple-500/40 text-purple-200'
+                }`}
+              >
+                <span>{detectionFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setDetectionFeedback(null)}
+                  className="text-xs opacity-70 hover:opacity-100 cursor-pointer px-1"
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Tarjeta de Pasaporte de Hardware Detectado */}
-          {passport ? (
-            <div className="p-5 rounded-2xl bg-zinc-950/70 border border-purple-500/30 font-mono-tech space-y-3">
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-                <span className="text-xs text-purple-300 font-bold uppercase flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  PASAPORTE TÉCNICO REGISTRADO // PROCEDENCIA: REPORTED_SYSTEM
-                </span>
-                <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/30 font-bold">
-                  ● VERIFICADO
-                </span>
+          {effectivePassport ? (() => {
+            const prov = effectivePassport.provenance || 'UNKNOWN';
+            const isVerified =
+              Boolean(effectivePassport.isVerified) ||
+              prov === 'SYSTEM_REPORTED' ||
+              prov === 'MEASURED';
+            const threads = effectivePassport.logicalProcessors ?? effectivePassport.threads;
+            const cores = effectivePassport.cores;
+            const ramGb =
+              effectivePassport.ramTotalGB ??
+              effectivePassport.ramSizeGb ??
+              effectivePassport.ramCapacityGb;
+            const ramClock =
+              effectivePassport.ramConfiguredClockMhz ?? effectivePassport.ramSpeedMhz;
+            const gpuVram = effectivePassport.gpuVramGB ?? effectivePassport.vramGb;
+
+            return (
+              <div className="p-5 rounded-2xl bg-zinc-950/70 border border-purple-500/30 font-mono-tech space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
+                  <span className="text-xs text-purple-300 font-bold uppercase flex items-center gap-2">
+                    <ShieldCheck
+                      className={`w-4 h-4 ${
+                        isVerified ? 'text-emerald-400' : 'text-sky-400'
+                      }`}
+                    />
+                    PASAPORTE TÉCNICO REGISTRADO // PROCEDENCIA: {prov}
+                  </span>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded border font-bold ${
+                      isVerified
+                        ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+                        : prov === 'BROWSER_REPORTED'
+                        ? 'text-sky-300 bg-sky-500/10 border-sky-500/30'
+                        : 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+                    }`}
+                  >
+                    {isVerified
+                      ? '● VERIFICADO WMI/AGENTE'
+                      : prov === 'BROWSER_REPORTED'
+                      ? '● PARCIAL (NAVEGADOR)'
+                      : '● PROCEDENCIA NO VERIFICADA'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
+                    <span className="text-zinc-500 text-[10px] uppercase block font-bold">
+                      PROCESADOR (CPU)
+                    </span>
+                    <span className="text-white font-bold block truncate mt-1">
+                      {effectivePassport.cpuModel || 'UNKNOWN'}
+                    </span>
+                    <span className="text-purple-300 text-[10px]">
+                      {cores && cores > 0
+                        ? `${cores} núcleos / ${threads || cores} hilos`
+                        : threads && threads > 0
+                        ? `Núcleos físicos: UNKNOWN · ${threads} hilos`
+                        : 'Núcleos/Hilos: UNKNOWN'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
+                    <span className="text-zinc-500 text-[10px] uppercase block font-bold">
+                      MEMORIA RAM
+                    </span>
+                    <span className="text-emerald-400 font-bold block mt-1">
+                      {ramGb && ramGb > 0 ? `${ramGb} GB` : 'RAM: UNKNOWN'}
+                    </span>
+                    <span className="text-zinc-400 text-[10px]">
+                      {ramClock && ramClock > 0
+                        ? `${ramClock} MT/s`
+                        : 'Frecuencia: UNKNOWN'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
+                    <span className="text-zinc-500 text-[10px] uppercase block font-bold">
+                      GRÁFICOS (GPU)
+                    </span>
+                    <span className="text-amber-400 font-bold block truncate mt-1">
+                      {effectivePassport.gpuModel || 'GPU: UNKNOWN'}
+                    </span>
+                    <span className="text-zinc-400 text-[10px]">
+                      {gpuVram && gpuVram > 0 ? `${gpuVram} GB VRAM` : 'VRAM: UNKNOWN'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
+                    <span className="text-zinc-500 text-[10px] uppercase block font-bold">
+                      SISTEMA OPERATIVO
+                    </span>
+                    <span className="text-cyan-400 font-bold block truncate mt-1">
+                      {effectivePassport.osCaption || effectivePassport.osVersion || 'SO: UNKNOWN'}
+                    </span>
+                    <span className="text-zinc-400 text-[10px]">
+                      {effectivePassport.osBuild
+                        ? `Build ${effectivePassport.osBuild}`
+                        : 'Build: UNKNOWN'}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
-                  <span className="text-zinc-500 text-[10px] uppercase block font-bold">PROCESADOR (CPU)</span>
-                  <span className="text-white font-bold block truncate mt-1">{passport.cpuModel || 'Detectado'}</span>
-                  <span className="text-purple-300 text-[10px]">{passport.cores ? `${passport.cores} núcleos / ${passport.logicalProcessors || passport.cores} hilos` : 'Cores reportados'}</span>
-                </div>
-                <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
-                  <span className="text-zinc-500 text-[10px] uppercase block font-bold">MEMORIA RAM</span>
-                  <span className="text-emerald-400 font-bold block mt-1">{passport.ramTotalGB ? `${passport.ramTotalGB} GB` : 'RAM Detectada'}</span>
-                  <span className="text-zinc-400 text-[10px]">{passport.ramConfiguredClockMhz ? `${passport.ramConfiguredClockMhz} MHz` : 'Frecuencia WMI'}</span>
-                </div>
-                <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
-                  <span className="text-zinc-500 text-[10px] uppercase block font-bold">GRÁFICOS (GPU)</span>
-                  <span className="text-amber-400 font-bold block truncate mt-1">{passport.gpuModel || 'GPU del sistema'}</span>
-                  <span className="text-zinc-400 text-[10px]">{passport.gpuVramGB ? `${passport.gpuVramGB} GB VRAM` : 'Driver activo'}</span>
-                </div>
-                <div className="p-3 rounded-xl bg-[#090b11] border border-zinc-900">
-                  <span className="text-zinc-500 text-[10px] uppercase block font-bold">SISTEMA OPERATIVO</span>
-                  <span className="text-cyan-400 font-bold block truncate mt-1">{passport.osCaption || 'Windows NT'}</span>
-                  <span className="text-zinc-400 text-[10px]">{passport.osBuild ? `Build ${passport.osBuild}` : 'Kernel verificado'}</span>
-                </div>
-              </div>
-            </div>
-          ) : (
+            );
+          })() : (
             <div className="p-4 rounded-xl bg-[#090c13] border border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs font-mono-tech">
               <div className="flex items-center gap-3">
                 <Info className="w-5 h-5 text-amber-400 shrink-0" />
                 <span className="text-zinc-300">
-                  Aún no registraste el pasaporte técnico de tu PC. Procedencia actual: <strong className="text-amber-400 font-mono">UNKNOWN</strong>. Podés capturarlo en 5 segundos con el comando WMI seguro.
+                  Aún no registraste el pasaporte técnico de tu PC. Procedencia actual: <strong className="text-amber-400 font-mono">UNKNOWN</strong>. Podés capturarlo con EVO Local Agent o el comando WMI seguro.
                 </span>
               </div>
               <button

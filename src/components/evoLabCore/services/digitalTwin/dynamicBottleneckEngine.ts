@@ -14,34 +14,35 @@ export class DynamicBottleneckEngine {
     frame: {
       cpuSingleThreadPct: number;
       cpuTotalLoadPct: number;
-      cpuThermalHeadroomC: number;
+      cpuThermalHeadroomC: number | null;
       isCpuThrottling: boolean;
       gpuRasterPct: number;
-      gpuThermalHeadroomC: number;
+      gpuThermalHeadroomC: number | null;
       isGpuThrottling: boolean;
-      vramPressurePct: number;
-      ramPressurePct: number;
-      ramBandwidthUsagePct: number;
+      vramPressurePct: number | null;
+      ramPressurePct: number | null;
+      ramBandwidthUsagePct: number | null;
       storageQueuePressurePct: number;
-      psuHeadroomPct: number;
+      psuHeadroomPct: number | null;
+      hasKnownSpecs?: boolean;
     }
   ): { factor: LimitingFactorKind; reasonEs: string } {
-    // 1. Thermal Throttling / Limits
-    if (frame.isGpuThrottling || frame.gpuThermalHeadroomC <= 1.0) {
+    // 1. Thermal Throttling / Limits (ONLY when headroom is known)
+    if (frame.isGpuThrottling || (frame.gpuThermalHeadroomC !== null && frame.gpuThermalHeadroomC <= 1.0)) {
       return {
         factor: 'GPU_THERMAL_LIMIT',
         reasonEs: 'La GPU alcanzó su límite térmico operativo, reduciendo frecuencia para proteger el silicio.',
       };
     }
-    if (frame.isCpuThrottling || frame.cpuThermalHeadroomC <= 2.0) {
+    if (frame.isCpuThrottling || (frame.cpuThermalHeadroomC !== null && frame.cpuThermalHeadroomC <= 2.0)) {
       return {
         factor: 'CPU_THERMAL_THROTTLING',
         reasonEs: 'El procesador alcanzó TJMax (temperatura de unión máxima), entrando en throttling térmico.',
       };
     }
 
-    // 2. VRAM Saturation (Asset swapping to system RAM / PCIe overhead)
-    if (frame.vramPressurePct >= 96) {
+    // 2. VRAM Saturation
+    if (frame.vramPressurePct !== null && frame.vramPressurePct >= 96) {
       return {
         factor: 'VRAM_PRESSURE',
         reasonEs: 'La memoria de video dedicada (VRAM) está saturada; el motor gráfico debe paginar texturas a la RAM del sistema.',
@@ -49,21 +50,21 @@ export class DynamicBottleneckEngine {
     }
 
     // 3. RAM Capacity / Bandwidth
-    if (frame.ramPressurePct >= 92) {
+    if (frame.ramPressurePct !== null && frame.ramPressurePct >= 92) {
       return {
         factor: 'RAM_CAPACITY_LIMIT',
         reasonEs: 'La memoria RAM del sistema superó el 92% de capacidad; riesgo inminente de swapping en disco y stuttering.',
       };
     }
-    if (frame.ramBandwidthUsagePct >= 90) {
+    if (frame.ramBandwidthUsagePct !== null && frame.ramBandwidthUsagePct >= 90) {
       return {
         factor: 'RAM_BANDWIDTH_LIMIT',
         reasonEs: 'El bus de memoria DDR está saturado por la demanda simultánea de la CPU y buffers de texturas.',
       };
     }
 
-    // 4. CPU Single-Thread Bottleneck (Draw call saturation)
-    if (frame.cpuSingleThreadPct >= 88 && frame.gpuRasterPct < 75) {
+    // 4. CPU Single-Thread Bottleneck
+    if (frame.cpuSingleThreadPct >= 88 && frame.gpuRasterPct > 0 && frame.gpuRasterPct < 75) {
       return {
         factor: 'CPU_MAIN_THREAD_PRESSURE',
         reasonEs: 'El hilo principal del juego o aplicación satura un núcleo de CPU, limitando la tasa de despacho hacia la GPU.',
@@ -71,7 +72,7 @@ export class DynamicBottleneckEngine {
     }
 
     // 5. CPU Multi-Thread Limit
-    if (frame.cpuTotalLoadPct >= 90 && frame.gpuRasterPct < 80) {
+    if (frame.cpuTotalLoadPct >= 90 && frame.gpuRasterPct > 0 && frame.gpuRasterPct < 80) {
       return {
         factor: 'CPU_MULTITHREAD_LIMIT',
         reasonEs: 'Todos los núcleos e hilos de procesamiento están saturados por tareas de física, audio y render multinúcleo.',
@@ -86,7 +87,7 @@ export class DynamicBottleneckEngine {
       };
     }
 
-    // 7. Storage Bottleneck (Assets streaming)
+    // 7. Storage Bottleneck
     if (frame.storageQueuePressurePct >= 92) {
       return {
         factor: 'STORAGE_STREAMING_LIMIT',
@@ -94,17 +95,30 @@ export class DynamicBottleneckEngine {
       };
     }
 
-    // 8. Power Headroom Reduced
-    if (frame.psuHeadroomPct < 15) {
+    // 8. Power Headroom Reduced (strictly check non-null!)
+    if (frame.psuHeadroomPct !== null && frame.psuHeadroomPct < 15) {
       return {
         factor: 'PSU_HEADROOM_REDUCED',
         reasonEs: 'La fuente de poder opera con margen de seguridad muy reducido ante picos transitorios.',
       };
     }
 
+    if (
+      frame.hasKnownSpecs === false ||
+      (frame.cpuThermalHeadroomC === null &&
+        frame.psuHeadroomPct === null &&
+        frame.vramPressurePct === null &&
+        frame.ramPressurePct === null)
+    ) {
+      return {
+        factor: 'UNKNOWN',
+        reasonEs: 'Faltan especificaciones verificadas de hardware (TDP, cooler, PSU o VRAM) para diagnosticar límites térmicos/eléctricos con certeza.',
+      };
+    }
+
     return {
       factor: 'NONE_DETECTED',
-      reasonEs: 'Todos los subsistemas operan dentro de márgenes holgados de capacidad y temperatura.',
+      reasonEs: 'Todos los subsistemas medibles operan dentro de márgenes holgados de capacidad.',
     };
   }
 
@@ -170,6 +184,8 @@ export class DynamicBottleneckEngine {
         return 'Saturación de Almacenamiento';
       case 'PSU_HEADROOM_REDUCED':
         return 'Margen Reducido de Fuente (PSU)';
+      case 'UNKNOWN':
+        return 'Datos Insuficientes (UNKNOWN)';
       case 'NONE_DETECTED':
       default:
         return 'Sin Limitación Crítica';

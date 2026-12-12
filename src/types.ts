@@ -790,20 +790,33 @@ export interface UserHardwarePassport {
   cpuCores?: string;
   cores?: number;
   threads?: number;
+  logicalProcessors?: number;
   ramCapacityGb?: number;
   ramSizeGb?: number;
+  ramTotalGB?: number;
   ramSpeedMhz?: number;
+  ramConfiguredClockMhz?: number;
   ramSpdSpeedMhz?: number;
   ramType?: string;
   gpuModel?: string;
   vramGb?: number;
+  gpuVramGB?: number;
   storageType?: string;
   storageModel?: string;
   displayHz?: number;
   capturedAt?: string;
+  osCaption?: string;
+  osBuild?: string;
   osVersion?: string;
   isVerified?: boolean;
-  provenance?: 'MEASURED' | 'SYSTEM_REPORTED' | 'DETECTED' | 'ESTIMATED' | 'SIMULATED';
+  provenance?:
+    | 'MEASURED'
+    | 'SYSTEM_REPORTED'
+    | 'DETECTED'
+    | 'BROWSER_REPORTED'
+    | 'ESTIMATED'
+    | 'SIMULATED'
+    | 'UNKNOWN';
 }
 
 export interface EvoLabZone {

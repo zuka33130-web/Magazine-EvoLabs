@@ -129,45 +129,50 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
       }
       if (sub === 'VRAM') {
         if (!hasDedicatedVram) return 'NORMAL';
+        if (frame.gpu.vramPressurePct === null) return 'UNKNOWN';
         if (frame.gpu.vramPressurePct >= 96) return 'SATURATED';
         if (frame.gpu.vramPressurePct >= 88) return 'LIMITING';
         if (frame.gpu.vramPressurePct >= 75) return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'RAM') {
+        if (frame.ram.status === 'UNKNOWN') return 'UNKNOWN';
         if (frame.ram.status === 'SATURATED') return 'SATURATED';
-        if (frame.ram.status === 'LIMITING' || frame.ram.pressurePct >= 92) return 'LIMITING';
-        if (frame.ram.pressurePct >= 75 || frame.ram.bandwidthUsagePct >= 75) return 'HIGH_LOAD';
+        if (frame.ram.status === 'LIMITING' || (frame.ram.pressurePct !== null && frame.ram.pressurePct >= 92)) return 'LIMITING';
+        if ((frame.ram.pressurePct !== null && frame.ram.pressurePct >= 75) || (frame.ram.bandwidthUsagePct !== null && frame.ram.bandwidthUsagePct >= 75)) return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'STORAGE') {
+        if (frame.storage.status === 'UNKNOWN') return 'UNKNOWN';
         if (frame.storage.status === 'SATURATED') return 'SATURATED';
         if (frame.storage.status === 'LIMITING' || frame.storage.queuePressurePct >= 85) return 'LIMITING';
         if (frame.storage.queuePressurePct >= 60 || frame.storage.readSpeedMBps > 2000) return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'CHIPSET') {
-        if (frame.buses.cpuStorage.utilizationEstimatePct >= 85) return 'HIGH_LOAD';
+        if ((frame.buses.cpuStorage.utilizationEstimatePct ?? 0) >= 85) return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'PSU') {
+        if (frame.psu.stressState === 'UNKNOWN') return 'UNKNOWN';
         if (frame.psu.stressState === 'CRITICAL_HEADROOM') return 'FAULT';
         if (frame.psu.stressState === 'HEAVY') return 'LIMITING';
         if (frame.psu.stressState === 'MODERATE') return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'COOLING') {
-        if (frame.cooling.thermalSoakFactorPct >= 80 || frame.cooling.fanSpeedPct >= 90) return 'HIGH_LOAD';
+        if (frame.cooling.fanSpeedPct === null && frame.cooling.thermalSoakFactorPct === null) return 'UNKNOWN';
+        if ((frame.cooling.thermalSoakFactorPct ?? 0) >= 80 || (frame.cooling.fanSpeedPct ?? 0) >= 90) return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'NETWORK') {
-        if (frame.buses.chipsetNetwork.utilizationEstimatePct >= 80) return 'HIGH_LOAD';
+        if ((frame.buses.chipsetNetwork.utilizationEstimatePct ?? 0) >= 80) return 'HIGH_LOAD';
         return 'NORMAL';
       }
       if (sub === 'BUS') {
         if (
-          frame.buses.cpuRam.utilizationEstimatePct >= 85 ||
-          frame.buses.cpuGpu.utilizationEstimatePct >= 85
+          (frame.buses.cpuRam.utilizationEstimatePct ?? 0) >= 85 ||
+          (frame.buses.cpuGpu.utilizationEstimatePct ?? 0) >= 85
         )
           return 'HIGH_LOAD';
         return 'NORMAL';
@@ -270,15 +275,18 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
   const coolingState = getSubsystemState('COOLING');
   const networkState = getSubsystemState('NETWORK');
 
-  // Bus Utilizations (Strict: 0 when no frame is present)
-  const cpuRamUtil = frame ? frame.buses.cpuRam.utilizationEstimatePct : 0;
-  const cpuGpuUtil = frame ? frame.buses.cpuGpu.utilizationEstimatePct : 0;
-  const gpuVramUtil = frame ? frame.buses.gpuVram.utilizationEstimatePct : 0;
-  const cpuStorageUtil = frame ? frame.buses.cpuStorage.utilizationEstimatePct : 0;
-  const networkUtil = frame ? frame.buses.chipsetNetwork.utilizationEstimatePct : 0;
-  const psuLoadUtil = frame ? Math.round((frame.psu.estimatedLoadW / Math.max(1, frame.psu.ratedWattageW)) * 100) : 0;
-  const coolingLoadUtil = frame ? frame.cooling.fanSpeedPct : 0;
-  const cpuPchUtil = frame ? frame.buses.cpuStorage.utilizationEstimatePct : 0;
+  // Bus Utilizations (Strict: 0 when no frame or nullable metric is absent)
+  const cpuRamUtil = frame?.buses.cpuRam.utilizationEstimatePct ?? 0;
+  const cpuGpuUtil = frame?.buses.cpuGpu.utilizationEstimatePct ?? 0;
+  const gpuVramUtil = frame?.buses.gpuVram.utilizationEstimatePct ?? 0;
+  const cpuStorageUtil = frame?.buses.cpuStorage.utilizationEstimatePct ?? 0;
+  const networkUtil = frame?.buses.chipsetNetwork.utilizationEstimatePct ?? 0;
+  const psuLoadUtil =
+    frame && frame.psu.estimatedLoadW !== null && frame.psu.ratedWattageW !== null && frame.psu.ratedWattageW > 0
+      ? Math.round((frame.psu.estimatedLoadW / frame.psu.ratedWattageW) * 100)
+      : 0;
+  const coolingLoadUtil = frame?.cooling.fanSpeedPct ?? 0;
+  const cpuPchUtil = frame?.buses.cpuStorage.utilizationEstimatePct ?? 0;
 
   const cpuRamFlow = getBusFlowStyles(cpuRamUtil, ramState === 'FAULT' ? 'FAULT' : ramState === 'LIMITING' ? 'LIMITING' : 'NONE');
   const cpuGpuFlow = getBusFlowStyles(cpuGpuUtil, gpuState === 'FAULT' ? 'FAULT' : gpuState === 'LIMITING' ? 'LIMITING' : 'NONE');
@@ -1391,10 +1399,12 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                 {/* Compact HUD for Cooling */}
                 <text x="187" y="134" fill="#38bdf8" fontSize="8" fontWeight="black">COOLING PWM</text>
                 <text x="187" y="210" fill="#ffffff" fontSize="9" fontWeight="bold">
-                  {frame ? `${frame.cooling.fanSpeedPct}% • ${frame.cooling.cpuFanRpm} RPM` : 'PWM: UNKNOWN'}
+                  {frame && frame.cooling.fanSpeedPct !== null
+                    ? `${frame.cooling.fanSpeedPct}% • ${frame.cooling.cpuFanRpm !== null && frame.cooling.cpuFanRpm !== undefined ? `${frame.cooling.cpuFanRpm} RPM` : 'RPM N/D'}`
+                    : 'PWM: UNKNOWN'}
                 </text>
                 <text x="187" y="222" fill="#94a3b8" fontSize="7">
-                  {frame ? `SIMULATED • ${coolingState}` : 'ESTADO: IDLE'}
+                  {frame ? `${coolingState === 'UNKNOWN' ? 'UNKNOWN' : 'SIMULATED'} • ${coolingState}` : 'ESTADO: IDLE'}
                 </text>
               </g>
 
@@ -1444,10 +1454,16 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                   fontSize="9"
                   fontWeight="bold"
                 >
-                  {frame ? `${frame.cpu.loadPct}% • ${frame.cpu.temperatureC}°C${cpuTemp > 75 ? ' 🔥' : ''}` : 'CARGA: IDLE • UNKNOWN'}
+                  {frame
+                    ? `${frame.cpu.loadPct}% • ${frame.cpu.temperatureC !== null ? `${frame.cpu.temperatureC}°C` : 'TEMP: UNKNOWN'}${cpuTemp > 75 ? ' 🔥' : ''}`
+                    : 'CARGA: IDLE • UNKNOWN'}
                 </text>
                 <text x="338" y="190" fill="#38bdf8" fontSize="8" fontWeight="bold">
-                  {frame ? `${(frame.cpu.effectiveClockMhz / 1000).toFixed(2)} GHz • ${frame.cpu.powerW}W` : (machine.cpu.tdpW > 0 ? `TDP: ${machine.cpu.tdpW}W` : 'FRECUENCIA: UNKNOWN')}
+                  {frame
+                    ? `${frame.cpu.effectiveClockMhz !== null ? `${(frame.cpu.effectiveClockMhz / 1000).toFixed(2)} GHz` : 'CLK: UNKNOWN'} • ${frame.cpu.powerW !== null ? `${frame.cpu.powerW}W` : 'TDP: UNKNOWN'}`
+                    : machine.cpu.tdpW > 0
+                    ? `TDP: ${machine.cpu.tdpW}W`
+                    : 'FRECUENCIA: UNKNOWN'}
                 </text>
                 <text x="338" y="202" fill="#a1a1aa" fontSize="7.5" fontFamily="monospace">
                   {frame ? `${frame.cpu.provenance} • ${cpuState}` : `${machine.cpu.provenance} • IDLE`}
@@ -1467,7 +1483,9 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                       fontSize="8"
                       fontWeight="bold"
                     >
-                      {frame ? `${frame.gpu.loadPct}% • ${frame.gpu.temperatureC}°C` : 'iGPU: IDLE • UNKNOWN'}
+                      {frame
+                        ? `${frame.gpu.loadPct}% • ${frame.gpu.temperatureC !== null ? `${frame.gpu.temperatureC}°C` : 'TEMP: UNKNOWN'}`
+                        : 'iGPU: IDLE • UNKNOWN'}
                     </text>
                     <text x="338" y="264" fill="#a1a1aa" fontSize="7">
                       SOC INTEGRADO • UMA SHARED RAM
@@ -1541,7 +1559,12 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
 
                 {/* Compact HUD for RAM */}
                 <text x="598" y="300" fill="#ffffff" fontSize="8" fontWeight="bold">
-                  {frame ? `${frame.ram.usedGb}GB (${frame.ram.pressurePct}%)` : (machine.ram.sizeGb > 0 ? `${machine.ram.sizeGb}GB` : 'RAM: UNKNOWN')} • {machine.ram.configuredSpeedMts > 0 ? `${machine.ram.configuredSpeedMts} MT/s` : 'UNKNOWN'}
+                  {frame && frame.ram.usedGb !== null && frame.ram.pressurePct !== null
+                    ? `${frame.ram.usedGb}GB (${frame.ram.pressurePct}%)`
+                    : machine.ram.sizeGb > 0
+                    ? `${machine.ram.sizeGb}GB`
+                    : 'RAM: UNKNOWN'}{' '}
+                  • {machine.ram.configuredSpeedMts > 0 ? `${machine.ram.configuredSpeedMts} MT/s` : 'UNKNOWN'}
                 </text>
               </g>
 
@@ -1583,10 +1606,10 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
 
                 {/* Storage text & HUD */}
                 <text x="550" y="352" fill="#c084fc" fontSize="8" fontWeight="black">
-                  {isNvmeStorage ? 'M.2 NVMe SSD (PCIe Gen4 x4)' : 'SATA 6Gbps STORAGE'}
+                  {machine.storage.type === 'UNKNOWN' ? 'ALMACENAMIENTO: UNKNOWN' : isNvmeStorage ? 'M.2 NVMe SSD (PCIe Gen4 x4)' : 'SATA 6Gbps STORAGE'}
                 </text>
                 <text x="550" y="367" fill="#ffffff" fontSize="8" fontWeight="bold">
-                  {machine.storage.capacityGb > 0 ? `${machine.storage.capacityGb} GB` : 'CAPACIDAD: UNKNOWN'} • {frame ? `${frame.storage.temperatureC}°C` : 'TEMP: UNKNOWN'}
+                  {machine.storage.capacityGb > 0 ? `${machine.storage.capacityGb} GB` : 'CAPACIDAD: UNKNOWN'} • {frame?.storage.temperatureC !== null && frame?.storage.temperatureC !== undefined ? `${frame.storage.temperatureC}°C` : 'TEMP: UNKNOWN'}
                 </text>
                 <text x="550" y="381" fill="#cbd5e1" fontSize="7.5">
                   Lectura: {frame ? `${frame.storage.readSpeedMBps} MB/s` : 'IDLE'} • {frame?.storage.provenance || machine.storage.provenance}
@@ -1646,10 +1669,14 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                       fontSize="8.5"
                       fontWeight="bold"
                     >
-                      {frame ? `${frame.gpu.loadPct}% • ${frame.gpu.temperatureC}°C${gpuTemp > 75 ? ' 🔥' : ''}` : 'GPU: IDLE • UNKNOWN'}
+                      {frame
+                        ? `${frame.gpu.loadPct}% • ${frame.gpu.temperatureC !== null ? `${frame.gpu.temperatureC}°C` : 'TEMP: UNKNOWN'}${gpuTemp > 75 ? ' 🔥' : ''}`
+                        : 'GPU: IDLE • UNKNOWN'}
                     </text>
                     <text x="280" y="519" fill="#38bdf8" fontSize="8">
-                      {frame ? `${frame.gpu.effectiveClockMhz} MHz • ${frame.gpu.powerW}W` : 'ESTADO: IDLE'}
+                      {frame
+                        ? `${frame.gpu.effectiveClockMhz !== null ? `${frame.gpu.effectiveClockMhz} MHz` : 'CLK: UNKNOWN'} • ${frame.gpu.powerW !== null ? `${frame.gpu.powerW}W` : 'TDP: UNKNOWN'}`
+                        : 'ESTADO: IDLE'}
                     </text>
                     <text x="280" y="534" fill="#94a3b8" fontSize="7.5">
                       {frame ? `${frame.gpu.provenance} • ${gpuState}` : `${machine.gpu.provenance} • IDLE`}
@@ -1682,7 +1709,11 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                           />
                         ))}
                         <text x="145" y="585" fill="#e9d5ff" fontSize="8" fontWeight="bold">
-                          VRAM: {frame ? `${frame.gpu.vramUsedGb} / ${machine.gpu.vramGb} GB (${frame.gpu.vramPressurePct}%)` : (machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB` : 'VRAM: UNKNOWN')} • GDDR6
+                          VRAM: {frame && frame.gpu.vramUsedGb !== null && frame.gpu.vramPressurePct !== null
+                            ? `${frame.gpu.vramUsedGb} / ${machine.gpu.vramGb} GB (${frame.gpu.vramPressurePct}%)`
+                            : machine.gpu.vramGb > 0
+                            ? `${machine.gpu.vramGb} GB`
+                            : 'VRAM: UNKNOWN'} • GDDR6
                         </text>
                       </g>
                     )}
@@ -1778,13 +1809,13 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                 </text>
                 <text x="125" y="642" fill="#ffffff" fontSize="8.5" fontWeight="bold">
                   {frame
-                    ? `${frame.psu.estimatedLoadW}W / ${frame.psu.ratedWattageW}W`
+                    ? `${frame.psu.estimatedLoadW !== null ? `${frame.psu.estimatedLoadW}W` : 'LOAD: UNKNOWN'} / ${frame.psu.ratedWattageW !== null ? `${frame.psu.ratedWattageW}W` : 'PSU: UNKNOWN'}`
                     : machine.psu.wattageW > 0
                     ? `${machine.psu.wattageW}W`
                     : 'PSU: UNKNOWN'}
                 </text>
                 <text x="125" y="658" fill={machine.psu.wattageW > 0 ? '#cbd5e1' : '#facc15'} fontSize="7.5">
-                  {frame
+                  {frame && frame.psu.headroomW !== null && frame.psu.headroomPct !== null
                     ? `Margen: ${frame.psu.headroomW}W (${frame.psu.headroomPct}%)`
                     : machine.psu.wattageW > 0
                     ? 'CARGA: IDLE'
@@ -1845,28 +1876,28 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                   <div className="text-[9px] text-zinc-500 font-bold uppercase">VALOR ACTUAL</div>
                   <div className="text-sm font-black text-white font-mono mt-0.5">
                     {activeSubsystem === 'CPU' && (frame ? `${frame.cpu.loadPct}%` : 'IDLE • UNKNOWN')}
-                    {activeSubsystem === 'RAM' && (frame ? `${frame.ram.usedGb} GB` : (machine.ram.sizeGb > 0 ? `${machine.ram.sizeGb} GB` : 'UNKNOWN'))}
+                    {activeSubsystem === 'RAM' && (frame && frame.ram.usedGb !== null ? `${frame.ram.usedGb} GB` : (machine.ram.sizeGb > 0 ? `${machine.ram.sizeGb} GB` : 'UNKNOWN'))}
                     {activeSubsystem === 'GPU' && (frame ? `${frame.gpu.loadPct}%` : 'IDLE • UNKNOWN')}
-                    {activeSubsystem === 'VRAM' && (frame ? `${frame.gpu.vramUsedGb} GB` : (machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB` : 'UNKNOWN'))}
+                    {activeSubsystem === 'VRAM' && (frame && frame.gpu.vramUsedGb !== null ? `${frame.gpu.vramUsedGb} GB` : (machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB` : 'UNKNOWN'))}
                     {activeSubsystem === 'STORAGE' && (frame ? `${frame.storage.readSpeedMBps} MB/s` : 'IDLE')}
-                    {activeSubsystem === 'PSU' && (frame ? `${frame.psu.estimatedLoadW}W` : 'IDLE • UNKNOWN')}
+                    {activeSubsystem === 'PSU' && (frame ? (frame.psu.estimatedLoadW !== null ? `${frame.psu.estimatedLoadW}W` : 'UNKNOWN') : 'IDLE • UNKNOWN')}
                     {activeSubsystem === 'COOLING' && (frame?.cooling.cpuFanRpm ? `${frame.cooling.cpuFanRpm} RPM` : 'PWM: UNKNOWN')}
                     {activeSubsystem === 'CHIPSET' && (machine.motherboard?.chipset || 'UNKNOWN')}
-                    {activeSubsystem === 'NETWORK' && (frame ? `${frame.buses.chipsetNetwork.effectiveDemandGbps} Mbps` : 'IDLE')}
-                    {activeSubsystem === 'BUS' && (frame ? `${frame.buses.cpuGpu.effectiveDemandGbps} GB/s` : (machine.motherboard?.pcieGen || 'UNKNOWN'))}
+                    {activeSubsystem === 'NETWORK' && (frame && frame.buses.chipsetNetwork.effectiveDemandGbps !== null ? `${frame.buses.chipsetNetwork.effectiveDemandGbps} Mbps` : 'IDLE')}
+                    {activeSubsystem === 'BUS' && (frame && frame.buses.cpuGpu.effectiveDemandGbps !== null ? `${frame.buses.cpuGpu.effectiveDemandGbps} GB/s` : (machine.motherboard?.pcieGen || 'UNKNOWN'))}
                   </div>
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-zinc-900/70 border border-zinc-800">
                   <div className="text-[9px] text-zinc-500 font-bold uppercase">MARGEN / HEADROOM</div>
                   <div className="text-sm font-black text-emerald-400 font-mono mt-0.5">
-                    {activeSubsystem === 'CPU' && (frame ? `${frame.cpu.thermalHeadroomC}°C térmico` : 'UNKNOWN')}
-                    {activeSubsystem === 'RAM' && (frame ? `${(frame.ram.totalGb - frame.ram.usedGb).toFixed(1)} GB libre` : 'UNKNOWN')}
-                    {activeSubsystem === 'GPU' && (frame ? `${frame.gpu.thermalHeadroomC}°C térmico` : 'UNKNOWN')}
-                    {activeSubsystem === 'VRAM' && (frame ? `${(frame.gpu.vramTotalGb - frame.gpu.vramUsedGb).toFixed(1)} GB libre` : 'UNKNOWN')}
+                    {activeSubsystem === 'CPU' && (frame && frame.cpu.thermalHeadroomC !== null ? `${frame.cpu.thermalHeadroomC}°C térmico` : 'UNKNOWN')}
+                    {activeSubsystem === 'RAM' && (frame && frame.ram.totalGb !== null && frame.ram.usedGb !== null ? `${(frame.ram.totalGb - frame.ram.usedGb).toFixed(1)} GB libre` : 'UNKNOWN')}
+                    {activeSubsystem === 'GPU' && (frame && frame.gpu.thermalHeadroomC !== null ? `${frame.gpu.thermalHeadroomC}°C térmico` : 'UNKNOWN')}
+                    {activeSubsystem === 'VRAM' && (frame && frame.gpu.vramTotalGb !== null && frame.gpu.vramUsedGb !== null ? `${(frame.gpu.vramTotalGb - frame.gpu.vramUsedGb).toFixed(1)} GB libre` : 'UNKNOWN')}
                     {activeSubsystem === 'STORAGE' && (frame ? `${100 - frame.storage.queuePressurePct}% cola` : 'UNKNOWN')}
-                    {activeSubsystem === 'PSU' && (frame ? `${frame.psu.headroomW}W (${frame.psu.headroomPct}%)` : 'UNKNOWN')}
-                    {activeSubsystem === 'COOLING' && (frame ? `${100 - frame.cooling.thermalSoakFactorPct}% capacidad` : 'UNKNOWN')}
+                    {activeSubsystem === 'PSU' && (frame && frame.psu.headroomW !== null && frame.psu.headroomPct !== null ? `${frame.psu.headroomW}W (${frame.psu.headroomPct}%)` : 'UNKNOWN')}
+                    {activeSubsystem === 'COOLING' && (frame && frame.cooling.thermalSoakFactorPct !== null ? `${100 - frame.cooling.thermalSoakFactorPct}% capacidad` : 'UNKNOWN')}
                     {activeSubsystem === 'CHIPSET' && (frame ? 'Nominal' : 'UNKNOWN')}
                     {activeSubsystem === 'NETWORK' && (frame ? 'Enlace Nominal' : 'UNKNOWN')}
                     {activeSubsystem === 'BUS' && (frame ? 'Headroom PCIe' : 'UNKNOWN')}
@@ -1879,31 +1910,31 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                 <div className="flex justify-between text-zinc-400">
                   <span>Capacidad nominal:</span>
                   <span className="font-mono text-white font-bold">
-                    {activeSubsystem === 'CPU' && (machine.cpu.cores > 0 ? `${machine.cpu.cores} Cores / ${machine.cpu.tdpW > 0 ? `${machine.cpu.tdpW}W TDP` : ''}` : (machine.cpu.model !== 'UNKNOWN' ? machine.cpu.model : 'CPU: UNKNOWN'))}
+                    {activeSubsystem === 'CPU' && (machine.cpu.cores > 0 ? `${machine.cpu.cores} Cores ${machine.cpu.tdpW > 0 ? `/ ${machine.cpu.tdpW}W TDP` : ''}` : (machine.cpu.model !== 'UNKNOWN' ? machine.cpu.model : 'CPU: UNKNOWN'))}
                     {activeSubsystem === 'RAM' && (machine.ram.sizeGb > 0 ? `${machine.ram.sizeGb} GB @ ${machine.ram.configuredSpeedMts > 0 ? `${machine.ram.configuredSpeedMts} MT/s` : 'UNKNOWN'}` : 'RAM: UNKNOWN')}
                     {activeSubsystem === 'GPU' && (machine.gpu.model !== 'UNKNOWN' ? `${machine.gpu.model} ${machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb}GB` : ''}` : 'GPU: UNKNOWN')}
                     {activeSubsystem === 'VRAM' && (machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB GDDR6/X` : 'VRAM: UNKNOWN')}
                     {activeSubsystem === 'STORAGE' && (machine.storage.capacityGb > 0 ? `${machine.storage.capacityGb} GB ${machine.storage.type}` : 'STORAGE: UNKNOWN')}
                     {activeSubsystem === 'PSU' && (machine.psu.wattageW > 0 ? `${machine.psu.wattageW}W Certificada` : 'PSU: UNKNOWN')}
                     {activeSubsystem === 'COOLING' && (machine.cooling.model !== 'UNKNOWN' ? machine.cooling.model : 'COOLING: UNKNOWN')}
-                    {activeSubsystem === 'CHIPSET' && (machine.motherboard?.chipset ? `${machine.motherboard.chipset} ATX Bus Directo` : 'CHIPSET: UNKNOWN')}
+                    {activeSubsystem === 'CHIPSET' && (machine.motherboard?.chipset && machine.motherboard.chipset !== 'UNKNOWN' ? `${machine.motherboard.chipset} ATX Bus Directo` : 'CHIPSET: UNKNOWN')}
                     {activeSubsystem === 'NETWORK' && '2.5 Gbps Enlace'}
-                    {activeSubsystem === 'BUS' && (machine.motherboard?.pcieGen ? `${machine.motherboard.pcieGen} x16` : 'BUS: UNKNOWN')}
+                    {activeSubsystem === 'BUS' && (machine.motherboard?.pcieGen && machine.motherboard.pcieGen !== 'UNKNOWN' ? `${machine.motherboard.pcieGen} x16` : 'BUS: UNKNOWN')}
                   </span>
                 </div>
                 <div className="flex justify-between text-zinc-400">
                   <span>Demanda actual:</span>
                   <span className="font-mono text-cyan-300 font-bold">
-                    {activeSubsystem === 'CPU' && (frame ? `${frame.cpu.powerW}W (${frame.cpu.loadPct}% carga)` : 'IDLE')}
-                    {activeSubsystem === 'RAM' && (frame ? `${frame.ram.usedGb} GB asignados` : 'IDLE')}
-                    {activeSubsystem === 'GPU' && (frame ? `${frame.gpu.powerW}W (${frame.gpu.loadPct}% carga)` : 'IDLE')}
-                    {activeSubsystem === 'VRAM' && (frame ? `${frame.gpu.vramUsedGb} GB texturas/shaders` : 'IDLE')}
+                    {activeSubsystem === 'CPU' && (frame ? `${frame.cpu.powerW !== null ? `${frame.cpu.powerW}W` : 'TDP: UNKNOWN'} (${frame.cpu.loadPct}% carga)` : 'IDLE')}
+                    {activeSubsystem === 'RAM' && (frame ? (frame.ram.usedGb !== null ? `${frame.ram.usedGb} GB asignados` : 'UNKNOWN') : 'IDLE')}
+                    {activeSubsystem === 'GPU' && (frame ? `${frame.gpu.powerW !== null ? `${frame.gpu.powerW}W` : 'TDP: UNKNOWN'} (${frame.gpu.loadPct}% carga)` : 'IDLE')}
+                    {activeSubsystem === 'VRAM' && (frame ? (frame.gpu.vramUsedGb !== null ? `${frame.gpu.vramUsedGb} GB texturas/shaders` : 'UNKNOWN') : 'IDLE')}
                     {activeSubsystem === 'STORAGE' && (frame ? `${frame.storage.readSpeedMBps} MB/s I/O` : 'IDLE')}
-                    {activeSubsystem === 'PSU' && (frame ? `${frame.psu.estimatedLoadW}W consumo total` : 'IDLE')}
-                    {activeSubsystem === 'COOLING' && (frame ? `${frame.cooling.fanSpeedPct}% ciclo PWM` : 'IDLE')}
+                    {activeSubsystem === 'PSU' && (frame ? (frame.psu.estimatedLoadW !== null ? `${frame.psu.estimatedLoadW}W consumo total` : 'UNKNOWN') : 'IDLE')}
+                    {activeSubsystem === 'COOLING' && (frame ? (frame.cooling.fanSpeedPct !== null ? `${frame.cooling.fanSpeedPct}% ciclo PWM` : 'UNKNOWN') : 'IDLE')}
                     {activeSubsystem === 'CHIPSET' && (frame ? 'I/O balanceado' : 'IDLE')}
-                    {activeSubsystem === 'NETWORK' && (frame ? `${frame.buses.chipsetNetwork.effectiveDemandGbps} Mbps` : 'IDLE')}
-                    {activeSubsystem === 'BUS' && (frame ? `${frame.buses.cpuGpu.effectiveDemandGbps} GB/s` : 'IDLE')}
+                    {activeSubsystem === 'NETWORK' && (frame && frame.buses.chipsetNetwork.effectiveDemandGbps !== null ? `${frame.buses.chipsetNetwork.effectiveDemandGbps} Mbps` : 'IDLE')}
+                    {activeSubsystem === 'BUS' && (frame && frame.buses.cpuGpu.effectiveDemandGbps !== null ? `${frame.buses.cpuGpu.effectiveDemandGbps} GB/s` : 'IDLE')}
                   </span>
                 </div>
               </div>
@@ -1919,15 +1950,15 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                 </div>
                 {activeSubsystem === 'CPU' && renderSparkline((f) => f.cpu.loadPct, '#f59e0b', 100)}
                 {activeSubsystem === 'GPU' && renderSparkline((f) => f.gpu.loadPct, '#10b981', 100)}
-                {activeSubsystem === 'RAM' && renderSparkline((f) => f.ram.pressurePct, '#06b6d4', 100)}
-                {activeSubsystem === 'VRAM' && renderSparkline((f) => f.gpu.vramPressurePct, '#a855f7', 100)}
-                {activeSubsystem === 'PSU' && renderSparkline((f) => f.psu.estimatedLoadW, '#eab308', machine.psu.wattageW)}
+                {activeSubsystem === 'RAM' && renderSparkline((f) => f.ram.pressurePct ?? 0, '#06b6d4', 100)}
+                {activeSubsystem === 'VRAM' && renderSparkline((f) => f.gpu.vramPressurePct ?? 0, '#a855f7', 100)}
+                {activeSubsystem === 'PSU' && renderSparkline((f) => f.psu.estimatedLoadW ?? 0, '#eab308', machine.psu.wattageW || 100)}
                 {(activeSubsystem === 'STORAGE' ||
                   activeSubsystem === 'COOLING' ||
                   activeSubsystem === 'CHIPSET' ||
                   activeSubsystem === 'NETWORK' ||
                   activeSubsystem === 'BUS') &&
-                  renderSparkline((f) => f.buses.cpuGpu.utilizationEstimatePct, '#38bdf8', 100)}
+                  renderSparkline((f) => f.buses.cpuGpu.utilizationEstimatePct ?? 0, '#38bdf8', 100)}
               </div>
 
               {/* Deep Technical Analysis / Causa Raíz & Bottleneck Relacionado */}
@@ -1955,17 +1986,23 @@ export const EvoLiveMachineBusDiagram: React.FC<EvoLiveMachineBusDiagramProps> =
                       : 'Carga moderada de rasterización. No constituye cuello de botella en esta resolución.')}
 
                   {activeSubsystem === 'RAM' &&
-                    (frame?.ram.pressurePct && frame.ram.pressurePct > 90
+                    (frame?.ram.pressurePct === null
+                      ? 'Presión de RAM en UNKNOWN: faltan datos verificados de capacidad o frecuencia.'
+                      : frame?.ram.pressurePct !== undefined && frame.ram.pressurePct > 90
                       ? 'Presión extrema de memoria RAM. El sistema puede estar paginando datos en el disco (swap).'
                       : 'Canales de memoria DDR con ancho de banda y latencias dentro de márgenes aceptables.')}
 
                   {activeSubsystem === 'VRAM' &&
-                    (hasDedicatedVram && frame?.gpu.vramPressurePct && frame.gpu.vramPressurePct > 90
+                    (frame?.gpu.vramPressurePct === null
+                      ? 'Presión de VRAM en UNKNOWN: capacidad de VRAM no confirmada.'
+                      : hasDedicatedVram && frame?.gpu.vramPressurePct !== undefined && frame.gpu.vramPressurePct > 90
                       ? 'Buffer de texturas y shaders al límite de capacidad. Riesgo de caídas bruscas de 1% Low FPS.'
                       : 'Memoria de video suficiente para la resolución y preset gráfico seleccionados.')}
 
                   {activeSubsystem === 'PSU' &&
-                    (frame?.psu.headroomPct && frame.psu.headroomPct < 20
+                    (frame?.psu.headroomPct === null
+                      ? 'Margen de PSU en UNKNOWN: potencia nominal de fuente no declarada (el sistema operativo no la expone).'
+                      : frame?.psu.headroomPct !== undefined && frame.psu.headroomPct < 20
                       ? 'Margen de potencia en la fuente de alimentación reducido. Riesgo de picos transitorios (power spikes).'
                       : 'La fuente entrega potencia estable en rieles de 12V con margen de seguridad adecuado.')}
 

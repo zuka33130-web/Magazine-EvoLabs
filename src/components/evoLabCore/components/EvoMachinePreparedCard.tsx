@@ -54,6 +54,12 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             DETECTED
           </span>
         );
+      case 'BROWSER_REPORTED':
+        return (
+          <span className="px-2 py-0.5 rounded text-[10px] font-mono-tech font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+            BROWSER_REPORTED
+          </span>
+        );
       case 'CALIBRATED':
         return (
           <span className="px-2 py-0.5 rounded text-[10px] font-mono-tech font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
@@ -159,10 +165,12 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {getProvenanceBadge(machine.cpu.provenance)}
           </div>
           <div className="font-bold text-white text-xs truncate" title={machine.cpu.model}>
-            {machine.cpu.model.split('@')[0]}
+            {machine.cpu.model !== 'UNKNOWN' ? machine.cpu.model.split('@')[0] : 'UNKNOWN'}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
-            {machine.cpu.cores}c / {machine.cpu.threads}t • {machine.cpu.tdpW}W
+            {machine.cpu.cores > 0 ? `${machine.cpu.cores}c / ${machine.cpu.threads > 0 ? machine.cpu.threads : '?'}t` : 'Cores: UNKNOWN'}
+            {' • '}
+            {machine.cpu.tdpW > 0 ? `${machine.cpu.tdpW}W` : 'TDP: UNKNOWN'}
           </div>
         </div>
 
@@ -175,10 +183,12 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {getProvenanceBadge(machine.ram.provenance)}
           </div>
           <div className="font-bold text-white text-xs">
-            {machine.ram.sizeGb} GB {machine.ram.type !== 'UNKNOWN' ? machine.ram.type : ''}
+            {machine.ram.sizeGb > 0 ? `${machine.ram.sizeGb} GB` : 'UNKNOWN'}{' '}
+            {machine.ram.type !== 'UNKNOWN' ? machine.ram.type : ''}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
-            {machine.ram.configuredSpeedMts} MT/s {machine.ram.channels === 2 ? '(Dual)' : ''}
+            {machine.ram.configuredSpeedMts > 0 ? `${machine.ram.configuredSpeedMts} MT/s` : 'Freq: UNKNOWN'}{' '}
+            {machine.ram.channels === 2 ? '(Dual)' : machine.ram.channels === 1 ? '(Single)' : ''}
           </div>
         </div>
 
@@ -194,7 +204,7 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {machine.gpu.model}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
-            {machine.gpu.vramGb} GB VRAM • {machine.gpu.isDedicated ? 'Dedicada' : 'Integrada'}
+            {machine.gpu.vramGb > 0 ? `${machine.gpu.vramGb} GB VRAM` : 'VRAM: UNKNOWN'} • {machine.gpu.isDedicated ? 'Dedicada' : 'Integrada'}
           </div>
         </div>
 
@@ -207,7 +217,7 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {getProvenanceBadge(machine.storage.provenance)}
           </div>
           <div className="font-bold text-white text-xs">
-            {machine.storage.capacityGb} GB
+            {machine.storage.capacityGb > 0 ? `${machine.storage.capacityGb} GB` : 'UNKNOWN'}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
             {machine.storage.type}
@@ -239,10 +249,10 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {getProvenanceBadge(machine.psu.provenance)}
           </div>
           <div className="font-bold text-white text-xs">
-            {machine.psu.wattageW} Watts
+            {machine.psu.wattageW > 0 ? `${machine.psu.wattageW} Watts` : 'UNKNOWN'}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
-            {machine.psu.rating || 'Estándar'}
+            {machine.psu.wattageW > 0 ? machine.psu.rating || 'Declarada' : 'No detectable por SO'}
           </div>
         </div>
 
@@ -258,7 +268,7 @@ export const EvoMachinePreparedCard: React.FC<EvoMachinePreparedCardProps> = ({
             {machine.cooling.type}
           </div>
           <div className="text-[10px] text-zinc-400 mt-1">
-            Cap: {machine.cooling.tdpCapacityW}W TDP
+            {machine.cooling.tdpCapacityW > 0 ? `Cap: ${machine.cooling.tdpCapacityW}W TDP` : 'Capacidad: UNKNOWN'}
           </div>
         </div>
       </div>

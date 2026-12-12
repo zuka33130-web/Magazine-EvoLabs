@@ -957,31 +957,31 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">RAM USO</div>
-                  <div className="font-mono font-black text-cyan-400">{currentFrame.ram.usedGb}G</div>
+                  <div className="font-mono font-black text-cyan-400">{currentFrame.ram.usedGb !== null ? `${currentFrame.ram.usedGb}G` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">VRAM USO</div>
-                  <div className="font-mono font-black text-purple-400">{currentFrame.gpu.vramUsedGb}G</div>
+                  <div className="font-mono font-black text-purple-400">{currentFrame.gpu.vramUsedGb !== null ? `${currentFrame.gpu.vramUsedGb}G` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">CPU TEMP</div>
-                  <div className="font-mono font-black text-rose-400">{currentFrame.cpu.temperatureC}°C</div>
+                  <div className="font-mono font-black text-rose-400">{currentFrame.cpu.temperatureC !== null ? `${currentFrame.cpu.temperatureC}°C` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">GPU TEMP</div>
-                  <div className="font-mono font-black text-emerald-400">{currentFrame.gpu.temperatureC}°C</div>
+                  <div className="font-mono font-black text-emerald-400">{currentFrame.gpu.temperatureC !== null ? `${currentFrame.gpu.temperatureC}°C` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">CPU CLOCK</div>
-                  <div className="font-mono font-black text-amber-300">{(currentFrame.cpu.effectiveClockMhz / 1000).toFixed(2)}G</div>
+                  <div className="font-mono font-black text-amber-300">{currentFrame.cpu.effectiveClockMhz !== null ? `${(currentFrame.cpu.effectiveClockMhz / 1000).toFixed(2)}G` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">GPU CLOCK</div>
-                  <div className="font-mono font-black text-cyan-300">{currentFrame.gpu.effectiveClockMhz}M</div>
+                  <div className="font-mono font-black text-cyan-300">{currentFrame.gpu.effectiveClockMhz !== null ? `${currentFrame.gpu.effectiveClockMhz}M` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">PSU POWER</div>
-                  <div className="font-mono font-black text-yellow-400">{currentFrame.psu.estimatedLoadW}W</div>
+                  <div className="font-mono font-black text-yellow-400">{currentFrame.psu.estimatedLoadW !== null ? `${currentFrame.psu.estimatedLoadW}W` : 'N/D'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">FPS ESTIMADO</div>
@@ -1040,7 +1040,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                         />
                         {/* RAM */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.ram.pressurePct / 100) * 130}`).join(' L ')}`}
+                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.ram.pressurePct ?? 0) / 100) * 130}`).join(' L ')}`}
                           fill="none"
                           stroke="#06b6d4"
                           strokeWidth="1.8"
@@ -1048,7 +1048,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                         />
                         {/* VRAM */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.gpu.vramPressurePct / 100) * 130}`).join(' L ')}`}
+                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.gpu.vramPressurePct ?? 0) / 100) * 130}`).join(' L ')}`}
                           fill="none"
                           stroke="#a855f7"
                           strokeWidth="1.8"
@@ -1075,8 +1075,8 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                   <div className="flex items-center justify-between text-[9px] pt-1 border-t border-zinc-850 font-mono">
                     <span className="text-amber-400 font-bold">CPU {currentFrame.cpu.loadPct}%</span>
                     <span className="text-emerald-400 font-bold">GPU {currentFrame.gpu.loadPct}%</span>
-                    <span className="text-cyan-400">RAM {currentFrame.ram.pressurePct}%</span>
-                    <span className="text-purple-400">VRAM {currentFrame.gpu.vramPressurePct}%</span>
+                    <span className="text-cyan-400">RAM {currentFrame.ram.pressurePct !== null ? `${currentFrame.ram.pressurePct}%` : 'UNKNOWN'}</span>
+                    <span className="text-purple-400">VRAM {currentFrame.gpu.vramPressurePct !== null ? `${currentFrame.gpu.vramPressurePct}%` : 'UNKNOWN'}</span>
                   </div>
                 </div>
 
@@ -1108,21 +1108,21 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       <svg className="w-full h-full relative z-10" viewBox="0 0 800 140" preserveAspectRatio="none">
                         {/* CPU Temp */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.cpu.temperatureC / 105) * 130}`).join(' L ')}`}
+                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.cpu.temperatureC ?? 0) / 105) * 130}`).join(' L ')}`}
                           fill="none"
                           stroke="#f43f5e"
                           strokeWidth="2.2"
                         />
                         {/* GPU Temp */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.gpu.temperatureC / 105) * 130}`).join(' L ')}`}
+                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.gpu.temperatureC ?? 0) / 105) * 130}`).join(' L ')}`}
                           fill="none"
                           stroke="#10b981"
                           strokeWidth="2.2"
                         />
                         {/* CPU Clock normalized */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.cpu.effectiveClockMhz / 5800) * 130}`).join(' L ')}`}
+                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.cpu.effectiveClockMhz ?? 0) / 5800) * 130}`).join(' L ')}`}
                           fill="none"
                           stroke="#f59e0b"
                           strokeWidth="1.5"
@@ -1147,10 +1147,10 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between text-[9px] pt-1 border-t border-zinc-850 font-mono">
-                    <span className="text-rose-400 font-bold">CPU {currentFrame.cpu.temperatureC}°C</span>
-                    <span className="text-emerald-400 font-bold">GPU {currentFrame.gpu.temperatureC}°C</span>
-                    <span className="text-amber-300">{(currentFrame.cpu.effectiveClockMhz / 1000).toFixed(2)} GHz</span>
-                    <span className="text-cyan-300">{currentFrame.gpu.effectiveClockMhz} MHz</span>
+                    <span className="text-rose-400 font-bold">CPU {currentFrame.cpu.temperatureC !== null ? `${currentFrame.cpu.temperatureC}°C` : 'UNKNOWN'}</span>
+                    <span className="text-emerald-400 font-bold">GPU {currentFrame.gpu.temperatureC !== null ? `${currentFrame.gpu.temperatureC}°C` : 'UNKNOWN'}</span>
+                    <span className="text-amber-300">{currentFrame.cpu.effectiveClockMhz !== null ? `${(currentFrame.cpu.effectiveClockMhz / 1000).toFixed(2)} GHz` : 'CLK UNKNOWN'}</span>
+                    <span className="text-cyan-300">{currentFrame.gpu.effectiveClockMhz !== null ? `${currentFrame.gpu.effectiveClockMhz} MHz` : 'GPU CLK UNKNOWN'}</span>
                   </div>
                 </div>
               </div>
@@ -1210,212 +1210,212 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                   <span className="flex items-center gap-1.5 font-bold text-emerald-400">
                     <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> GPU: {currentFrame.gpu.loadPct}%
                   </span>
-                  <span className="flex items-center gap-1.5 font-bold text-cyan-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> RAM Presión: {currentFrame.ram.pressurePct}% ({currentFrame.ram.usedGb}GB)
-                  </span>
-                  <span className="flex items-center gap-1.5 font-bold text-purple-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-purple-400" /> VRAM Presión: {currentFrame.gpu.vramPressurePct}% ({currentFrame.gpu.vramUsedGb}GB)
-                  </span>
-                </div>
-                <span className="text-[10px] text-zinc-500 font-mono">Escala: 0 - 100%</span>
-              </div>
-
-              {/* Multi-series SVG Graph */}
-              <div
-                className="h-44 w-full rounded-xl bg-[#04060a] border border-zinc-850 p-2 relative overflow-hidden flex flex-col justify-between cursor-crosshair"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  handleScrubTimeline(Math.round(pct * Math.max(1, framesHistory.length - 1)));
-                }}
-              >
-                {/* Horizontal Gridlines */}
-                <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-20">
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                </div>
-
-                {framesHistory.length >= 2 ? (
-                  <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
-                    {/* CPU Line */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.cpu.loadPct / 100) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#f59e0b"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
-                    {/* GPU Line */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.gpu.loadPct / 100) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#10b981"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
-                    {/* RAM Line */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.ram.pressurePct / 100) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#06b6d4"
-                      strokeWidth="2"
-                      strokeDasharray="4 4"
-                      strokeLinecap="round"
-                    />
-                    {/* VRAM Line */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.gpu.vramPressurePct / 100) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#a855f7"
-                      strokeWidth="2"
-                      strokeDasharray="2 2"
-                      strokeLinecap="round"
-                    />
-                    <line
-                      x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
-                      y1="0"
-                      x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
-                      y2="160"
-                      stroke="#ffffff"
-                      strokeWidth="1.5"
-                      strokeDasharray="3 3"
-                    />
-                  </svg>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-zinc-500 font-mono">
-                    Generando muestras de telemetría...
+                    <span className="flex items-center gap-1.5 font-bold text-cyan-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> RAM Presión: {currentFrame.ram.pressurePct !== null ? `${currentFrame.ram.pressurePct}% (${currentFrame.ram.usedGb ?? 'N/D'}GB)` : 'UNKNOWN'}
+                    </span>
+                    <span className="flex items-center gap-1.5 font-bold text-purple-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-purple-400" /> VRAM Presión: {currentFrame.gpu.vramPressurePct !== null ? `${currentFrame.gpu.vramPressurePct}% (${currentFrame.gpu.vramUsedGb ?? 'N/D'}GB)` : 'UNKNOWN'}
+                    </span>
                   </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TELEMETRY CHART TAB 2: THERMAL & CLOCKS */}
-          {activeTelemetryTab === 'THERMAL_CLOCKS' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs flex-wrap gap-2">
-                <div className="flex items-center gap-4 text-[11px]">
-                  <span className="flex items-center gap-1.5 font-bold text-rose-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" /> CPU Temp: {currentFrame.cpu.temperatureC}°C (TjMax 100°C)
-                  </span>
-                  <span className="flex items-center gap-1.5 font-bold text-emerald-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> GPU Temp: {currentFrame.gpu.temperatureC}°C
-                  </span>
-                  <span className="flex items-center gap-1.5 font-bold text-amber-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" /> CPU Clock: {(currentFrame.cpu.effectiveClockMhz / 1000).toFixed(2)} GHz
-                  </span>
-                  <span className="flex items-center gap-1.5 font-bold text-cyan-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> GPU Clock: {currentFrame.gpu.effectiveClockMhz} MHz
-                  </span>
-                </div>
-                <span className="text-[10px] text-zinc-500 font-mono">Térmica & Frecuencia Efectiva</span>
-              </div>
-
-              <div
-                className="h-44 w-full rounded-xl bg-[#04060a] border border-zinc-850 p-2 relative overflow-hidden flex flex-col justify-between cursor-crosshair"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  handleScrubTimeline(Math.round(pct * Math.max(1, framesHistory.length - 1)));
-                }}
-              >
-                <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-20">
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
+                  <span className="text-[10px] text-zinc-500 font-mono">Escala: 0 - 100%</span>
                 </div>
 
-                {framesHistory.length >= 2 ? (
-                  <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
-                    {/* CPU Temp */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.cpu.temperatureC / 105) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#f43f5e"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
-                    {/* GPU Temp */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.gpu.temperatureC / 105) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#10b981"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
-                    {/* CPU Clock normalized */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.cpu.effectiveClockMhz / 6000) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#f59e0b"
-                      strokeWidth="1.8"
-                      strokeDasharray="4 4"
-                    />
-                    <line
-                      x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
-                      y1="0"
-                      x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
-                      y2="160"
-                      stroke="#ffffff"
-                      strokeWidth="1.5"
-                      strokeDasharray="3 3"
-                    />
-                  </svg>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-zinc-500 font-mono">
-                    Generando muestras de telemetría...
+                {/* Multi-series SVG Graph */}
+                <div
+                  className="h-44 w-full rounded-xl bg-[#04060a] border border-zinc-850 p-2 relative overflow-hidden flex flex-col justify-between cursor-crosshair"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    handleScrubTimeline(Math.round(pct * Math.max(1, framesHistory.length - 1)));
+                  }}
+                >
+                  {/* Horizontal Gridlines */}
+                  <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-20">
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
                   </div>
-                )}
-              </div>
-            </div>
-          )}
 
-          {/* TELEMETRY CHART TAB 3: POWER & FPS */}
-          {activeTelemetryTab === 'POWER_FPS' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs flex-wrap gap-2">
-                <div className="flex items-center gap-4 text-[11px]">
-                  <span className="flex items-center gap-1.5 font-bold text-yellow-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-yellow-400" /> PSU Carga: {currentFrame.psu.estimatedLoadW}W / {currentFrame.psu.ratedWattageW}W ({currentFrame.psu.headroomPct}% margen)
-                  </span>
-                  <span className="flex items-center gap-1.5 font-bold text-emerald-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> FPS Estimado: {currentFrame.fpsEstimate.averageFps} FPS
-                  </span>
-                  <span className="flex items-center gap-1.5 font-bold text-cyan-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> 1% Low FPS: {currentFrame.fpsEstimate.low1PctFps} FPS
-                  </span>
+                  {framesHistory.length >= 2 ? (
+                    <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
+                      {/* CPU Line */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.cpu.loadPct / 100) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#f59e0b"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      {/* GPU Line */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.gpu.loadPct / 100) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#10b981"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      {/* RAM Line */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.ram.pressurePct ?? 0) / 100) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#06b6d4"
+                        strokeWidth="2"
+                        strokeDasharray="4 4"
+                        strokeLinecap="round"
+                      />
+                      {/* VRAM Line */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.gpu.vramPressurePct ?? 0) / 100) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#a855f7"
+                        strokeWidth="2"
+                        strokeDasharray="2 2"
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        y1="0"
+                        x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        y2="160"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                        strokeDasharray="3 3"
+                      />
+                    </svg>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-xs text-zinc-500 font-mono">
+                      Generando muestras de telemetría...
+                    </div>
+                  )}
                 </div>
-                <span className="text-[10px] text-zinc-500 font-mono">Entrega de Potencia DC & Framerate</span>
               </div>
+            )}
 
-              <div
-                className="h-44 w-full rounded-xl bg-[#04060a] border border-zinc-850 p-2 relative overflow-hidden flex flex-col justify-between cursor-crosshair"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  handleScrubTimeline(Math.round(pct * Math.max(1, framesHistory.length - 1)));
-                }}
-              >
-                <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-20">
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
-                  <div className="border-b border-zinc-600 w-full" />
+            {/* TELEMETRY CHART TAB 2: THERMAL & CLOCKS */}
+            {activeTelemetryTab === 'THERMAL_CLOCKS' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs flex-wrap gap-2">
+                  <div className="flex items-center gap-4 text-[11px]">
+                    <span className="flex items-center gap-1.5 font-bold text-rose-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-rose-500" /> CPU Temp: {currentFrame.cpu.temperatureC !== null ? `${currentFrame.cpu.temperatureC}°C` : 'UNKNOWN'} (TjMax 100°C)
+                    </span>
+                    <span className="flex items-center gap-1.5 font-bold text-emerald-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> GPU Temp: {currentFrame.gpu.temperatureC !== null ? `${currentFrame.gpu.temperatureC}°C` : 'UNKNOWN'}
+                    </span>
+                    <span className="flex items-center gap-1.5 font-bold text-amber-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" /> CPU Clock: {currentFrame.cpu.effectiveClockMhz !== null ? `${(currentFrame.cpu.effectiveClockMhz / 1000).toFixed(2)} GHz` : 'UNKNOWN'}
+                    </span>
+                    <span className="flex items-center gap-1.5 font-bold text-cyan-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> GPU Clock: {currentFrame.gpu.effectiveClockMhz !== null ? `${currentFrame.gpu.effectiveClockMhz} MHz` : 'UNKNOWN'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-zinc-500 font-mono">Térmica & Frecuencia Efectiva</span>
                 </div>
 
-                {framesHistory.length >= 2 ? (
-                  <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
-                    {/* PSU Load line */}
-                    <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.psu.estimatedLoadW / Math.max(1, f.psu.ratedWattageW)) * 150}`).join(' L ')}`}
-                      fill="none"
-                      stroke="#eab308"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
+                <div
+                  className="h-44 w-full rounded-xl bg-[#04060a] border border-zinc-850 p-2 relative overflow-hidden flex flex-col justify-between cursor-crosshair"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    handleScrubTimeline(Math.round(pct * Math.max(1, framesHistory.length - 1)));
+                  }}
+                >
+                  <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-20">
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                  </div>
+
+                  {framesHistory.length >= 2 ? (
+                    <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
+                      {/* CPU Temp */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.cpu.temperatureC ?? 0) / 105) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#f43f5e"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      {/* GPU Temp */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.gpu.temperatureC ?? 0) / 105) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#10b981"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      {/* CPU Clock normalized */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.cpu.effectiveClockMhz ?? 0) / 6000) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#f59e0b"
+                        strokeWidth="1.8"
+                        strokeDasharray="4 4"
+                      />
+                      <line
+                        x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        y1="0"
+                        x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        y2="160"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                        strokeDasharray="3 3"
+                      />
+                    </svg>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-xs text-zinc-500 font-mono">
+                      Generando muestras de telemetría...
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TELEMETRY CHART TAB 3: POWER & FPS */}
+            {activeTelemetryTab === 'POWER_FPS' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs flex-wrap gap-2">
+                  <div className="flex items-center gap-4 text-[11px]">
+                    <span className="flex items-center gap-1.5 font-bold text-yellow-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-yellow-400" /> PSU Carga: {currentFrame.psu.estimatedLoadW !== null ? `${currentFrame.psu.estimatedLoadW}W` : 'UNKNOWN'} / {currentFrame.psu.ratedWattageW !== null ? `${currentFrame.psu.ratedWattageW}W` : 'UNKNOWN'} ({currentFrame.psu.headroomPct !== null ? `${currentFrame.psu.headroomPct}% margen` : 'margen UNKNOWN'})
+                    </span>
+                    <span className="flex items-center gap-1.5 font-bold text-emerald-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> FPS Estimado: {currentFrame.fpsEstimate.averageFps} FPS
+                    </span>
+                    <span className="flex items-center gap-1.5 font-bold text-cyan-400">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> 1% Low FPS: {currentFrame.fpsEstimate.low1PctFps} FPS
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-zinc-500 font-mono">Entrega de Potencia DC & Framerate</span>
+                </div>
+
+                <div
+                  className="h-44 w-full rounded-xl bg-[#04060a] border border-zinc-850 p-2 relative overflow-hidden flex flex-col justify-between cursor-crosshair"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    handleScrubTimeline(Math.round(pct * Math.max(1, framesHistory.length - 1)));
+                  }}
+                >
+                  <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-20">
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                    <div className="border-b border-zinc-600 w-full" />
+                  </div>
+
+                  {framesHistory.length >= 2 ? (
+                    <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
+                      {/* PSU Load line */}
+                      <path
+                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.psu.estimatedLoadW ?? 0) / Math.max(1, f.psu.ratedWattageW ?? 1)) * 150}`).join(' L ')}`}
+                        fill="none"
+                        stroke="#eab308"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
                     {/* FPS line normalized */}
                     <path
                       d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.fpsEstimate.averageFps / 240) * 150}`).join(' L ')}`}
@@ -1700,16 +1700,18 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
 
           <div className="p-4 rounded-2xl border border-zinc-800 bg-[#0b0e14]">
             <div className="text-[10px] text-zinc-500 font-bold uppercase">PICO TEMP GPU</div>
-            <div className={`text-2xl font-black mt-1 font-mono ${finalReport.peakMetrics.maxGpuTempC >= 80 ? 'text-rose-400' : 'text-emerald-400'}`}>
-              {finalReport.peakMetrics.maxGpuTempC}°C
+            <div className={`text-2xl font-black mt-1 font-mono ${finalReport.peakMetrics.maxGpuTempC !== null && finalReport.peakMetrics.maxGpuTempC >= 80 ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {finalReport.peakMetrics.maxGpuTempC !== null ? `${finalReport.peakMetrics.maxGpuTempC}°C` : 'UNKNOWN'}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-1">Margen min: {finalReport.peakMetrics.minThermalHeadroomC}°C</div>
+            <div className="text-[10px] text-zinc-400 mt-1">
+              Margen min: {finalReport.peakMetrics.minThermalHeadroomC !== null ? `${finalReport.peakMetrics.minThermalHeadroomC}°C` : 'UNKNOWN'}
+            </div>
           </div>
 
           <div className="p-4 rounded-2xl border border-zinc-800 bg-[#0b0e14]">
             <div className="text-[10px] text-zinc-500 font-bold uppercase">PICO TEMP CPU</div>
-            <div className={`text-2xl font-black mt-1 font-mono ${finalReport.peakMetrics.maxCpuTempC >= 85 ? 'text-rose-400' : 'text-amber-400'}`}>
-              {finalReport.peakMetrics.maxCpuTempC}°C
+            <div className={`text-2xl font-black mt-1 font-mono ${finalReport.peakMetrics.maxCpuTempC !== null && finalReport.peakMetrics.maxCpuTempC >= 85 ? 'text-rose-400' : 'text-amber-400'}`}>
+              {finalReport.peakMetrics.maxCpuTempC !== null ? `${finalReport.peakMetrics.maxCpuTempC}°C` : 'UNKNOWN'}
             </div>
             <div className="text-[10px] text-zinc-400 mt-1">vs 100°C TJMax</div>
           </div>
@@ -1717,9 +1719,11 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
           <div className="p-4 rounded-2xl border border-zinc-800 bg-[#0b0e14]">
             <div className="text-[10px] text-zinc-500 font-bold uppercase">CONSUMO MÁXIMO PSU</div>
             <div className="text-2xl font-black text-cyan-300 mt-1 font-mono">
-              {finalReport.peakMetrics.maxPsuLoadW}W
+              {finalReport.peakMetrics.maxPsuLoadW !== null ? `${finalReport.peakMetrics.maxPsuLoadW}W` : 'UNKNOWN'}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-1">Margen: {finalReport.peakMetrics.minPowerHeadroomW}W</div>
+            <div className="text-[10px] text-zinc-400 mt-1">
+              Margen: {finalReport.peakMetrics.minPowerHeadroomW !== null ? `${finalReport.peakMetrics.minPowerHeadroomW}W` : 'UNKNOWN'}
+            </div>
           </div>
         </div>
 
@@ -1931,13 +1935,13 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
                 <div className="text-[10px] text-zinc-500 font-bold uppercase">TEMP GPU PICO</div>
                 <div className="text-xl font-black text-zinc-300 font-mono mt-0.5">
-                  {finalReport.peakMetrics.maxGpuTempC}°C
+                  {finalReport.peakMetrics.maxGpuTempC !== null ? `${finalReport.peakMetrics.maxGpuTempC}°C` : 'UNKNOWN'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
                 <div className="text-[10px] text-zinc-500 font-bold uppercase">CONSUMO PSU</div>
                 <div className="text-xl font-black text-zinc-300 font-mono mt-0.5">
-                  {finalReport.peakMetrics.maxPsuLoadW}W
+                  {finalReport.peakMetrics.maxPsuLoadW !== null ? `${finalReport.peakMetrics.maxPsuLoadW}W` : 'UNKNOWN'}
                 </div>
               </div>
             </div>
@@ -1978,13 +1982,13 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-cyan-400/30">
                 <div className="text-[10px] text-cyan-400 font-bold uppercase">TEMP GPU PICO</div>
                 <div className="text-xl font-black text-emerald-400 font-mono mt-0.5">
-                  {upgradeReport.peakMetrics.maxGpuTempC}°C
+                  {upgradeReport.peakMetrics.maxGpuTempC !== null ? `${upgradeReport.peakMetrics.maxGpuTempC}°C` : 'UNKNOWN'}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-cyan-400/30">
                 <div className="text-[10px] text-cyan-400 font-bold uppercase">CONSUMO PSU</div>
                 <div className="text-xl font-black text-amber-300 font-mono mt-0.5">
-                  {upgradeReport.peakMetrics.maxPsuLoadW}W
+                  {upgradeReport.peakMetrics.maxPsuLoadW !== null ? `${upgradeReport.peakMetrics.maxPsuLoadW}W` : 'UNKNOWN'}
                 </div>
               </div>
             </div>

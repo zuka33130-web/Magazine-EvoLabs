@@ -47,6 +47,7 @@ const EvoLabCore = React.lazy(() => import('./components/evoLabCore/EvoLabCore')
 const EvoBsodRepairView = React.lazy(() => import('./components/tools/EvoBsodRepairView').then(m => ({ default: m.EvoBsodRepairView })));
 const EvoWindowsErrorAnalyzerView = React.lazy(() => import('./components/tools/EvoWindowsErrorAnalyzerView').then(m => ({ default: m.EvoWindowsErrorAnalyzerView })));
 const EvoBottleneckSimulatorView = React.lazy(() => import('./components/tools/EvoBottleneckSimulatorView').then(m => ({ default: m.EvoBottleneckSimulatorView })));
+import { MachineAdapter } from './components/evoLabCore/services/machineAdapter';
 import { ForensicBenchTarget } from './components/common/EvoTomoDossierModal';
 import { EvoHardwareDiscoveryModal } from './components/evoLabCore/components/EvoHardwareDiscoveryModal';
 import { CatalogCoverageDashboard } from './components/evoLabCore/components/CatalogCoverageDashboard';
@@ -442,6 +443,8 @@ function AppContent({
     | 'tomo01-quiz'
     | 'tomo01-completion'
     | 'bsod-repair-view'
+    | 'windows-error-analyzer-view'
+    | 'bottleneck-simulator-view'
   >(() => {
     if (initialPendingTarget) {
       if (initialPendingTarget.type === 'TOME') {
@@ -729,12 +732,33 @@ function AppContent({
   });
   const [userPassport, setUserPassport] = useState<UserHardwarePassport | null>(() => {
     try {
+      const active = MachineAdapter.loadExistingMachine();
+      if (active && active.isDetected) {
+        return MachineAdapter.toHardwarePassport(active);
+      }
       const raw = localStorage.getItem('evo_c01_specs');
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
     }
   });
+
+  useEffect(() => {
+    const handleHardwareUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (customEvent.detail) {
+        try {
+          const passport = MachineAdapter.toHardwarePassport(customEvent.detail);
+          setUserPassport(passport);
+          localStorage.setItem('evo_c01_specs', JSON.stringify(passport));
+        } catch {}
+      }
+    };
+    window.addEventListener('evo_hardware_updated', handleHardwareUpdated);
+    return () => {
+      window.removeEventListener('evo_hardware_updated', handleHardwareUpdated);
+    };
+  }, []);
 
   // Load saved profile & handle URL query parameters for direct PDF printing / magazine mode
   useEffect(() => {

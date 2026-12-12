@@ -52,6 +52,10 @@ export class EvoDigitalTwinEngine {
     );
 
     // 4. Classify Bottleneck
+    const hasKnownCpu = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.cores > 0;
+    const hasKnownRam = machine.ram.provenance !== 'UNKNOWN' && machine.ram.sizeGb > 0;
+    const hasKnownGpu = machine.gpu.provenance !== 'UNKNOWN' && machine.gpu.model !== 'UNKNOWN';
+
     const bottleneck = DynamicBottleneckEngine.classifyInstantaneous({
       cpuSingleThreadPct: load.cpuSingleThreadPct,
       cpuTotalLoadPct: load.cpuDemandPct,
@@ -65,51 +69,86 @@ export class EvoDigitalTwinEngine {
       ramBandwidthUsagePct: load.ramBandwidthUsagePct,
       storageQueuePressurePct: load.storageQueuePressurePct,
       psuHeadroomPct: psu.powerHeadroomPct,
+      hasKnownSpecs: hasKnownCpu && hasKnownRam && hasKnownGpu,
     });
 
-    // 5. Construct Interconnecting Bus States
-    const cpuRamBusStatus =
-      load.ramBandwidthUsagePct > 90 ? 'SATURATED' : load.ramBandwidthUsagePct > 75 ? 'HIGH_LOAD' : 'NORMAL';
+    // 5. Construct Interconnecting Bus States (never invent 6000 MT/s or bandwidth when UNKNOWN)
+    const hasKnownRamBus =
+      hasKnownRam && machine.ram.configuredSpeedMts > 0 && machine.ram.channels > 0;
+    const maxRamBwGbps = hasKnownRamBus
+      ? parseFloat(((machine.ram.configuredSpeedMts * 8 * machine.ram.channels) / 1000).toFixed(1))
+      : null;
+    const cpuRamBusStatus: BusState['status'] =
+      load.ramBandwidthUsagePct === null
+        ? 'UNKNOWN'
+        : load.ramBandwidthUsagePct > 90
+        ? 'SATURATED'
+        : load.ramBandwidthUsagePct > 75
+        ? 'HIGH_LOAD'
+        : 'NORMAL';
     const cpuRamBus: BusState = {
       utilizationEstimatePct: load.ramBandwidthUsagePct,
-      effectiveDemandGbps: parseFloat((load.ramBandwidthUsagePct * 0.96).toFixed(1)),
-      availableBandwidthGbps: 96.0,
+      effectiveDemandGbps:
+        load.ramBandwidthUsagePct !== null && maxRamBwGbps !== null
+          ? parseFloat(((load.ramBandwidthUsagePct / 100) * maxRamBwGbps).toFixed(1))
+          : null,
+      availableBandwidthGbps: maxRamBwGbps,
       status: cpuRamBusStatus,
-      provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
-      label: `${machine.ram.configuredSpeedMts || 6000} MT/s Bus`,
+      provenance: !hasKnownRamBus ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
+      label:
+        machine.ram.configuredSpeedMts > 0
+          ? `${machine.ram.configuredSpeedMts} MT/s Bus`
+          : 'Bus DDR: UNKNOWN',
     };
 
     const isDedicatedGpu = machine.gpu.isDedicated;
-    const pcieGen = machine.gpu.pcieGen || 'PCIe 4.0 x16';
-    const pcieDemand = isDedicatedGpu ? Math.min(100, Math.round(load.gpuRasterPct * 0.75 + (load.vramPressurePct > 95 ? 25 : 0))) : 90;
-    const cpuGpuBusStatus = pcieDemand > 90 ? 'HIGH_LOAD' : pcieDemand > 40 ? 'NORMAL' : 'IDLE';
+    const hasKnownPcie = Boolean(machine.gpu.pcieGen && machine.gpu.pcieGen !== 'UNKNOWN');
+    const pcieGen = hasKnownPcie ? machine.gpu.pcieGen! : 'PCIe: UNKNOWN';
+    const pcieDemand = hasKnownGpu
+      ? isDedicatedGpu
+        ? Math.min(
+            100,
+            Math.round(load.gpuRasterPct * 0.75 + (load.vramPressurePct !== null && load.vramPressurePct > 95 ? 25 : 0))
+          )
+        : 90
+      : null;
+    const cpuGpuBusStatus: BusState['status'] =
+      pcieDemand === null ? 'UNKNOWN' : pcieDemand > 90 ? 'HIGH_LOAD' : pcieDemand > 40 ? 'NORMAL' : 'IDLE';
     const cpuGpuBus: BusState = {
       utilizationEstimatePct: pcieDemand,
-      effectiveDemandGbps: parseFloat((pcieDemand * 0.315).toFixed(1)),
-      availableBandwidthGbps: 31.5,
+      effectiveDemandGbps: pcieDemand !== null ? parseFloat((pcieDemand * 0.315).toFixed(1)) : null,
+      availableBandwidthGbps: hasKnownPcie ? 31.5 : null,
       status: cpuGpuBusStatus,
-      provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
-      label: `${pcieGen} Link`,
+      provenance: !hasKnownGpu ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
+      label: hasKnownPcie ? `${pcieGen} Link` : 'PCIe: UNKNOWN',
     };
 
-    const vramBusDemand = Math.min(100, Math.round(load.gpuRasterPct * 0.85 + load.vramPressurePct * 0.15));
+    const hasKnownVram = load.vramPressurePct !== null;
+    const vramBusDemand = hasKnownVram
+      ? Math.min(100, Math.round(load.gpuRasterPct * 0.85 + (load.vramPressurePct ?? 0) * 0.15))
+      : null;
     const gpuVramBus: BusState = {
       utilizationEstimatePct: vramBusDemand,
-      effectiveDemandGbps: parseFloat((vramBusDemand * 5.04).toFixed(1)),
-      availableBandwidthGbps: 504.0, // ~504 GB/s GDDR6X
-      status: vramBusDemand > 90 ? 'HIGH_LOAD' : 'NORMAL',
-      provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
+      effectiveDemandGbps: vramBusDemand !== null ? parseFloat((vramBusDemand * 5.04).toFixed(1)) : null,
+      availableBandwidthGbps: hasKnownVram ? 504.0 : null,
+      status: vramBusDemand === null ? 'UNKNOWN' : vramBusDemand > 90 ? 'HIGH_LOAD' : 'NORMAL',
+      provenance: !hasKnownVram ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
       label: isDedicatedGpu ? 'VRAM GDDR Bus' : 'Memoria Compartida',
     };
 
-    const storageBusDemand = Math.min(100, Math.round(load.storageQueuePressurePct));
+    const hasKnownStorage = machine.storage.provenance !== 'UNKNOWN' && machine.storage.type !== 'UNKNOWN';
+    const storageBusDemand = hasKnownStorage ? Math.min(100, Math.round(load.storageQueuePressurePct)) : null;
     const cpuStorageBus: BusState = {
       utilizationEstimatePct: storageBusDemand,
-      effectiveDemandGbps: parseFloat((load.storageReadMBps / 125).toFixed(1)), // MB/s to Gbps
-      availableBandwidthGbps: machine.storage.type === 'NVMe M.2' ? 64.0 : 6.0,
-      status: storageBusDemand > 85 ? 'HIGH_LOAD' : 'NORMAL',
-      provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
-      label: machine.storage.type === 'NVMe M.2' ? 'Direct PCIe NVMe' : 'SATA 6Gb/s',
+      effectiveDemandGbps: hasKnownStorage ? parseFloat((load.storageReadMBps / 125).toFixed(1)) : null,
+      availableBandwidthGbps: hasKnownStorage ? (machine.storage.type === 'NVMe M.2' ? 64.0 : 6.0) : null,
+      status: storageBusDemand === null ? 'UNKNOWN' : storageBusDemand > 85 ? 'HIGH_LOAD' : 'NORMAL',
+      provenance: !hasKnownStorage ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
+      label: !hasKnownStorage
+        ? 'Almacenamiento: UNKNOWN'
+        : machine.storage.type === 'NVMe M.2'
+        ? 'Direct PCIe NVMe'
+        : 'SATA 6Gb/s',
     };
 
     const chipsetNetworkBus: BusState = {
@@ -118,12 +157,30 @@ export class EvoDigitalTwinEngine {
       availableBandwidthGbps: 2.5,
       status: 'NORMAL',
       provenance: 'DERIVED',
-      label: 'Intel/Realtek 2.5GbE LAN',
+      label: 'Enlace LAN',
     };
 
     // 6. Assemble Component Live Metrics
-    const cpuStatus =
-      thermal.isCpuThrottling ? 'LIMITING' : load.cpuDemandPct > 85 ? 'HIGH_LOAD' : load.cpuDemandPct > 10 ? 'NORMAL' : 'IDLE';
+    const hasKnownCpuTdp = hasKnownCpu && machine.cpu.tdpW > 0;
+    const hasKnownCpuBase = hasKnownCpu && machine.cpu.baseClockGhz > 0;
+    const hasKnownCpuBoost = hasKnownCpu && machine.cpu.boostClockGhz > 0;
+    const cpuBaseClockMhz = hasKnownCpuBase ? Math.round(machine.cpu.baseClockGhz * 1000) : null;
+    const cpuBoostClockMhz = hasKnownCpuBoost ? Math.round(machine.cpu.boostClockGhz * 1000) : null;
+    const cpuClockDropMhz =
+      cpuBoostClockMhz !== null && thermal.cpuEffectiveClockMhz !== null
+        ? Math.max(0, cpuBoostClockMhz - thermal.cpuEffectiveClockMhz)
+        : null;
+
+    const cpuStatus: ComponentLiveMetrics['status'] = !hasKnownCpu
+      ? 'UNKNOWN'
+      : thermal.isCpuThrottling
+      ? 'LIMITING'
+      : load.cpuDemandPct > 85
+      ? 'HIGH_LOAD'
+      : load.cpuDemandPct > 10
+      ? 'NORMAL'
+      : 'IDLE';
+
     const cpuMetrics: ComponentLiveMetrics & {
       singleThreadPressurePct: number;
       multiThreadLoadPct: number;
@@ -133,33 +190,49 @@ export class EvoDigitalTwinEngine {
       temperatureC: thermal.cpuTemperatureC,
       targetTempLimitC: thermal.cpuTjMaxC,
       thermalHeadroomC: thermal.cpuThermalHeadroomC,
-      isThermalLimiting: thermal.cpuThermalHeadroomC < 5.0,
+      isThermalLimiting: thermal.cpuThermalHeadroomC !== null && thermal.cpuThermalHeadroomC < 5.0,
       isPowerLimiting: false,
       isThrottling: thermal.isCpuThrottling,
       effectiveClockMhz: thermal.cpuEffectiveClockMhz,
-      baseClockMhz: (machine.cpu.baseClockGhz || 3.2) * 1000,
-      boostClockMhz: (machine.cpu.boostClockGhz || 4.8) * 1000,
-      clockDropMhz: Math.max(0, (machine.cpu.boostClockGhz || 4.8) * 1000 - thermal.cpuEffectiveClockMhz),
-      powerW: Math.round(15 + ((machine.cpu.tdpW || 65) * 1.5 - 15) * (load.cpuDemandPct / 100)),
-      ratedPowerW: (machine.cpu.tdpW || 65) * 1.8,
+      baseClockMhz: cpuBaseClockMhz,
+      boostClockMhz: cpuBoostClockMhz,
+      clockDropMhz: cpuClockDropMhz,
+      powerW: hasKnownCpuTdp
+        ? Math.round(15 + (machine.cpu.tdpW * 1.5 - 15) * (load.cpuDemandPct / 100))
+        : null,
+      ratedPowerW: hasKnownCpuTdp ? Math.round(machine.cpu.tdpW * 1.8) : null,
       status: cpuStatus,
-      provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
+      provenance: !hasKnownCpu ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
       details: {
-        cores: machine.cpu.cores,
-        threads: machine.cpu.threads,
-        socket: machine.cpu.socket,
+        cores: hasKnownCpu ? machine.cpu.cores : null,
+        threads: hasKnownCpu ? machine.cpu.threads : null,
+        socket: machine.cpu.socket || 'UNKNOWN',
       },
       singleThreadPressurePct: load.cpuSingleThreadPct,
       multiThreadLoadPct: load.cpuMultiThreadPct,
-      threadsActive: Math.round(machine.cpu.threads * (load.cpuDemandPct / 100)),
+      threadsActive: hasKnownCpu ? Math.round(machine.cpu.threads * (load.cpuDemandPct / 100)) : 0,
     };
 
-    const gpuStatus =
-      thermal.isGpuThrottling ? 'LIMITING' : load.gpuRasterPct > 85 ? 'HIGH_LOAD' : load.gpuRasterPct > 10 ? 'NORMAL' : 'IDLE';
+    const hasKnownGpuPower = hasKnownGpu && (!isDedicatedGpu || machine.gpu.powerW > 0);
+    const gpuStatus: ComponentLiveMetrics['status'] = !hasKnownGpu
+      ? 'UNKNOWN'
+      : thermal.isGpuThrottling
+      ? 'LIMITING'
+      : load.gpuRasterPct > 85
+      ? 'HIGH_LOAD'
+      : load.gpuRasterPct > 10
+      ? 'NORMAL'
+      : 'IDLE';
+
+    const gpuClockDropMhz =
+      thermal.gpuEffectiveClockMhz !== null
+        ? Math.max(0, (isDedicatedGpu ? 2650 : 1500) - thermal.gpuEffectiveClockMhz)
+        : null;
+
     const gpuMetrics: ComponentLiveMetrics & {
-      vramUsedGb: number;
-      vramTotalGb: number;
-      vramPressurePct: number;
+      vramUsedGb: number | null;
+      vramTotalGb: number | null;
+      vramPressurePct: number | null;
       rasterLoadPct: number;
       computeLoadPct: number;
       encoderLoadPct: number;
@@ -168,19 +241,24 @@ export class EvoDigitalTwinEngine {
       temperatureC: thermal.gpuTemperatureC,
       targetTempLimitC: thermal.gpuThermalLimitC,
       thermalHeadroomC: thermal.gpuThermalHeadroomC,
-      isThermalLimiting: thermal.gpuThermalHeadroomC < 3.0,
-      isPowerLimiting: load.gpuRasterPct > 98,
+      isThermalLimiting: thermal.gpuThermalHeadroomC !== null && thermal.gpuThermalHeadroomC < 3.0,
+      isPowerLimiting: hasKnownGpuPower && load.gpuRasterPct > 98,
       isThrottling: thermal.isGpuThrottling,
       effectiveClockMhz: thermal.gpuEffectiveClockMhz,
-      baseClockMhz: 2200,
-      boostClockMhz: 2650,
-      clockDropMhz: Math.max(0, 2650 - thermal.gpuEffectiveClockMhz),
-      powerW: Math.round(14 + ((machine.gpu.powerW || 200) - 14) * (load.gpuRasterPct / 100)),
-      ratedPowerW: machine.gpu.powerW || 200,
+      baseClockMhz: hasKnownGpuPower ? (isDedicatedGpu ? 2200 : 1100) : null,
+      boostClockMhz: hasKnownGpuPower ? (isDedicatedGpu ? 2650 : 1500) : null,
+      clockDropMhz: gpuClockDropMhz,
+      powerW:
+        hasKnownGpuPower && isDedicatedGpu
+          ? Math.round(14 + (machine.gpu.powerW - 14) * (load.gpuRasterPct / 100))
+          : hasKnownGpuPower && !isDedicatedGpu
+          ? Math.round(8 + 15 * (load.gpuRasterPct / 100))
+          : null,
+      ratedPowerW: hasKnownGpuPower && isDedicatedGpu ? machine.gpu.powerW : null,
       status: gpuStatus,
-      provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
+      provenance: !hasKnownGpu ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
       details: {
-        vramTotal: `${load.vramTotalGb} GB`,
+        vramTotal: load.vramTotalGb !== null ? `${load.vramTotalGb} GB` : 'UNKNOWN',
         dedicated: isDedicatedGpu,
       },
       vramUsedGb: load.vramUsedGb,
@@ -191,11 +269,22 @@ export class EvoDigitalTwinEngine {
       encoderLoadPct: load.encoderLoadPct,
     };
 
-    const ramStatus =
-      load.ramPressurePct > 92 ? 'SATURATED' : load.ramPressurePct > 78 ? 'HIGH_LOAD' : 'NORMAL';
+    const ramStatus: DigitalTwinFrame['ram']['status'] =
+      load.ramPressurePct === null
+        ? 'UNKNOWN'
+        : load.ramPressurePct > 92
+        ? 'SATURATED'
+        : load.ramPressurePct > 78
+        ? 'HIGH_LOAD'
+        : 'NORMAL';
 
-    const storageStatus =
-      load.storageQueuePressurePct > 90 ? 'SATURATED' : load.storageQueuePressurePct > 70 ? 'HIGH_LOAD' : 'NORMAL';
+    const storageStatus: DigitalTwinFrame['storage']['status'] = !hasKnownStorage
+      ? 'UNKNOWN'
+      : load.storageQueuePressurePct > 90
+      ? 'SATURATED'
+      : load.storageQueuePressurePct > 70
+      ? 'HIGH_LOAD'
+      : 'NORMAL';
 
     // Format time (MM:SS)
     const minutes = Math.floor(second / 60);
@@ -208,17 +297,22 @@ export class EvoDigitalTwinEngine {
       ...stack.backgrounds.map((b) => b.workload.title),
     ];
 
+    const hasKnownCooler = machine.cooling?.provenance !== 'UNKNOWN' && (machine.cooling?.tdpCapacityW ?? 0) > 0;
+
     const frame: DigitalTwinFrame = {
       timestampSeconds: second,
       timeFormatted,
       fpsEstimate: {
         averageFps: load.fpsEstimate,
         low1PctFps: load.low1PctFps,
-        low01PctFps: Math.max(1, Math.round(load.low1PctFps * 0.75)),
+        low01PctFps: load.low1PctFps > 0 ? Math.max(1, Math.round(load.low1PctFps * 0.75)) : 0,
         frametimeMs: load.fpsEstimate > 0 ? parseFloat((1000 / load.fpsEstimate).toFixed(1)) : 0,
-        frametimeVarianceMs: load.low1PctFps > 0 && load.fpsEstimate > 0 ? parseFloat(((1000 / load.low1PctFps) - (1000 / load.fpsEstimate)).toFixed(1)) : 0,
-        confidence: machine.isDetected ? 'HIGH' : 'MEDIUM',
-        provenance: machine.isDetected ? 'ESTIMATED' : 'SIMULATED',
+        frametimeVarianceMs:
+          load.low1PctFps > 0 && load.fpsEstimate > 0
+            ? parseFloat((1000 / load.low1PctFps - 1000 / load.fpsEstimate).toFixed(1))
+            : 0,
+        confidence: machine.isDetected && hasKnownGpuPower ? 'HIGH' : 'MEDIUM',
+        provenance: !hasKnownCpu || !hasKnownGpuPower ? 'UNKNOWN' : machine.isDetected ? 'ESTIMATED' : 'SIMULATED',
       },
       cpu: cpuMetrics,
       gpu: gpuMetrics,
@@ -227,18 +321,18 @@ export class EvoDigitalTwinEngine {
         totalGb: load.ramTotalGb,
         pressurePct: load.ramPressurePct,
         bandwidthUsagePct: load.ramBandwidthUsagePct,
-        configuredSpeedMts: machine.ram.configuredSpeedMts || 6000,
+        configuredSpeedMts: machine.ram.configuredSpeedMts > 0 ? machine.ram.configuredSpeedMts : null,
         status: ramStatus,
-        provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
+        provenance: !hasKnownRam ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
       },
       storage: {
         readSpeedMBps: load.storageReadMBps,
         writeSpeedMBps: load.storageWriteMBps,
         temperatureC: thermal.ssdTemperatureC,
         queuePressurePct: load.storageQueuePressurePct,
-        interfaceSpeedMBps: machine.storage.type === 'NVMe M.2' ? 5000 : 540,
+        interfaceSpeedMBps: hasKnownStorage ? (machine.storage.type === 'NVMe M.2' ? 5000 : 540) : 0,
         status: storageStatus,
-        provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
+        provenance: !hasKnownStorage ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
       },
       psu: {
         estimatedLoadW: psu.estimatedSystemLoadW,
@@ -248,13 +342,14 @@ export class EvoDigitalTwinEngine {
         ageYears: psu.ageYears,
         ageRiskFactor: psu.ageRiskFactor,
         stressState: psu.stressState,
-        provenance: machine.isDetected ? 'DERIVED' : 'SIMULATED',
+        provenance:
+          psu.stressState === 'UNKNOWN' ? 'UNKNOWN' : machine.isDetected ? 'DERIVED' : 'SIMULATED',
       },
       cooling: {
         fanSpeedPct: thermal.fanSpeedPct,
         cpuFanRpm: thermal.cpuFanRpm,
         gpuFanRpm: thermal.gpuFanRpm,
-        coolerCapacityW: machine.cooling?.tdpCapacityW || 150,
+        coolerCapacityW: hasKnownCooler ? machine.cooling.tdpCapacityW : null,
         thermalSoakFactorPct: thermal.thermalSoakFactorPct,
         ambientTempC: thermal.ambientTemperatureC,
       },
@@ -289,11 +384,11 @@ export class EvoDigitalTwinEngine {
     let prevThermal: ThermalSimulationState | null = null;
     let prevBottleneck = 'NONE_DETECTED';
 
-    let maxCpuTemp = 0;
-    let maxGpuTemp = 0;
-    let maxPsuLoad = 0;
-    let minThermalHeadroom = 100;
-    let minPowerHeadroom = 1000;
+    let maxCpuTemp: number | null = null;
+    let maxGpuTemp: number | null = null;
+    let maxPsuLoad: number | null = null;
+    let minThermalHeadroom: number | null = null;
+    let minPowerHeadroom: number | null = null;
     let totalFps = 0;
     let min1PctFps = 9999;
     let fpsCount = 0;
@@ -311,13 +406,34 @@ export class EvoDigitalTwinEngine {
       prevThermal = thermalState;
       frames.push(frame);
 
-      // Track peaks
-      if (frame.cpu.temperatureC > maxCpuTemp) maxCpuTemp = frame.cpu.temperatureC;
-      if (frame.gpu.temperatureC > maxGpuTemp) maxGpuTemp = frame.gpu.temperatureC;
-      if (frame.psu.estimatedLoadW > maxPsuLoad) maxPsuLoad = frame.psu.estimatedLoadW;
-      if (frame.cpu.thermalHeadroomC < minThermalHeadroom) minThermalHeadroom = frame.cpu.thermalHeadroomC;
-      if (frame.gpu.thermalHeadroomC < minThermalHeadroom) minThermalHeadroom = frame.gpu.thermalHeadroomC;
-      if (frame.psu.headroomW < minPowerHeadroom) minPowerHeadroom = frame.psu.headroomW;
+      // Track peaks only on non-null measured/modeled values
+      if (frame.cpu.temperatureC !== null && (maxCpuTemp === null || frame.cpu.temperatureC > maxCpuTemp)) {
+        maxCpuTemp = frame.cpu.temperatureC;
+      }
+      if (frame.gpu.temperatureC !== null && (maxGpuTemp === null || frame.gpu.temperatureC > maxGpuTemp)) {
+        maxGpuTemp = frame.gpu.temperatureC;
+      }
+      if (frame.psu.estimatedLoadW !== null && (maxPsuLoad === null || frame.psu.estimatedLoadW > maxPsuLoad)) {
+        maxPsuLoad = frame.psu.estimatedLoadW;
+      }
+      if (
+        frame.cpu.thermalHeadroomC !== null &&
+        (minThermalHeadroom === null || frame.cpu.thermalHeadroomC < minThermalHeadroom)
+      ) {
+        minThermalHeadroom = frame.cpu.thermalHeadroomC;
+      }
+      if (
+        frame.gpu.thermalHeadroomC !== null &&
+        (minThermalHeadroom === null || frame.gpu.thermalHeadroomC < minThermalHeadroom)
+      ) {
+        minThermalHeadroom = frame.gpu.thermalHeadroomC;
+      }
+      if (
+        frame.psu.headroomW !== null &&
+        (minPowerHeadroom === null || frame.psu.headroomW < minPowerHeadroom)
+      ) {
+        minPowerHeadroom = frame.psu.headroomW;
+      }
 
       if (frame.fpsEstimate.averageFps > 0) {
         totalFps += frame.fpsEstimate.averageFps;
@@ -355,20 +471,28 @@ export class EvoDigitalTwinEngine {
         prevBottleneck = frame.limitingFactor;
       }
 
-      if (frame.gpu.isThermalLimiting && !events.some((e) => e.type === 'THERMAL_LIMIT' && s - e.timestampSeconds < 60)) {
+      if (
+        frame.gpu.isThermalLimiting &&
+        frame.gpu.temperatureC !== null &&
+        !events.some((e) => e.type === 'THERMAL_LIMIT' && s - e.timestampSeconds < 60)
+      ) {
         events.push({
           id: `ev-therm-gpu-${s}-${events.length}`,
           timestampSeconds: s,
           timeFormatted: frame.timeFormatted,
           type: 'THERMAL_LIMIT',
           title: 'Límite Térmico de GPU Alcanzado',
-          description: `Temperatura de GPU a ${frame.gpu.temperatureC}°C (margen térmico: ${frame.gpu.thermalHeadroomC}°C).`,
+          description: `Temperatura de GPU a ${frame.gpu.temperatureC}°C (margen térmico: ${frame.gpu.thermalHeadroomC ?? 'UNKNOWN'}°C).`,
           affectedSubsystem: 'gpu',
           severity: 'CRITICAL',
         });
       }
 
-      if (frame.gpu.clockDropMhz > 150 && !events.some((e) => e.type === 'CLOCK_DROP' && s - e.timestampSeconds < 60)) {
+      if (
+        frame.gpu.clockDropMhz !== null &&
+        frame.gpu.clockDropMhz > 150 &&
+        !events.some((e) => e.type === 'CLOCK_DROP' && s - e.timestampSeconds < 60)
+      ) {
         events.push({
           id: `ev-clock-drop-${s}-${events.length}`,
           timestampSeconds: s,
@@ -381,14 +505,18 @@ export class EvoDigitalTwinEngine {
         });
       }
 
-      if (frame.gpu.vramPressurePct >= 96 && !events.some((e) => e.type === 'VRAM_PRESSURE' && s - e.timestampSeconds < 60)) {
+      if (
+        frame.gpu.vramPressurePct !== null &&
+        frame.gpu.vramPressurePct >= 96 &&
+        !events.some((e) => e.type === 'VRAM_PRESSURE' && s - e.timestampSeconds < 60)
+      ) {
         events.push({
           id: `ev-vram-press-${s}-${events.length}`,
           timestampSeconds: s,
           timeFormatted: frame.timeFormatted,
           type: 'VRAM_PRESSURE',
           title: 'Saturación Crítica de VRAM',
-          description: `Uso de VRAM: ${frame.gpu.vramUsedGb} GB / ${frame.gpu.vramTotalGb} GB. El motor gráfico requiere paginar texturas a la RAM del sistema.`,
+          description: `Uso de VRAM: ${frame.gpu.vramUsedGb ?? 'UNKNOWN'} GB / ${frame.gpu.vramTotalGb ?? 'UNKNOWN'} GB. El motor gráfico requiere paginar texturas a la RAM del sistema.`,
           affectedSubsystem: 'gpu',
           severity: 'WARNING',
         });
@@ -405,7 +533,14 @@ export class EvoDigitalTwinEngine {
     const avgFpsFinal = fpsCount > 0 ? Math.round(totalFps / fpsCount) : 0;
     const min1PctFinal = min1PctFps === 9999 ? 0 : min1PctFps;
 
-    if (dominantFactor === 'HEALTHY_GPU_BOUND') {
+    if (dominantFactor === 'UNKNOWN') {
+      summaryTextNonTechnical = `No es posible calcular márgenes térmicos, eléctricos ni FPS proyectados para ${primaryTitle} porque la máquina activa tiene componentes clave en estado UNKNOWN (TDP, potencia de GPU, cooler o PSU no declarados).`;
+      recommendations.push({
+        actionTitle: 'Completar Datos Manuales de Fuente y Refrigeración',
+        impact: 'HIGH',
+        justification: 'El sistema operativo no expone la potencia de la PSU ni el cooler instalado. Ingresá esos datos para habilitar el modelado completo.',
+      });
+    } else if (dominantFactor === 'HEALTHY_GPU_BOUND') {
       summaryTextNonTechnical = `Tu PC ejecuta ${primaryTitle} con un comportamiento equilibrado y saludable. La placa de video trabaja a plena utilización (~${avgFpsFinal} FPS promedio con ${min1PctFinal} FPS en 1% Low), mientras el procesador y la memoria mantienen margen de seguridad disponible.`;
       recommendations.push({
         actionTitle: 'Configuración Óptima Actual',
@@ -413,7 +548,7 @@ export class EvoDigitalTwinEngine {
         justification: 'El sistema no requiere modificaciones de hardware para este perfil de carga.',
       });
     } else if (dominantFactor === 'GPU_THERMAL_LIMIT' || dominantFactor === 'CPU_THERMAL_THROTTLING') {
-      summaryTextNonTechnical = `Tu PC puede iniciar ${primaryTitle} con buen rendimiento, pero tras unos minutos bajo carga continua el sistema satura su disipación térmica (alcanzó ${maxGpuTemp}°C en GPU y ${maxCpuTemp}°C en CPU). La placa de video reduce su velocidad de reloj para protegerse, lo que provoca caídas en los FPS mínimos.`;
+      summaryTextNonTechnical = `Tu PC puede iniciar ${primaryTitle} con buen rendimiento, pero tras unos minutos bajo carga continua el sistema satura su disipación térmica (alcanzó ${maxGpuTemp ?? 'UNKNOWN'}°C en GPU y ${maxCpuTemp ?? 'UNKNOWN'}°C en CPU). El silicio reduce su frecuencia para protegerse, afectando los FPS mínimos.`;
       recommendations.push({
         actionTitle: 'Optimizar Curva de Ventiladores y Flujo de Aire',
         impact: 'HIGH',
@@ -427,7 +562,7 @@ export class EvoDigitalTwinEngine {
         estimatedCostUsd: 45,
       });
     } else if (dominantFactor === 'VRAM_PRESSURE') {
-      summaryTextNonTechnical = `El juego requiere más memoria de video (${primaryTitle} exige más de ${machine.gpu.vramGb || 8} GB en este preset) de la que posee tu placa física. Cada vez que la VRAM se llena, la placa debe pedir texturas a la memoria RAM general, lo que genera tirones y micro-congelamientos.`;
+      summaryTextNonTechnical = `El juego requiere más memoria de video (${primaryTitle} exige más de ${machine.gpu.vramGb > 0 ? machine.gpu.vramGb : 'la disponible'} GB en este preset) de la que posee tu placa física. Cada vez que la VRAM se llena, la placa debe pedir texturas a la memoria RAM general, lo que genera tirones y micro-congelamientos.`;
       recommendations.push({
         actionTitle: 'Reducir Calidad de Texturas a Medio / Alto',
         impact: 'HIGH',
@@ -452,7 +587,7 @@ export class EvoDigitalTwinEngine {
         justification: 'Comprar una GPU más cara no aumentará los FPS porque el limitante actual es el procesador.',
       });
     } else {
-      summaryTextNonTechnical = `Ensayo completado satisfactoriamente. Todos los subsistemas operaron dentro de parámetros normales sin desbordamientos críticos.`;
+      summaryTextNonTechnical = `Ensayo completado satisfactoriamente. Todos los subsistemas medibles operaron dentro de parámetros normales sin desbordamientos críticos.`;
       recommendations.push({
         actionTitle: 'Mantener Mantenimiento Periódico',
         impact: 'LOW',
@@ -460,7 +595,7 @@ export class EvoDigitalTwinEngine {
       });
     }
 
-    if (userEnteredPsuAgeYears && userEnteredPsuAgeYears >= 6 && minPowerHeadroom < 120) {
+    if (userEnteredPsuAgeYears && userEnteredPsuAgeYears >= 6 && minPowerHeadroom !== null && minPowerHeadroom < 120) {
       recommendations.push({
         actionTitle: 'Monitorear Raíl de 12V de Fuente con Edad Declarada',
         impact: 'MEDIUM',

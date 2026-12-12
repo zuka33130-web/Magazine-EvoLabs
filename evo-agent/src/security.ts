@@ -44,6 +44,8 @@ export class AgentSecurityManager {
   private static readonly ALLOWED_EXACT_ORIGINS = new Set([
     'https://ais-dev-ozfhvuxwnhwwzmlhkvf4sw-135361764474.us-east1.run.app',
     'https://ais-pre-ozfhvuxwnhwwzmlhkvf4sw-135361764474.us-east1.run.app',
+    'https://ais-dev-ym62lgnlkce5za2fxoes2k-432915993254.us-west1.run.app',
+    'https://ais-pre-ym62lgnlkce5za2fxoes2k-432915993254.us-west1.run.app',
   ]);
 
   /**

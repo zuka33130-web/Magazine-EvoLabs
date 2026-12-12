@@ -16,45 +16,70 @@ import {
 
 export interface PreBuildThermalRisk {
   isRisky: boolean;
-  severity: 'CRITICAL_RISK' | 'HIGH_RISK' | 'MODERATE_WARNING' | 'BALANCED_SAFE';
+  severity: 'CRITICAL_RISK' | 'HIGH_RISK' | 'MODERATE_WARNING' | 'BALANCED_SAFE' | 'UNKNOWN_INSUFFICIENT_DATA';
   title: string;
   summary: string;
-  coolingHeadroomW: number;
-  airflowIndex: number; // 0-100
+  coolingHeadroomW: number | null;
+  airflowIndex: number | null; // 0-100 or null if UNKNOWN
   bottlenecks: string[];
   recommendations: string[];
 }
 
 export class ThermalCausalityEngine {
   /**
-   * Evaluates the thermal design, history, and causal failure tree of a Machine
+   * Evaluates the thermal design, history, and causal failure tree of a Machine.
+   * Strictly refuses to invent TDP, cooler capacity, fan count, or PSU wattage when provenance === 'UNKNOWN' or value <= 0.
    */
   static analyzeMachineThermalCausality(
     machine: Machine,
     answers: Record<string, string> = {},
     completedTests: Record<string, any> = {}
   ): ThermalCausalReport {
-    const cpuTdpW = machine.cpu?.tdpW || 65;
-    const coolerCapW = machine.cooling?.tdpCapacityW || 120;
-    const gpuPowerW = machine.gpu?.powerW || 150;
+    const cpuTdpW = machine.cpu?.provenance !== 'UNKNOWN' && (machine.cpu?.tdpW ?? 0) > 0 ? machine.cpu.tdpW : null;
+    const coolerCapW = machine.cooling?.provenance !== 'UNKNOWN' && (machine.cooling?.tdpCapacityW ?? 0) > 0 ? machine.cooling.tdpCapacityW : null;
     const isDedicatedGpu = machine.gpu?.isDedicated ?? false;
-    const caseModel = machine.chassis?.model?.toLowerCase() || '';
-    const fanCount = machine.fans?.count || 1;
+    const gpuPowerW =
+      machine.gpu?.provenance !== 'UNKNOWN'
+        ? (isDedicatedGpu ? ((machine.gpu?.powerW ?? 0) > 0 ? machine.gpu.powerW : null) : 15)
+        : null;
+    const hasCaseModel = Boolean(
+      machine.chassis?.provenance !== 'UNKNOWN' &&
+      machine.chassis?.model &&
+      machine.chassis.model !== 'UNKNOWN'
+    );
+    const caseModel = hasCaseModel ? machine.chassis!.model.toLowerCase() : '';
+    const fanCount = machine.fans?.provenance !== 'UNKNOWN' && (machine.fans?.count ?? 0) > 0 ? machine.fans!.count : null;
+    const psuWattageW = machine.psu?.provenance !== 'UNKNOWN' && (machine.psu?.wattageW ?? 0) > 0 ? machine.psu.wattageW : null;
 
-    // Airflow restriction evaluation
+    // Airflow restriction evaluation (only when chassis model is actually known)
     const isCaseRestrictive =
-      caseModel.includes('h510') ||
-      caseModel.includes('ciego') ||
-      caseModel.includes('solid') ||
-      caseModel.includes('quiet') ||
-      caseModel.includes('genérico') ||
-      caseModel.includes('silence');
+      hasCaseModel &&
+      (caseModel.includes('h510') ||
+        caseModel.includes('ciego') ||
+        caseModel.includes('solid') ||
+        caseModel.includes('quiet') ||
+        caseModel.includes('genérico') ||
+        caseModel.includes('silence'));
 
-    const coolingHeadroomW = coolerCapW - cpuTdpW;
+    const coolingHeadroomW = coolerCapW !== null && cpuTdpW !== null ? coolerCapW - cpuTdpW : null;
 
-    // 1. Identify Root Cause Hypothesis
+    // 1. Identify Root Cause Hypothesis (only compute deficits when both TDP and cooler are known)
     let primaryRootCause: ThermalCausalNode;
-    if (coolingHeadroomW < 0) {
+    if (coolingHeadroomW === null) {
+      primaryRootCause = {
+        id: 'rc-thermal-data-unknown',
+        kind: 'ROOT_CAUSE',
+        subsystem: 'cooling',
+        title: 'Datos Térmicos Insuficientes (Disipador o TDP UNKNOWN)',
+        description:
+          'No es posible calcular déficit o margen térmico porque la capacidad del disipador o el TDP real del procesador figuran como UNKNOWN.',
+        certainty: 'POSSIBLE',
+        evidence: [
+          `TDP de CPU: ${cpuTdpW !== null ? `${cpuTdpW}W` : 'UNKNOWN'}.`,
+          `Capacidad de disipador: ${coolerCapW !== null ? `${coolerCapW}W` : 'UNKNOWN'}.`,
+        ],
+      };
+    } else if (coolingHeadroomW < 0) {
       primaryRootCause = {
         id: 'rc-cooler-deficit',
         kind: 'ROOT_CAUSE',
@@ -80,7 +105,7 @@ export class ThermalCausalityEngine {
           `Falta de tolerancia para transitorios de potencia (PL2 / boost prolongado).`,
         ],
       };
-    } else if (isCaseRestrictive && fanCount <= 1) {
+    } else if (isCaseRestrictive && fanCount !== null && fanCount <= 1) {
       primaryRootCause = {
         id: 'rc-airflow-choke',
         kind: 'ROOT_CAUSE',
@@ -90,7 +115,7 @@ export class ThermalCausalityEngine {
         certainty: 'HIGHLY_PROBABLE',
         evidence: [
           `Gabinete restrictivo con panel frontal ciego.`,
-          `Únicamente ${fanCount} ventilador instalado para un calor total de ~${cpuTdpW + gpuPowerW}W.`,
+          `Únicamente ${fanCount} ventilador instalado${gpuPowerW !== null ? ` para un calor total de ~${cpuTdpW! + gpuPowerW}W` : ''}.`,
         ],
       };
     } else {
@@ -108,22 +133,26 @@ export class ThermalCausalityEngine {
       };
     }
 
-    // 2. Identify Contributing Factors
+    // 2. Identify Contributing Factors (only when backed by known values)
     const contributingFactors: ThermalCausalNode[] = [];
 
-    if (fanCount <= 1) {
+    if (fanCount !== null && fanCount <= 1) {
       contributingFactors.push({
         id: 'cf-fans-insufficient',
         kind: 'CONTRIBUTING_FACTOR',
         subsystem: 'fans',
         title: 'Caudal de Ventilación Insuficiente (Presión Negativa / Estancamiento)',
-        description: `Solo cuenta con ${fanCount} ventilador en el chasis. La tasa de intercambio térmico (CFM) es incapaz de evacuar los watts acumulados.`,
+        description: `Solo cuenta con ${fanCount} ventilador en el chasis. La tasa de intercambio térmico (CFM) es insuficiente para evacuar el calor acumulado.`,
         certainty: 'HIGHLY_PROBABLE',
-        evidence: [`${fanCount} ventilador para disipar ${cpuTdpW + (isDedicatedGpu ? gpuPowerW : 0)}W de potencia térmica.`],
+        evidence: [
+          cpuTdpW !== null && (gpuPowerW !== null || !isDedicatedGpu)
+            ? `${fanCount} ventilador para disipar ${cpuTdpW + (isDedicatedGpu ? (gpuPowerW ?? 0) : 0)}W de potencia térmica.`
+            : `${fanCount} ventilador declarado en chasis.`,
+        ],
       });
     }
 
-    if (isDedicatedGpu && gpuPowerW >= 220) {
+    if (isDedicatedGpu && gpuPowerW !== null && gpuPowerW >= 220) {
       contributingFactors.push({
         id: 'cf-gpu-heat-dump',
         kind: 'CONTRIBUTING_FACTOR',
@@ -192,8 +221,8 @@ export class ThermalCausalityEngine {
         subsystem: 'cpu',
         title: 'Thermal Throttling Frecuente (PROCHOT a 95°C-100°C)',
         description: 'El microprocesador se ve forzado a reducir su multiplicador de reloj y voltaje VID para evitar el apagado catastrófico.',
-        certainty: coolingHeadroomW <= 0 ? 'HIGHLY_PROBABLE' : 'PROBABLE',
-        evidence: ['Comportamiento térmico deducido de la relación potencia/disipación.'],
+        certainty: coolingHeadroomW !== null && coolingHeadroomW <= 0 ? 'HIGHLY_PROBABLE' : 'PROBABLE',
+        evidence: ['Comportamiento térmico deducido de la relación potencia/disipación cuando los límites son alcanzados.'],
       },
       {
         id: 'cq-fan-saturation',
@@ -219,8 +248,8 @@ export class ThermalCausalityEngine {
         subsystem: 'kernel',
         title: 'Apagados de Emergencia por Disparo Térmico (Thermal Trip)',
         description: 'Al superar los 105°C en el silicio, el hardware corta la señal POWER_OK para evitar la destrucción física del encapsulado.',
-        certainty: coolingHeadroomW < -20 ? 'HIGHLY_PROBABLE' : 'POSSIBLE',
-        evidence: ['Déficit térmico severo que supera la capacidad de compensación del throttling.'],
+        certainty: coolingHeadroomW !== null && coolingHeadroomW < -20 ? 'HIGHLY_PROBABLE' : 'POSSIBLE',
+        evidence: ['Déficit térmico severo cuando supera la capacidad de compensación del throttling.'],
       },
     ];
 
@@ -228,7 +257,7 @@ export class ThermalCausalityEngine {
     const causalChain = [
       {
         step: 1,
-        stage: 'DISEÑO TÉRMICO SUBDIMENSIONADO',
+        stage: coolingHeadroomW === null ? 'ESPECIFICACIÓN TÉRMICA PENDIENTE (UNKNOWN)' : 'DISEÑO TÉRMICO Y DISIPACIÓN BASE',
         description: primaryRootCause.description,
         nodeKind: 'ROOT_CAUSE' as const,
       },
@@ -394,19 +423,31 @@ export class ThermalCausalityEngine {
     }
 
     // Prevention Roadmap ("¿CÓMO EVITAMOS QUE VUELVA A PASAR?")
+    const needCoolerUpgrade = coolingHeadroomW !== null && coolingHeadroomW < 20;
+    const needMoreFans = fanCount !== null && fanCount < 3;
     const preventionRoadmap = [
       {
-        action: coolingHeadroomW < 20 ? 'Actualizar a disipador de doble torre (Dual Tower) o AIO 240/360mm' : 'Reemplazar pasta térmica por compuesto cerámico de 12.5 W/m-K',
+        action: coolingHeadroomW === null
+          ? 'Registrar modelo y capacidad TDP de disipador/CPU para calcular el margen térmico real'
+          : needCoolerUpgrade
+          ? 'Actualizar a disipador de doble torre (Dual Tower) o AIO 240/360mm'
+          : 'Reemplazar pasta térmica por compuesto cerámico de 12.5 W/m-K',
         priority: 'CRITICAL' as const,
-        expectedDeltaC: coolingHeadroomW < 20 ? '-14°C a -20°C bajo carga plena' : '-6°C a -10°C',
-        estimatedCostUsd: coolingHeadroomW < 20 ? 45 : 8,
-        rationale: 'Restaura el margen térmico positivo del silicio sobre el disipador.',
+        expectedDeltaC: needCoolerUpgrade ? '-14°C a -20°C bajo carga plena' : '-6°C a -10°C',
+        estimatedCostUsd: needCoolerUpgrade ? 45 : coolingHeadroomW === null ? 0 : 8,
+        rationale: coolingHeadroomW === null
+          ? 'Sin TDP o capacidad nominal del cooler declarados no es posible determinar si existe déficit térmico.'
+          : 'Restaura el margen térmico positivo del silicio sobre el disipador.',
       },
       {
-        action: fanCount < 3 ? 'Instalar 2 ventiladores frontales PWM de 120mm para presión positiva' : 'Invertir ventilador trasero a orientación de extracción directa',
+        action: fanCount === null
+          ? 'Inspeccionar visualmente y registrar cantidad y tamaño de ventiladores del gabinete'
+          : needMoreFans
+          ? 'Instalar 2 ventiladores frontales PWM de 120mm para presión positiva'
+          : 'Invertir ventilador trasero a orientación de extracción directa',
         priority: 'HIGH' as const,
         expectedDeltaC: '-7°C a -12°C en temperatura interna de caja',
-        estimatedCostUsd: fanCount < 3 ? 18 : 0,
+        estimatedCostUsd: needMoreFans ? 18 : 0,
         rationale: 'Garantiza ingreso continuo de aire fresco desde el frente y expulsión del calor de la GPU.',
       },
       {
@@ -425,16 +466,26 @@ export class ThermalCausalityEngine {
       },
     ];
 
-    // Machine Health Model
-    let thermalHealthScore = 85;
-    if (coolingHeadroomW < -20) thermalHealthScore = 30;
-    else if (coolingHeadroomW < 0) thermalHealthScore = 50;
-    else if (coolingHeadroomW < 25) thermalHealthScore = 68;
+    // Machine Health Model (null when underlying physical parameters are UNKNOWN)
+    let thermalHealthScore: number | null = null;
+    if (coolingHeadroomW !== null) {
+      thermalHealthScore = 85;
+      if (coolingHeadroomW < -20) thermalHealthScore = 30;
+      else if (coolingHeadroomW < 0) thermalHealthScore = 50;
+      else if (coolingHeadroomW < 25) thermalHealthScore = 68;
 
-    if (isCaseRestrictive && fanCount <= 1) thermalHealthScore -= 15;
+      if (isCaseRestrictive && fanCount !== null && fanCount <= 1) {
+        thermalHealthScore -= 15;
+      }
+      thermalHealthScore = Math.max(20, Math.min(100, thermalHealthScore));
+    }
 
-    const currentHealthScore = Math.max(20, Math.min(100, thermalHealthScore + 5));
-    const powerHealthScore = Math.max(30, Math.min(100, (machine.psu?.wattageW || 650) >= (cpuTdpW + gpuPowerW + 150) ? 90 : 60));
+    const currentHealthScore = thermalHealthScore !== null ? Math.max(20, Math.min(100, thermalHealthScore + 5)) : null;
+
+    const powerHealthScore =
+      psuWattageW !== null && cpuTdpW !== null && (gpuPowerW !== null || !isDedicatedGpu)
+        ? Math.max(30, Math.min(100, psuWattageW >= cpuTdpW + (gpuPowerW ?? 15) + 150 ? 90 : 60))
+        : null;
 
     return {
       machineId: machine.id,
@@ -446,23 +497,46 @@ export class ThermalCausalityEngine {
       causalChain,
       historicalTelemetryStatus: 'NOT_AVAILABLE_RECONSTRUCTED',
       reconstructionBasis: [
-        `TDP nominal CPU (${cpuTdpW}W) vs Capacidad Cooler (${coolerCapW}W).`,
-        `Carga térmica de GPU (${gpuPowerW}W) y factor de forma de gabinete.`,
-        `Conteo de ventiladores de chasis (${fanCount}) y patrón de flujo.`,
+        `TDP nominal CPU (${cpuTdpW !== null ? `${cpuTdpW}W` : 'UNKNOWN'}) vs Capacidad Cooler (${coolerCapW !== null ? `${coolerCapW}W` : 'UNKNOWN'}).`,
+        `Carga térmica de GPU (${gpuPowerW !== null ? `${gpuPowerW}W` : 'UNKNOWN'}) y gabinete (${hasCaseModel ? machine.chassis!.model : 'UNKNOWN'}).`,
+        `Conteo de ventiladores de chasis (${fanCount !== null ? fanCount : 'UNKNOWN'}) y fuente PSU (${psuWattageW !== null ? `${psuWattageW}W` : 'UNKNOWN'}).`,
       ],
       guidedInquiry,
       directedTests,
       preventionRoadmap,
       healthModel: {
         currentHealthScore,
-        thermalHealthScore: Math.max(20, Math.min(100, thermalHealthScore)),
+        thermalHealthScore,
         powerHealthScore,
         coolingHeadroomW,
-        upgradeHeadroom: coolingHeadroomW > 40 && fanCount >= 3 ? 'HIGH' : coolingHeadroomW > 10 ? 'MODERATE' : 'RESTRICTED',
-        workloadSuitability: thermalHealthScore >= 70 ? 'OPTIMAL' : thermalHealthScore >= 50 ? 'ACCEPTABLE' : 'THERMALLY_CHOKED',
-        longTermRisk: thermalHealthScore < 45 ? 'CRITICAL_DEGRADATION' : thermalHealthScore < 65 ? 'ELEVATED' : 'BALANCED_STABLE',
+        upgradeHeadroom:
+          coolingHeadroomW === null
+            ? 'UNKNOWN'
+            : coolingHeadroomW > 40 && (fanCount === null || fanCount >= 3)
+            ? 'HIGH'
+            : coolingHeadroomW > 10
+            ? 'MODERATE'
+            : 'RESTRICTED',
+        workloadSuitability:
+          thermalHealthScore === null
+            ? 'UNKNOWN'
+            : thermalHealthScore >= 70
+            ? 'OPTIMAL'
+            : thermalHealthScore >= 50
+            ? 'ACCEPTABLE'
+            : 'THERMALLY_CHOKED',
+        longTermRisk:
+          thermalHealthScore === null
+            ? 'UNKNOWN'
+            : thermalHealthScore < 45
+            ? 'CRITICAL_DEGRADATION'
+            : thermalHealthScore < 65
+            ? 'ELEVATED'
+            : 'BALANCED_STABLE',
         riskAnalysisNote:
-          thermalHealthScore < 60
+          thermalHealthScore === null
+            ? 'Métricas térmicas o de potencia en estado UNKNOWN. No se emite puntaje ni diagnóstico sobre valores inexistentes.'
+            : thermalHealthScore < 60
             ? 'Riesgo elevado de envejecimiento prematuro de soldaduras BGA y fatiga térmica en VRM debido a operación continuada al límite de disipación.'
             : 'Configuración térmicamente controlada con margen seguro para cargas de trabajo continuas.',
       },
@@ -481,65 +555,82 @@ export class ThermalCausalityEngine {
   }): PreBuildThermalRisk {
     const { cpu, cooling, case: caseItem, fans, gpu } = components;
 
-    const cpuTdpW = parseInt((cpu?.specsSummary.match(/(\d+)\s*W\s*TDP/i) || [])[1] || '65', 10);
-    const coolerCapW = parseInt((cooling?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '95', 10);
-    const gpuPowerW = parseInt((gpu?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '160', 10);
+    const cpuMatch = cpu?.specsSummary.match(/(\d+)\s*W\s*TDP/i);
+    const coolerMatch = cooling?.specsSummary.match(/(\d+)\s*W/i);
+    const gpuMatch = gpu?.specsSummary.match(/(\d+)\s*W/i);
+
+    const cpuTdpW = cpuMatch ? parseInt(cpuMatch[1], 10) : null;
+    const coolerCapW = coolerMatch ? parseInt(coolerMatch[1], 10) : null;
+    const gpuPowerW = gpuMatch ? parseInt(gpuMatch[1], 10) : null;
     const caseModel = caseItem?.model?.toLowerCase() || '';
 
     const isRestrictiveCase =
-      caseModel.includes('h510') ||
-      caseModel.includes('ciego') ||
-      caseModel.includes('solid') ||
-      caseModel.includes('genérico');
+      Boolean(caseModel) &&
+      (caseModel.includes('h510') ||
+        caseModel.includes('ciego') ||
+        caseModel.includes('solid') ||
+        caseModel.includes('genérico'));
 
-    const coolingHeadroomW = coolerCapW - cpuTdpW;
+    const coolingHeadroomW = coolerCapW !== null && cpuTdpW !== null ? coolerCapW - cpuTdpW : null;
     const bottlenecks: string[] = [];
     const recommendations: string[] = [];
 
     let isRisky = false;
-    let severity: PreBuildThermalRisk['severity'] = 'BALANCED_SAFE';
+    let severity: PreBuildThermalRisk['severity'] =
+      coolingHeadroomW === null ? 'UNKNOWN_INSUFFICIENT_DATA' : 'BALANCED_SAFE';
 
-    if (coolingHeadroomW < 0) {
-      isRisky = true;
-      severity = 'CRITICAL_RISK';
-      bottlenecks.push(`Cooler subdimensionado (${coolerCapW}W < ${cpuTdpW}W de CPU).`);
-      recommendations.push(`Elegir un disipador de mayor capacidad (mínimo ${cpuTdpW + 35}W TDP).`);
-    } else if (coolingHeadroomW < 25 && cpuTdpW >= 105) {
-      isRisky = true;
-      severity = 'HIGH_RISK';
-      bottlenecks.push(`Margen térmico muy estrecho (+${coolingHeadroomW}W) para un procesador de alto consumo.`);
-      recommendations.push('Recomendado disipador de doble torre o líquida 240mm para evitar throttling.');
+    if (coolingHeadroomW !== null && cpuTdpW !== null && coolerCapW !== null) {
+      if (coolingHeadroomW < 0) {
+        isRisky = true;
+        severity = 'CRITICAL_RISK';
+        bottlenecks.push(`Cooler subdimensionado (${coolerCapW}W < ${cpuTdpW}W de CPU).`);
+        recommendations.push(`Elegir un disipador de mayor capacidad (mínimo ${cpuTdpW + 35}W TDP).`);
+      } else if (coolingHeadroomW < 25 && cpuTdpW >= 105) {
+        isRisky = true;
+        severity = 'HIGH_RISK';
+        bottlenecks.push(`Margen térmico muy estrecho (+${coolingHeadroomW}W) para un procesador de alto consumo.`);
+        recommendations.push('Recomendado disipador de doble torre o líquida 240mm para evitar throttling.');
+      }
+    } else {
+      recommendations.push('Especificá el TDP nominal de la CPU y la capacidad en Watts del disipador para calcular el margen térmico.');
     }
 
-    if (isRestrictiveCase && gpuPowerW >= 220) {
+    if (isRestrictiveCase && gpuPowerW !== null && gpuPowerW >= 220) {
       isRisky = true;
       if (severity !== 'CRITICAL_RISK') severity = 'HIGH_RISK';
       bottlenecks.push(`Gabinete con flujo restringido alojando una GPU de ${gpuPowerW}W.`);
       recommendations.push('Seleccionar un gabinete con frontal Mesh para permitir entrada de aire frío.');
     }
 
-    if (!fans && gpuPowerW >= 200) {
+    if (!fans && gpuPowerW !== null && gpuPowerW >= 200) {
       bottlenecks.push('No se han especificado ventiladores de chasis adicionales.');
       recommendations.push('Incorporar al menos 2 ventiladores frontales y 1 trasero.');
     }
 
-    let airflowIndex = 75;
-    if (isRestrictiveCase) airflowIndex -= 30;
-    if (coolingHeadroomW < 0) airflowIndex -= 25;
-    if (gpuPowerW >= 250) airflowIndex -= 10;
-    airflowIndex = Math.max(15, Math.min(100, airflowIndex));
+    let airflowIndex: number | null = null;
+    if (coolingHeadroomW !== null) {
+      airflowIndex = 75;
+      if (isRestrictiveCase) airflowIndex -= 30;
+      if (coolingHeadroomW < 0) airflowIndex -= 25;
+      if (gpuPowerW !== null && gpuPowerW >= 250) airflowIndex -= 10;
+      airflowIndex = Math.max(15, Math.min(100, airflowIndex));
+    }
 
     return {
       isRisky,
       severity,
       title:
-        severity === 'CRITICAL_RISK'
+        severity === 'UNKNOWN_INSUFFICIENT_DATA'
+          ? 'MARGEN TÉRMICO PENDIENTE DE ESPECIFICACIÓN (UNKNOWN)'
+          : severity === 'CRITICAL_RISK'
           ? 'RIESGO TÉRMICO CRÍTICO DETECTADO EN EL DISEÑO'
           : severity === 'HIGH_RISK'
           ? 'ADVERTENCIA: MARGEN TÉRMICO CRÍTICAMENTE AJUSTADO'
           : 'DISEÑO TÉRMICO EN EQUILIBRIO',
       summary:
-        severity === 'CRITICAL_RISK'
+        severity === 'UNKNOWN_INSUFFICIENT_DATA'
+          ? 'Faltan datos nominales (TDP de CPU o capacidad en Watts del cooler) para emitir un cálculo térmico.'
+          : severity === 'CRITICAL_RISK'
           ? `La configuración es eléctricamente compatible, pero el disipador (${coolerCapW}W) no podrá sostener al procesador (${cpuTdpW}W). Provocará thermal throttling y posibles apagados.`
           : severity === 'HIGH_RISK'
           ? `El sistema funcionará, pero con poco margen de disipación ante cargas prolongadas de gaming o render.`

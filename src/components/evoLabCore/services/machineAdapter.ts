@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { Machine, EpistemicProvenance } from '../types';
+import { UserHardwarePassport } from '../../../types';
 import { WindowsDetectionService } from './windowsDetectionService';
 
 export class MachineAdapter {
@@ -165,10 +166,44 @@ export class MachineAdapter {
   /**
    * Adapts detected telemetry directly from EVO Local Agent response (127.0.0.1:43921 /v1/machine)
    * Converts the payload into a Canonical Machine with strict provenance and sources.
+   * Rejects error responses (401/503/error codes) and invalid payloads instead of fabricating AUTODETECT machines.
    */
   static fromAgentPayload(raw: any): Machine {
-    if (!raw || typeof raw !== 'object') {
-      return this.createBlankMachine('PC Sin Detectar');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error('AUTODETECTION_FAILED: El payload del agente está vacío o tiene formato inválido.');
+    }
+
+    if (
+      raw.error ||
+      raw.status === 'ERROR' ||
+      raw.status === 401 ||
+      raw.status === 403 ||
+      raw.status === 503 ||
+      raw.code === 'PLATFORM_NOT_SUPPORTED' ||
+      raw.code === 'UNAUTHORIZED_TOKEN' ||
+      raw.code === 'AUTODETECTION_FAILED' ||
+      raw.hardware === null
+    ) {
+      throw new Error(String(raw.message || raw.error || raw.code || 'AUTODETECTION_FAILED'));
+    }
+
+    const cpuModelRaw = raw.cpu?.name ?? raw.cpu?.model ?? raw.CPU?.Model ?? raw.CPU;
+    const hasCpu =
+      typeof cpuModelRaw === 'string' &&
+      cpuModelRaw.trim().length > 0 &&
+      cpuModelRaw.trim().toUpperCase() !== 'UNKNOWN';
+    const ramTotalNum = Number(raw.ram?.totalCapacityGB ?? raw.ram?.sizeGb ?? raw.RAM?.TotalGB ?? 0);
+    const hasRam = Number.isFinite(ramTotalNum) && ramTotalNum > 0;
+    const hasGpu = Array.isArray(raw.gpu)
+      ? raw.gpu.some((g: any) => typeof (g?.name ?? g?.model) === 'string' && (g.name ?? g.model).trim() !== '' && (g.name ?? g.model).trim().toUpperCase() !== 'UNKNOWN')
+      : Boolean(
+          typeof (raw.primaryGpu?.name ?? raw.primaryGpu?.model) === 'string' &&
+          (raw.primaryGpu.name ?? raw.primaryGpu.model).trim() !== '' &&
+          (raw.primaryGpu.name ?? raw.primaryGpu.model).trim().toUpperCase() !== 'UNKNOWN'
+        );
+
+    if (!hasCpu && !hasRam && !hasGpu) {
+      throw new Error('AUTODETECTION_FAILED: El payload del agente no contiene hardware identificable.');
     }
 
     // If agent already packaged structured machine inventory, format into canonical telemetry
@@ -180,8 +215,8 @@ export class MachineAdapter {
         Model: raw.cpu?.name || raw.cpu?.model || 'UNKNOWN',
         Cores: raw.cpu?.numberOfCores ?? raw.cpu?.cores ?? 0,
         LogicalProcessors: raw.cpu?.numberOfLogicalProcessors ?? raw.cpu?.threads ?? 0,
-        MaxClockMhz: raw.cpu?.maxClockSpeedMhz ?? raw.cpu?.maxClockMhz,
-        CurrentClockMhz: raw.cpu?.currentClockSpeedMhz ?? raw.cpu?.currentClockMhz,
+        MaxClockMhz: raw.cpu?.maxClockSpeedMhz ?? raw.cpu?.maxClockMhz ?? undefined,
+        CurrentClockMhz: raw.cpu?.currentClockSpeedMhz ?? raw.cpu?.currentClockMhz ?? undefined,
       },
       Motherboard: {
         Manufacturer: raw.motherboard?.manufacturer,
@@ -194,7 +229,7 @@ export class MachineAdapter {
         ReleaseDate: raw.bios?.releaseDate,
       },
       RAM: {
-        ModulesCount: raw.ram?.modulesCount || (Array.isArray(raw.ram?.modules) ? raw.ram.modules.length : 0),
+        ModulesCount: raw.ram?.modulesCount ?? (Array.isArray(raw.ram?.modules) ? raw.ram.modules.length : 0),
         TotalGB: raw.ram?.totalCapacityGB ?? raw.ram?.sizeGb ?? (
           Array.isArray(raw.ram?.modules)
             ? raw.ram.modules.reduce((sum: number, m: any) => sum + (m.capacityGB || m.capacityGb || m.sizeGb || 0), 0)
@@ -205,8 +240,8 @@ export class MachineAdapter {
               CapacityGB: m.capacityGB ?? m.capacityGb ?? m.sizeGb ?? 0,
               Manufacturer: m.manufacturer,
               PartNumber: m.partNumber,
-              ConfiguredClockMhz: m.configuredClockSpeedMhz ?? m.configuredClockMhz ?? m.speedMhz,
-              SpeedMhz: m.speedMhz ?? m.configuredClockSpeedMhz,
+              ConfiguredClockMhz: m.configuredClockSpeedMhz ?? m.configuredClockMhz ?? m.speedMhz ?? undefined,
+              SpeedMhz: m.speedMhz ?? m.configuredClockSpeedMhz ?? undefined,
               DeviceLocator: m.deviceLocator,
               BankLabel: m.bankLabel,
               SMBIOSMemoryType: m.smbiosMemoryType ?? m.SMBIOSMemoryType,
@@ -283,6 +318,85 @@ export class MachineAdapter {
       return this.createBlankMachine();
     }
     return WindowsDetectionService.buildMachineFromTelemetry(rawTelemetry);
+  }
+
+  /**
+   * Maps a canonical Machine entity into UserHardwarePassport without inventing missing fields.
+   */
+  static toHardwarePassport(machine: Machine): UserHardwarePassport {
+    const cores = machine.cpu.cores > 0 ? machine.cpu.cores : undefined;
+    const threads = machine.cpu.threads > 0 ? machine.cpu.threads : undefined;
+    const ramTotalGB = machine.ram.sizeGb > 0 ? machine.ram.sizeGb : undefined;
+    const ramClockMhz =
+      machine.ram.configuredSpeedMts > 0 ? machine.ram.configuredSpeedMts : undefined;
+    const ramSpdMhz =
+      machine.ram.spdSpeedMts && machine.ram.spdSpeedMts > 0
+        ? machine.ram.spdSpeedMts
+        : undefined;
+    const gpuVramGB = machine.gpu.vramGb > 0 ? machine.gpu.vramGb : undefined;
+    const displayHz =
+      machine.display?.refreshHz && machine.display.refreshHz > 0
+        ? machine.display.refreshHz
+        : undefined;
+
+    const cpuCoresLabel =
+      cores && threads
+        ? `${cores}c / ${threads}t`
+        : threads
+        ? `UNKNOWN físicos / ${threads} lógicos`
+        : cores
+        ? `${cores}c`
+        : undefined;
+
+    const validProvenances = new Set<NonNullable<UserHardwarePassport['provenance']>>([
+      'MEASURED',
+      'SYSTEM_REPORTED',
+      'DETECTED',
+      'BROWSER_REPORTED',
+      'ESTIMATED',
+      'SIMULATED',
+      'UNKNOWN',
+    ]);
+    const prov = validProvenances.has(
+      machine.overallProvenance as NonNullable<UserHardwarePassport['provenance']>
+    )
+      ? (machine.overallProvenance as NonNullable<UserHardwarePassport['provenance']>)
+      : 'UNKNOWN';
+
+    return {
+      cpuModel: machine.cpu.model !== 'UNKNOWN' ? machine.cpu.model : undefined,
+      cpuCores: cpuCoresLabel,
+      cores,
+      threads,
+      logicalProcessors: threads,
+      ramCapacityGb: ramTotalGB,
+      ramSizeGb: ramTotalGB,
+      ramTotalGB,
+      ramSpeedMhz: ramClockMhz,
+      ramConfiguredClockMhz: ramClockMhz,
+      ramSpdSpeedMhz: ramSpdMhz,
+      ramType: machine.ram.type !== 'UNKNOWN' ? machine.ram.type : 'UNKNOWN',
+      gpuModel: machine.gpu.model !== 'UNKNOWN' ? machine.gpu.model : undefined,
+      vramGb: gpuVramGB,
+      gpuVramGB,
+      storageType: machine.storage.type !== 'UNKNOWN' ? machine.storage.type : undefined,
+      storageModel:
+        machine.storage.model && machine.storage.model !== 'UNKNOWN'
+          ? machine.storage.model
+          : undefined,
+      displayHz,
+      osCaption:
+        machine.os?.name && machine.os.name !== 'UNKNOWN' ? machine.os.name : undefined,
+      osBuild:
+        machine.os?.build && machine.os.build !== 'UNKNOWN' ? machine.os.build : undefined,
+      osVersion:
+        machine.os?.version && machine.os.version !== 'UNKNOWN'
+          ? machine.os.version
+          : undefined,
+      capturedAt: machine.detectedAt || machine.updatedAt || new Date().toISOString(),
+      isVerified: prov === 'SYSTEM_REPORTED' || prov === 'MEASURED',
+      provenance: prov,
+    };
   }
 
   /**

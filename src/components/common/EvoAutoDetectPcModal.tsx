@@ -23,6 +23,8 @@ import {
 import { UserHardwarePassport } from '../../types';
 import { HardwareSensorService } from '../evoLabCore/services/hardwareSensorService';
 import { WindowsDetectionService } from '../evoLabCore/services/windowsDetectionService';
+import { MachineAdapter } from '../evoLabCore/services/machineAdapter';
+import { useEvoData } from '../../evoDataCore';
 import { useEvoAccess } from '../../auth/EvoAccessContext';
 import { Lock } from 'lucide-react';
 
@@ -38,10 +40,14 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
   onHardwareDetected,
 }) => {
   const { openUpgradeModal, isFreeUser } = useEvoAccess();
+  const evoData = useEvoData();
   const [copied, setCopied] = useState(false);
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
   const [zipDownloaded, setZipDownloaded] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
+  const [pairingCode, setPairingCode] = useState('');
+  const [isAgentSyncing, setIsAgentSyncing] = useState(false);
+  const [agentNotice, setAgentNotice] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<{
     CPU?: string;
@@ -57,35 +63,79 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
   const [successNotice, setSuccessNotice] = useState(false);
   const [isSamplingLive, setIsSamplingLive] = useState(false);
 
+  const handleAgentDetect = async () => {
+    setIsAgentSyncing(true);
+    setParseError(null);
+    setAgentNotice(null);
+    try {
+      if (pairingCode.trim()) {
+        const status = await evoData.pairAgent(pairingCode.trim());
+        if (status !== 'CONNECTED_PAIRED') {
+          setParseError('No se pudo emparejar con EVO Local Agent (verificá el código de 6 dígitos o que el agente esté corriendo en 127.0.0.1:43921).');
+          return;
+        }
+      } else {
+        await evoData.checkConnection();
+      }
+
+      const hwSnap = await evoData.getHardware({ forceRefresh: true });
+      if (hwSnap.error || !hwSnap.canonicalMachine) {
+        setParseError(
+          hwSnap.error
+            ? `EVO Local Agent respondió con error (${hwSnap.error}). Ejecutá START-EVO-AGENT.cmd en Windows e ingresá el código de emparejamiento si es necesario.`
+            : 'EVO Local Agent no devolvió un inventario de hardware válido.'
+        );
+        return;
+      }
+
+      const machine = hwSnap.canonicalMachine;
+      const newPassport = MachineAdapter.toHardwarePassport(machine);
+
+      setParsedData({
+        CPU: newPassport.cpuModel || 'UNKNOWN',
+        Cores: newPassport.cores,
+        Threads: newPassport.logicalProcessors,
+        GPU: newPassport.gpuModel || 'UNKNOWN',
+        VRAM_GB: newPassport.gpuVramGB,
+        RAM_GB: newPassport.ramTotalGB,
+        RAM_Speed: newPassport.ramConfiguredClockMhz,
+        RAM_Spd_Speed: newPassport.ramSpdSpeedMhz,
+        Provenance: newPassport.provenance || 'SYSTEM_REPORTED',
+      });
+
+      MachineAdapter.saveActiveMachine(machine);
+      localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
+      window.dispatchEvent(new Event('evo_hardware_updated'));
+
+      if (onHardwareDetected) {
+        onHardwareDetected(newPassport);
+      }
+      setAgentNotice('Hardware capturado directamente desde EVO Local Agent (WMI/CIM real).');
+      setSuccessNotice(true);
+    } catch (err: any) {
+      setParseError(err?.message || 'No se pudo consultar EVO Local Agent en 127.0.0.1:43921.');
+    } finally {
+      setIsAgentSyncing(false);
+    }
+  };
+
   const handleLiveBrowserDetect = async () => {
     setIsSamplingLive(true);
     setParseError(null);
+    setAgentNotice(null);
     try {
       const { report, machine } = await HardwareSensorService.sampleLiveSilicon();
-      const newPassport: UserHardwarePassport = {
-        cpuModel: report.cpu.inferredModel,
-        cpuCores: `${report.cpu.estimatedCores}c / ${report.cpu.logicalCores}t`,
-        ramSizeGb: report.memory.deviceMemoryGb,
-        ramSpeedMhz: report.memory.estimatedSpeedMts,
-        ramSpdSpeedMhz: report.memory.estimatedSpeedMts,
-        ramType: report.memory.type === 'UNKNOWN' ? 'DDR4' : report.memory.type,
-        gpuModel: report.gpu.cleanModel,
-        vramGb: report.gpu.estimatedVramGb,
-        storageType: 'NVMe M.2 SSD',
-        displayHz: report.display.refreshHz,
-        capturedAt: new Date().toISOString(),
-        provenance: 'DETECTED',
-      };
+      const newPassport = MachineAdapter.toHardwarePassport(machine);
 
       setParsedData({
         CPU: report.cpu.inferredModel,
-        Cores: report.cpu.estimatedCores,
-        Threads: report.cpu.logicalCores,
+        Cores: report.cpu.estimatedCores > 0 ? report.cpu.estimatedCores : undefined,
+        Threads: report.cpu.logicalCores > 0 ? report.cpu.logicalCores : undefined,
         GPU: report.gpu.cleanModel,
-        VRAM_GB: report.gpu.estimatedVramGb,
-        RAM_GB: report.memory.deviceMemoryGb,
-        RAM_Speed: report.memory.estimatedSpeedMts,
-        Provenance: 'DETECTED',
+        VRAM_GB: undefined,
+        RAM_GB: report.memory.deviceMemoryGb > 0 ? report.memory.deviceMemoryGb : undefined,
+        RAM_Speed: undefined,
+        Provenance: 'BROWSER_REPORTED',
       });
 
       localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
@@ -99,7 +149,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
       setSuccessNotice(true);
     } catch (err: any) {
       console.error('Error auto-detecting hardware:', err);
-      setParseError('No se pudo completar la telemetría en vivo del navegador. Podés utilizar el script PowerShell abajo.');
+      setParseError('No se pudo completar la telemetría del navegador. Usá EVO Local Agent o el script PowerShell abajo.');
     } finally {
       setIsSamplingLive(false);
     }
@@ -161,25 +211,8 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
       // Construct legitimate Machine with zero fake defaults
       const machine = WindowsDetectionService.buildMachineFromTelemetry(parsed);
 
-      // Create hardware passport matching detected machine exactly
-      const newPassport: UserHardwarePassport = {
-        cpuModel: machine.cpu.model,
-        cpuCores: `${machine.cpu.cores}c / ${machine.cpu.threads}t`,
-        cores: machine.cpu.cores,
-        threads: machine.cpu.threads,
-        ramCapacityGb: machine.ram.sizeGb,
-        ramSizeGb: machine.ram.sizeGb,
-        ramSpeedMhz: machine.ram.configuredSpeedMts,
-        ramSpdSpeedMhz: machine.ram.spdSpeedMts,
-        ramType: machine.ram.type,
-        gpuModel: machine.gpu.model,
-        vramGb: machine.gpu.vramGb > 0 ? machine.gpu.vramGb : undefined,
-        storageType: machine.storage.type !== 'UNKNOWN' ? machine.storage.type : undefined,
-        storageModel: machine.storage.model !== 'UNKNOWN' ? machine.storage.model : undefined,
-        displayHz: machine.display?.refreshHz && machine.display.refreshHz > 0 ? machine.display.refreshHz : undefined,
-        capturedAt: new Date().toISOString(),
-        provenance: 'SYSTEM_REPORTED',
-      };
+      // Create unified hardware passport matching detected machine strictly
+      const newPassport = MachineAdapter.toHardwarePassport(machine);
 
       // Save to localStorage
       try {
@@ -247,7 +280,52 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* OPTION 1: INSTANT LIVE BROWSER SILICON SENSOR (1-CLICK) */}
+          {/* OPTION 0: EVO LOCAL AGENT LIVE SYNC */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-purple-950/40 via-indigo-950/30 to-[#0e1219] border border-purple-500/40 shadow-xl space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <span className="text-[10px] font-bold text-purple-300 uppercase tracking-wider block">
+                  OPCIÓN PRO // EVO LOCAL AGENT (127.0.0.1:43921)
+                </span>
+                <h3 className="font-display font-black text-sm sm:text-base text-white uppercase">
+                  SINCRONIZAR CON AGENTE LOCAL WINDOWS (WMI + TELEMETRÍA)
+                </h3>
+              </div>
+              <span className={`px-2 py-0.5 rounded text-[9px] font-bold border ${
+                evoData.monitorState.agentStatus === 'CONNECTED_PAIRED'
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                  : 'bg-zinc-900 text-zinc-400 border-zinc-700'
+              }`}>
+                {evoData.monitorState.agentStatus === 'CONNECTED_PAIRED' ? 'AGENTE CONECTADO' : 'AGENTE DESCONECTADO'}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-300 font-sans-editorial leading-relaxed">
+              Lee inventario WMI/CIM real (CPU, núcleos físicos, placa madre, velocidad RAM, VRAM, discos y SO) con procedencia <code className="text-purple-300 font-mono">SYSTEM_REPORTED</code>. Si aún no emparejaste la sesión, ingresá el código de 6 dígitos que muestra el agente.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={pairingCode}
+                onChange={(e) => setPairingCode(e.target.value)}
+                placeholder="Código de emparejamiento (opcional si ya conectaste)"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#080a0d] border border-zinc-800 focus:border-purple-400 text-xs text-white placeholder-zinc-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAgentDetect}
+                disabled={isAgentSyncing}
+                className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-black font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {isAgentSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
+                <span>{pairingCode.trim() ? 'EMPAREJAR Y DETECTAR' : 'CAPTURAR DESDE AGENTE'}</span>
+              </button>
+            </div>
+            {agentNotice && (
+              <div className="text-[11px] text-emerald-300 font-mono">{agentNotice}</div>
+            )}
+          </div>
+
+          {/* OPTION 1: INSTANT LIVE BROWSER SILICON SENSOR (LIMITADO) */}
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-cyan-950/30 to-[#0e1219] border border-emerald-500/50 shadow-xl space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -256,21 +334,21 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">
-                    OPCIÓN INMEDIATA // EN VIVO (1 CLIC)
+                    OPCIÓN INMEDIATA // NAVEGADOR (BROWSER_REPORTED)
                   </span>
                   <h3 className="font-display font-black text-sm sm:text-base text-white uppercase">
-                    DETECTAR SILICIO EN ESTE NAVEGADOR
+                    DETECTAR LO EXPUESTO POR ESTE NAVEGADOR
                   </h3>
                 </div>
               </div>
 
-              <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                100% CERO COMANDOS
+              <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                DATOS PARCIALES WEB
               </span>
             </div>
 
             <p className="text-[11px] text-zinc-300 font-sans-editorial leading-relaxed">
-              Lee directamente la GPU física via WebGL (<code className="text-emerald-300 font-mono">WEBGL_debug_renderer_info</code>), núcleos concurrentes de la CPU (<code className="text-emerald-300 font-mono">hardwareConcurrency</code>), memoria, resolución y tasa real de refresco de pantalla.
+              Lee GPU via WebGL (<code className="text-emerald-300 font-mono">WEBGL_debug_renderer_info</code>), hilos lógicos (<code className="text-emerald-300 font-mono">hardwareConcurrency</code>), <code className="text-emerald-300 font-mono">deviceMemory</code> (tope del navegador 8 GB) y pantalla. Los campos no expuestos por el navegador quedan marcados como <code className="text-amber-300 font-mono">UNKNOWN</code>.
             </p>
 
             <button
@@ -287,7 +365,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
               ) : (
                 <>
                   <Zap className="w-4 h-4 fill-current" />
-                  <span>DETECTAR HARDWARE EN VIVO AHORA</span>
+                  <span>DETECTAR DESDE NAVEGADOR (BROWSER_REPORTED)</span>
                 </>
               )}
             </button>
@@ -474,7 +552,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
                     {parsedData.CPU || 'N/A'}
                   </div>
                   <div className="text-[10px] text-amber-400 mt-0.5">
-                    {parsedData.Cores}c / {parsedData.Threads}t
+                    {parsedData.Cores ? `${parsedData.Cores}c / ${parsedData.Threads || parsedData.Cores}t` : parsedData.Threads ? `Físicos: UNKNOWN / ${parsedData.Threads}t` : 'Cores/Threads: UNKNOWN'}
                   </div>
                 </div>
 
@@ -484,10 +562,10 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
                     <span>GRÁFICA (GPU)</span>
                   </div>
                   <div className="font-bold text-white text-xs truncate mt-0.5" title={parsedData.GPU}>
-                    {parsedData.GPU || 'N/A'}
+                    {parsedData.GPU || 'UNKNOWN'}
                   </div>
                   <div className="text-[10px] text-cyan-400 mt-0.5">
-                    {parsedData.VRAM_GB ? `${parsedData.VRAM_GB} GB VRAM` : 'Integrada / N/A'}
+                    {parsedData.VRAM_GB ? `${parsedData.VRAM_GB} GB VRAM` : 'VRAM: UNKNOWN'}
                   </div>
                 </div>
 
@@ -497,10 +575,10 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
                     <span>MEMORIA RAM</span>
                   </div>
                   <div className="font-bold text-white text-xs truncate mt-0.5">
-                    {parsedData.RAM_GB ? `${parsedData.RAM_GB} GB Total` : 'N/A'}
+                    {parsedData.RAM_GB ? `${parsedData.RAM_GB} GB Total` : 'UNKNOWN'}
                   </div>
                   <div className="text-[10px] text-emerald-400 mt-0.5">
-                    {parsedData.RAM_Speed ? `${parsedData.RAM_Speed} MT/s` : 'Frecuencia JEDEC'}
+                    {parsedData.RAM_Speed ? `${parsedData.RAM_Speed} MT/s` : 'Frecuencia: UNKNOWN'}
                   </div>
                 </div>
               </div>

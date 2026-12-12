@@ -260,8 +260,8 @@ export class HardwareSensorService {
       updatedAt: new Date().toISOString(),
       isDetected: true,
       detectedAt: new Date().toISOString(),
-      overallProvenance: 'DETECTED',
-      notes: `Telemetría física en navegador: ${logicalCores} hilos CPU, ${deviceMem}GB RAM, ${cleanGpuModel} (${rawRenderer}), pantalla ${screenWidth}x${screenHeight}@${refreshHz}Hz. Componentes internos sin telemetría web marcados estrictamente como UNKNOWN.`,
+      overallProvenance: 'BROWSER_REPORTED',
+      notes: `Telemetría limitada del navegador (BROWSER_REPORTED): ${logicalCores > 0 ? `${logicalCores} hilos CPU` : 'hilos UNKNOWN'}, ${deviceMem > 0 ? `${deviceMem}GB RAM (deviceMemory con tope de navegador)` : 'RAM UNKNOWN'}, ${cleanGpuModel} (${rawRenderer}), pantalla ${screenWidth}x${screenHeight}@${refreshHz}Hz. Componentes internos sin WMI/Agente marcados estrictamente como UNKNOWN.`,
       motherboard: {
         model: 'UNKNOWN',
         socket: 'UNKNOWN',
@@ -278,21 +278,21 @@ export class HardwareSensorService {
         threads: logicalCores,
         tdpW: 0, // UNKNOWN sin telemetría WMI/CIM directa
         hasIGPU: !isDedicatedGpu,
-        provenance: 'DETECTED',
+        provenance: logicalCores > 0 ? 'BROWSER_REPORTED' : 'UNKNOWN',
       },
       ram: {
         sizeGb: deviceMem,
         configuredSpeedMts: 0, // UNKNOWN en navegador
         type: 'UNKNOWN',
         channels: 0, // Regla 4: No derivar canales
-        provenance: 'DETECTED',
+        provenance: deviceMem > 0 ? 'BROWSER_REPORTED' : 'UNKNOWN',
       },
       gpu: {
         model: cleanGpuModel,
         vramGb: 0, // Regla crítica: WebGL no reporta VRAM confiable -> UNKNOWN
         isDedicated: isDedicatedGpu,
         powerW: 0, // UNKNOWN sin ficha técnica verificada
-        provenance: 'DETECTED',
+        provenance: cleanGpuModel !== 'UNKNOWN' ? 'BROWSER_REPORTED' : 'UNKNOWN',
       },
       storage: {
         model: 'UNKNOWN',

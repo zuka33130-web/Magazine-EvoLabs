@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { EvoLabCoreBottleneckView } from '../evoLabCore/views/EvoLabCoreBottleneckView';
 import { Machine } from '../evoLabCore/types';
+import { MachineAdapter } from '../evoLabCore/services/machineAdapter';
 import { Target, ArrowLeft } from 'lucide-react';
 
 interface EvoBottleneckSimulatorViewProps {
@@ -8,73 +9,13 @@ interface EvoBottleneckSimulatorViewProps {
   initialMachine?: Machine;
 }
 
-const DEFAULT_BOTTLENECK_MACHINE: Machine = {
-  id: 'evo-bottleneck-machine-01',
-  alias: 'ESTACIÓN DE PRUEBA // ANÁLISIS DE CUELLO DE BOTELLA',
-  name: 'ESTACIÓN DE PRUEBA // ANÁLISIS DE CUELLO DE BOTELLA',
-  machineType: 'CUSTOM_DESKTOP',
-  isDetected: false,
-  overallProvenance: 'USER_ENTERED',
-  motherboard: {
-    model: 'ASUS ROG Strix B650-E Gaming WiFi',
-    socket: 'AM5',
-    chipset: 'B650E',
-    ramSlots: 4,
-    ramType: 'DDR5',
-    pcieGen: 'PCIe 5.0',
-    formFactor: 'ATX',
-    provenance: 'USER_ENTERED',
-  },
-  cpu: {
-    model: 'AMD Ryzen 7 7800X3D',
-    socket: 'AM5',
-    cores: 8,
-    threads: 16,
-    baseClockGhz: 4.2,
-    boostClockGhz: 5.0,
-    tdpW: 120,
-    hasIGPU: true,
-    provenance: 'USER_ENTERED',
-  },
-  ram: {
-    sizeGb: 32,
-    configuredSpeedMts: 6000,
-    type: 'DDR5',
-    channels: 2,
-    provenance: 'USER_ENTERED',
-  },
-  gpu: {
-    model: 'NVIDIA GeForce RTX 4070 Super',
-    vramGb: 12,
-    isDedicated: true,
-    powerW: 220,
-    provenance: 'USER_ENTERED',
-  },
-  storage: {
-    type: 'NVMe M.2',
-    capacityGb: 2000,
-    model: 'Samsung 990 PRO 2TB',
-    provenance: 'USER_ENTERED',
-  },
-  psu: {
-    wattageW: 850,
-    rating: '80+ Gold',
-    provenance: 'USER_ENTERED',
-  },
-  cooling: {
-    model: 'DeepCool AK620 Digital',
-    type: 'Air Tower',
-    tdpCapacityW: 260,
-    provenance: 'USER_ENTERED',
-  },
-  workloadTargets: [],
-};
-
 export const EvoBottleneckSimulatorView: React.FC<EvoBottleneckSimulatorViewProps> = ({
   onReturnToTools,
   initialMachine,
 }) => {
-  const [machine, setMachine] = useState<Machine>(initialMachine || DEFAULT_BOTTLENECK_MACHINE);
+  const [machine] = useState<Machine>(
+    initialMachine || MachineAdapter.loadExistingMachine()
+  );
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8 font-mono-tech select-none">
@@ -112,7 +53,7 @@ export const EvoBottleneckSimulatorView: React.FC<EvoBottleneckSimulatorViewProp
             machine={machine}
             onNavigateHome={onReturnToTools}
             onChangeMachineRequested={() => {
-              // Can toggle or notify
+              window.dispatchEvent(new CustomEvent('evo_open_autodetect'));
             }}
           />
         </div>

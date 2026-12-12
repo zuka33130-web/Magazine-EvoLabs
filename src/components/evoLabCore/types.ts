@@ -494,13 +494,13 @@ export interface ThermalCausalReport {
     rationale: string;
   }[];
   healthModel: {
-    currentHealthScore: number; // 0-100
-    thermalHealthScore: number; // 0-100
-    powerHealthScore: number; // 0-100
-    coolingHeadroomW: number; // in watts
-    upgradeHeadroom: 'HIGH' | 'MODERATE' | 'RESTRICTED' | 'EXHAUSTED';
-    workloadSuitability: 'OPTIMAL' | 'ACCEPTABLE' | 'THERMALLY_CHOKED';
-    longTermRisk: 'CRITICAL_DEGRADATION' | 'ELEVATED' | 'BALANCED_STABLE' | 'EXCELLENT';
+    currentHealthScore: number | null; // 0-100 or null when UNKNOWN
+    thermalHealthScore: number | null; // 0-100 or null when UNKNOWN
+    powerHealthScore: number | null; // 0-100 or null when UNKNOWN
+    coolingHeadroomW: number | null; // in watts or null when UNKNOWN
+    upgradeHeadroom: 'HIGH' | 'MODERATE' | 'RESTRICTED' | 'EXHAUSTED' | 'UNKNOWN';
+    workloadSuitability: 'OPTIMAL' | 'ACCEPTABLE' | 'THERMALLY_CHOKED' | 'UNKNOWN';
+    longTermRisk: 'CRITICAL_DEGRADATION' | 'ELEVATED' | 'BALANCED_STABLE' | 'EXCELLENT' | 'UNKNOWN';
     riskAnalysisNote: string;
   };
 }

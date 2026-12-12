@@ -191,6 +191,11 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
    * - No VRAM guessing if AdapterRAM is <=0 or >64GB (remains UNKNOWN)
    * - All real fields marked SYSTEM_REPORTED
    */
+  private static positiveNumberOrNull(val: unknown): number | null {
+    const num = typeof val === 'number' ? val : typeof val === 'string' && val.trim() ? Number(val) : NaN;
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }
+
   private transformRawWmiToMachine(raw: any): AgentMachineInventoryResponse {
     const timestamp = new Date().toISOString();
     const machineId = `MCH-WIN-AGENT-${Date.now()}`;
@@ -198,10 +203,10 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
     // 1. CPU (Win32_Processor)
     const rawCpu = raw.Processor || {};
     const cpuName = (rawCpu.Name || '').trim() || 'UNKNOWN';
-    const cpuCores = typeof rawCpu.NumberOfCores === 'number' ? rawCpu.NumberOfCores : 0;
-    const cpuThreads = typeof rawCpu.NumberOfLogicalProcessors === 'number' ? rawCpu.NumberOfLogicalProcessors : 0;
-    const maxClockSpeedMhz = typeof rawCpu.MaxClockSpeed === 'number' ? rawCpu.MaxClockSpeed : 0;
-    const currentClockSpeedMhz = typeof rawCpu.CurrentClockSpeed === 'number' ? rawCpu.CurrentClockSpeed : 0;
+    const cpuCores = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.NumberOfCores);
+    const cpuThreads = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.NumberOfLogicalProcessors);
+    const maxClockSpeedMhz = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.MaxClockSpeed);
+    const currentClockSpeedMhz = WindowsInventoryCollector.positiveNumberOrNull(rawCpu.CurrentClockSpeed);
 
     const cpuInventory: WindowsProcessorInventory = {
       name: cpuName,
@@ -248,9 +253,11 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
 
     let totalCapacityBytes = 0;
     const memoryModules: WindowsPhysicalMemoryModule[] = rawMemList.map((m: any) => {
-      const capBytes = typeof m.Capacity === 'number' ? m.Capacity : parseInt(m.Capacity || '0', 10);
-      totalCapacityBytes += capBytes;
-      const capGB = Number((capBytes / (1024 * 1024 * 1024)).toFixed(2));
+      const capBytes = WindowsInventoryCollector.positiveNumberOrNull(m.Capacity);
+      if (capBytes !== null) {
+        totalCapacityBytes += capBytes;
+      }
+      const capGB = capBytes !== null ? Number((capBytes / (1024 * 1024 * 1024)).toFixed(2)) : null;
 
       const rawSmbios = m.SMBIOSMemoryType !== undefined && m.SMBIOSMemoryType !== null ? m.SMBIOSMemoryType : undefined;
       const smbiosType = typeof rawSmbios === 'number' ? rawSmbios : (rawSmbios ? parseInt(rawSmbios, 10) : undefined);
@@ -270,21 +277,22 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
         capacityGB: capGB,
         manufacturer: (m.Manufacturer || '').trim() || undefined,
         partNumber: (m.PartNumber || '').trim() || undefined,
-        configuredClockSpeedMhz: m.ConfiguredClockSpeed || undefined,
-        speedMhz: m.Speed || undefined,
+        configuredClockSpeedMhz: WindowsInventoryCollector.positiveNumberOrNull(m.ConfiguredClockSpeed),
+        speedMhz: WindowsInventoryCollector.positiveNumberOrNull(m.Speed),
         deviceLocator: (m.DeviceLocator || '').trim() || undefined,
         bankLabel: (m.BankLabel || '').trim() || undefined,
         smbiosMemoryType: smbiosType,
         memoryTypeStr: moduleTypeStr,
-        provenance: capBytes > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: capBytes !== null ? 'SYSTEM_REPORTED' : 'UNKNOWN',
       };
     });
 
-    // Total RAM = suma exacta de módulos reportados
-    const totalCapacityGB = Number((totalCapacityBytes / (1024 * 1024 * 1024)).toFixed(2));
+    // Total RAM = suma exacta de módulos reportados (o null si no fue medido)
+    const hasReportedRam = totalCapacityBytes > 0;
+    const totalCapacityGB = hasReportedRam ? Number((totalCapacityBytes / (1024 * 1024 * 1024)).toFixed(2)) : null;
     const firstModule = memoryModules[0];
-    const configuredSpeedMhz = firstModule?.configuredClockSpeedMhz || firstModule?.speedMhz || 0;
-    const spdSpeedMhz = firstModule?.speedMhz || configuredSpeedMhz;
+    const configuredSpeedMhz = firstModule?.configuredClockSpeedMhz ?? firstModule?.speedMhz ?? null;
+    const spdSpeedMhz = firstModule?.speedMhz ?? configuredSpeedMhz ?? null;
 
     // Tipo DDR: usar SMBIOSMemoryType cuando exista. NO inferir DDR por velocidad.
     const detectedType = memoryModules.find((m) => m.memoryTypeStr && m.memoryTypeStr !== 'UNKNOWN')?.memoryTypeStr;
@@ -294,16 +302,16 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       detectedType === 'DDR3' ? 'DDR3' : 'UNKNOWN';
 
     const memoryInventory: WindowsMemoryInventory = {
-      totalCapacityBytes,
+      totalCapacityBytes: hasReportedRam ? totalCapacityBytes : null,
       totalCapacityGB,
       modulesCount: memoryModules.length,
       modules: memoryModules,
       configuredSpeedMhz,
       spdSpeedMhz,
-      // NO asumir Dual Channel por cantidad de módulos: 0 (UNKNOWN)
-      channels: 0,
+      // NO asumir Dual Channel por cantidad de módulos: null (UNKNOWN)
+      channels: null,
       type: ramType,
-      provenance: totalCapacityGB > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      provenance: hasReportedRam ? 'SYSTEM_REPORTED' : 'UNKNOWN',
     };
 
     // 5. Video Controllers (Win32_VideoController)
@@ -430,11 +438,11 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       network: netItems,
       os: osInventory,
 
-      // Strictly UNKNOWN for non-software-detectable hardware
+      // Strictly UNKNOWN (null) for non-software-detectable hardware
       psu: {
         status: 'UNKNOWN',
         reason: 'La fuente de alimentación (PSU) no expone telemetría de software vía WMI.',
-        wattageW: 0,
+        wattageW: null,
         rating: 'UNKNOWN',
         provenance: 'UNKNOWN',
       },
@@ -442,7 +450,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
         status: 'UNKNOWN',
         reason: 'El disipador/cooler de CPU no expone especificaciones físicas por WMI.',
         type: 'UNKNOWN',
-        tdpCapacityW: 0,
+        tdpCapacityW: null,
         provenance: 'UNKNOWN',
       },
       chassis: {
@@ -455,8 +463,8 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       fans: {
         status: 'UNKNOWN',
         reason: 'Los ventiladores de chasis no están censados vía WMI sin controladores propietarios.',
-        count: 0,
-        sizeMm: 0,
+        count: null,
+        sizeMm: null,
         provenance: 'UNKNOWN',
       },
 
@@ -472,13 +480,13 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
           'Win32_NetworkAdapter',
           'Win32_OperatingSystem',
         ],
-        unknownSubsystems: ['PSU (0W)', 'Cooling (UNKNOWN)', 'Chassis (UNKNOWN)', 'Fans (0)', 'RAM Channels (0)'],
+        unknownSubsystems: ['PSU (null)', 'Cooling (UNKNOWN)', 'Chassis (UNKNOWN)', 'Fans (null)', 'RAM Channels (null)'],
         rulesSummary: [
-          'NO se infieren fuentes de alimentación (PSU = 0W UNKNOWN)',
-          'NO se infieren sistemas de refrigeración (Cooler = UNKNOWN)',
+          'NO se infieren fuentes de alimentación (PSU wattageW = null, UNKNOWN)',
+          'NO se infieren sistemas de refrigeración (Cooler tdpCapacityW = null, UNKNOWN)',
           'NO se infiere gabinete / chassis (Case = UNKNOWN)',
-          'NO se infieren ventiladores (Fans = 0 UNKNOWN)',
-          'NO se infieren canales de memoria desde cantidad de módulos (Channels = 0 UNKNOWN)',
+          'NO se infieren ventiladores (Fans count/sizeMm = null, UNKNOWN)',
+          'NO se infieren canales de memoria desde cantidad de módulos (Channels = null, UNKNOWN)',
           'NO se inventa VRAM si AdapterRAM es nula o no confiable (>64GB)',
           'NO se inventa chipset de placa base si no viene reportado',
         ],
