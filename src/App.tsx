@@ -60,6 +60,7 @@ import { CheckCircle2, X, History, ArrowLeft } from 'lucide-react';
 import { useEvoAuth } from './auth/EvoAuthProvider';
 import { EvoAuthModal } from './components/auth/EvoAuthModal';
 import { useEvoAccess, EvoAccessProvider } from './auth/EvoAccessContext';
+import { EvoDataProvider } from './evoDataCore';
 import { EvoContentGate } from './components/common/EvoContentGate';
 import {
   TutorEvoProvider,
@@ -2584,45 +2585,47 @@ export default function App() {
   };
 
   return (
-    <EvoAccessProvider onNavigateToPlans={handleNavigateToPlans}>
-      {!showPrivateApp ? (
-        <>
-          <PublicShell
-            initialSection={publicSection}
-            onEnterPrivateApp={() => {
-              handleRequestPrivateAccess();
-            }}
-            onNavigateTarget={(target) => {
-              setPendingPublicTarget(target);
-              handleRequestPrivateAccess();
-            }}
-          />
-          <EvoAuthModal
-            isOpen={isAuthGateOpen}
-            onClose={() => {
-              setIsAuthGateOpen(false);
-            }}
-            targetLabel={getTargetFriendlyLabel(pendingPublicTarget)}
-            onVerifiedSuccess={() => {
-              setIsAuthGateOpen(false);
-              setIsAppMode(true);
-            }}
-          />
-        </>
-      ) : (
-        <TutorEvoProvider>
-          <AppContent
-            initialPendingTarget={pendingPublicTarget}
-            onClearPendingTarget={() => setPendingPublicTarget(null)}
-            onReturnToPublic={() => {
-              setPublicSection('inicio');
-              setIsAppMode(false);
-              setPendingPublicTarget(null);
-            }}
-            onNavigateToPlans={handleNavigateToPlans}
-          />
-        </TutorEvoProvider>
-      )}
-    </EvoAccessProvider>
+    <EvoDataProvider>
+      <EvoAccessProvider onNavigateToPlans={handleNavigateToPlans}>
+        {!showPrivateApp ? (
+          <>
+            <PublicShell
+              initialSection={publicSection}
+              onEnterPrivateApp={() => {
+                handleRequestPrivateAccess();
+              }}
+              onNavigateTarget={(target) => {
+                setPendingPublicTarget(target);
+                handleRequestPrivateAccess();
+              }}
+            />
+            <EvoAuthModal
+              isOpen={isAuthGateOpen}
+              onClose={() => {
+                setIsAuthGateOpen(false);
+              }}
+              targetLabel={getTargetFriendlyLabel(pendingPublicTarget)}
+              onVerifiedSuccess={() => {
+                setIsAuthGateOpen(false);
+                setIsAppMode(true);
+              }}
+            />
+          </>
+        ) : (
+          <TutorEvoProvider>
+            <AppContent
+              initialPendingTarget={pendingPublicTarget}
+              onClearPendingTarget={() => setPendingPublicTarget(null)}
+              onReturnToPublic={() => {
+                setPublicSection('inicio');
+                setIsAppMode(false);
+                setPendingPublicTarget(null);
+              }}
+              onNavigateToPlans={handleNavigateToPlans}
+            />
+          </TutorEvoProvider>
+        )}
+      </EvoAccessProvider>
+    </EvoDataProvider>
   );
 }

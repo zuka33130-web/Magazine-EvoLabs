@@ -53,10 +53,26 @@ import {
 } from '../engine/types';
 import { SimulatedMonitorScreen } from '../components/SimulatedMonitorScreen';
 import {
-  EvoAgentClient,
   AgentHealth,
   AgentWindowsService
 } from '../../../../evoLabCore/services/evoAgentClient';
+import {
+  EvoDataCore,
+  type ServicesCategorySnapshot,
+} from '../../../../../evoDataCore';
+
+function mapServicesSnapshotToAgent(snapshot: ServicesCategorySnapshot): AgentWindowsService[] {
+  return snapshot.items.map((item) => ({
+    name: item.name,
+    displayName: item.displayName,
+    state: item.state.value ?? 'Unknown',
+    startMode: item.startMode.value ?? 'Unknown',
+    processId: item.processId.value ?? 0,
+    startName: item.startName.value ?? 'Unknown',
+    workingSetMb: item.workingSetMb.value ?? 0,
+    experimentAllowed: item.experimentAllowed,
+  }));
+}
 
 interface WindowsServicesTelemetryLabProps {
   isLocalAgentConnected?: boolean;
@@ -133,7 +149,8 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
   const checkAgentConnection = async () => {
     setIsCheckingAgent(true);
     try {
-      const health = await EvoAgentClient.pingAgent(1800);
+      await EvoDataCore.checkAgentConnection();
+      const health = EvoDataCore.getMonitorState().agentHealth;
       setAgentHealth(health);
       if (health && health.status === 'OK' && health.isWindows) {
         await loadRealServices();
@@ -145,16 +162,17 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
     }
   };
 
-  const loadRealServices = async () => {
+  const loadRealServices = async (forceRefresh = false) => {
     setIsLoadingRealServices(true);
     try {
-      const res = await EvoAgentClient.fetchWindowsServices();
-      if (res && res.services) {
-        setRealServices(res.services);
+      const snap = await EvoDataCore.getServices({ forceRefresh });
+      if (snap && snap.items.length > 0) {
+        const mapped = mapServicesSnapshotToAgent(snap);
+        setRealServices(mapped);
 
         setInitialRealStateMap((prev) => {
           const updated = { ...prev };
-          res.services.forEach((s) => {
+          mapped.forEach((s) => {
             const normalizedName = s.name.toLowerCase();
             if (!updated[normalizedName]) {
               updated[normalizedName] = s.state.toLowerCase() === 'running' ? 'RUNNING' : 'STOPPED';
@@ -163,12 +181,12 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
           return updated;
         });
 
-        if (res.experimentAllowlist && Array.isArray(res.experimentAllowlist)) {
-          setRealAllowlist(res.experimentAllowlist);
+        if (snap.experimentAllowlist && Array.isArray(snap.experimentAllowlist)) {
+          setRealAllowlist(snap.experimentAllowlist);
         }
       }
     } catch (err) {
-      console.error('Error fetching real services:', err);
+      console.error('Error fetching real services via EvoDataCore:', err);
     } finally {
       setIsLoadingRealServices(false);
     }
@@ -425,13 +443,13 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
     setActiveTestResult(null);
   };
 
-  // Rollback real service via Agent
+  // Rollback real service via EvoDataCore
   const handleRollbackRealService = async (serviceName: string) => {
     const initial = initialRealStateMap[serviceName.toLowerCase()] || 'RUNNING';
     const action = initial === 'RUNNING' ? 'START' : 'STOP';
 
     try {
-      const res = await EvoAgentClient.applyServiceExperiment(serviceName, action);
+      const res = await EvoDataCore.applyServiceExperiment(serviceName, action);
       if (res && res.success) {
         await loadRealServices();
         setTelemetryDelta(null);
@@ -478,7 +496,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
       );
       const ramBefore = targetSvc ? targetSvc.workingSetMb : 0;
 
-      const res = await EvoAgentClient.applyServiceExperiment(
+      const res = await EvoDataCore.applyServiceExperiment(
         pendingRealAction.serviceName,
         pendingRealAction.action
       );
@@ -486,8 +504,9 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
       if (res && res.success) {
         await loadRealServices();
 
-        const latestInventory = await EvoAgentClient.fetchWindowsServices();
-        const updatedSvc = latestInventory?.services?.find(
+        const latestSnap = await EvoDataCore.getServices();
+        const latestInventory = mapServicesSnapshotToAgent(latestSnap);
+        const updatedSvc = latestInventory.find(
           (s) => s.name.toLowerCase() === pendingRealAction.serviceName.toLowerCase()
         );
         const ramAfter = updatedSvc ? updatedSvc.workingSetMb : 0;

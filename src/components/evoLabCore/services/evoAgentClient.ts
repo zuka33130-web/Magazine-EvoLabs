@@ -294,6 +294,57 @@ export class EvoAgentClient {
   }
 
   /**
+   * Non-mutating fetch of raw /v1/machine payload for EVO DATA CORE normalization
+   */
+  public static async fetchMachineRaw(timeoutMs: number = 6000): Promise<any> {
+    const token = await this.ensureHandshake(Math.min(timeoutMs, 2000));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(`${this.AGENT_BASE_URL}/v1/machine`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'X-Evo-Agent-Token': token,
+        },
+        signal: controller.signal,
+      });
+      if (response.status === 401) {
+        this.resetSessionToken();
+        throw new Error('PAIRING_REQUIRED: sesión expirada o agente reiniciado.');
+      }
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || errorData.error || `MACHINE_HTTP_${response.status}`);
+      }
+      return await response.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Fetches agent capabilities metadata (/v1/capabilities)
+   */
+  public static async fetchCapabilities(timeoutMs: number = 2000): Promise<any | null> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(`${this.AGENT_BASE_URL}/v1/capabilities`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!response.ok) return null;
+      return await response.json();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Fetches real-time telemetry metrics
    */
   private static telemetryRequest: { promise: Promise<AgentLiveTelemetry>; controller: AbortController; users: Set<symbol> } | null = null;

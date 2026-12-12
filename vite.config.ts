@@ -68,6 +68,11 @@ export default defineConfig(() => {
         'components': path.resolve(__dirname, 'src/components'),
       },
     },
+    optimizeDeps: {
+      esbuildOptions: {
+        minify: true,
+      },
+    },
     server: {
       host: '0.0.0.0',
       port: 3000,

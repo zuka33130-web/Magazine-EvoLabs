@@ -173,8 +173,9 @@ type MainIntention =
 
 type LabSubTab = 'todos' | 'guiados' | 'simuladores' | 'experimentos' | 'casos';
 const EvoObservabilityCenter = lazy(() => import('../observability/EvoObservabilityCenter'));
+const EvoDataCoreMonitor = lazy(() => import('../observability/EvoDataCoreMonitor'));
 
-type DiagnoseSubTab = 'expedientes' | 'consola' | 'pcb' | 'sectores' | 'observability';
+type DiagnoseSubTab = 'expedientes' | 'consola' | 'pcb' | 'sectores' | 'observability' | 'datacore';
 
 const ToolMicrovisual: React.FC<{ toolId: string; actionKey: string; simpleName: string; accentColor: string }> = ({
   toolId,
@@ -441,7 +442,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   }, [activeIntention]);
 
   const hasSubView =
-    (activeIntention === 'diagnosticar' && diagnoseTab === 'observability') ||
+    (activeIntention === 'diagnosticar' && (diagnoseTab === 'observability' || diagnoseTab === 'datacore')) ||
     practiceLabId !== null ||
     selectedTomeProfile !== null ||
     selectedLevelNumber !== null ||
@@ -525,7 +526,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           setIsBuildArchitectOpen(false);
           return true;
         }
-        if (activeIntention === 'diagnosticar' && diagnoseTab === 'observability') {
+        if (activeIntention === 'diagnosticar' && (diagnoseTab === 'observability' || diagnoseTab === 'datacore')) {
           setDiagnoseTab('expedientes');
           return true;
         }
@@ -1660,15 +1661,28 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
             </button>
           </div>
 
-          <button type="button" onClick={() => setDiagnoseTab('observability')}
-            className="w-full text-left p-4 rounded-xl bg-[#19232d] border border-[#667e92] text-slate-100 hover:bg-[#243340] focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-300"
-            aria-expanded={diagnoseTab === 'observability'}>
-            <span className="block text-sm font-bold">EVO LIVE TELEMETRY PRO →</span>
-            <span className="block mt-1 text-xs text-slate-300">Observabilidad local · métricas, fuentes e integridad de medición</span>
-          </button>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <button type="button" onClick={() => setDiagnoseTab('observability')}
+              className="w-full text-left p-4 rounded-xl bg-[#19232d] border border-[#667e92] text-slate-100 hover:bg-[#243340] focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-300 cursor-pointer"
+              aria-expanded={diagnoseTab === 'observability'}>
+              <span className="block text-sm font-bold">EVO LIVE TELEMETRY PRO →</span>
+              <span className="block mt-1 text-xs text-slate-300">Observabilidad local · métricas, fuentes e integridad de medición</span>
+            </button>
+
+            <button type="button" onClick={() => setDiagnoseTab('datacore')}
+              className="w-full text-left p-4 rounded-xl bg-[#101926] border border-cyan-500/40 text-slate-100 hover:bg-[#162336] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 cursor-pointer"
+              aria-expanded={diagnoseTab === 'datacore'}>
+              <span className="block text-sm font-bold text-cyan-300">EVO DATA CORE MONITOR →</span>
+              <span className="block mt-1 text-xs text-slate-300">Núcleo centralizado · caché UTC, procedencia, campos UNKNOWN e inspector JSON</span>
+            </button>
+          </div>
           {diagnoseTab === 'observability' ? (
             <Suspense fallback={<p role="status">Cargando centro de observabilidad…</p>}>
               <EvoObservabilityCenter onBack={() => setDiagnoseTab('expedientes')} />
+            </Suspense>
+          ) : diagnoseTab === 'datacore' ? (
+            <Suspense fallback={<p role="status">Cargando EVO Data Core Monitor…</p>}>
+              <EvoDataCoreMonitor onBack={() => setDiagnoseTab('expedientes')} />
             </Suspense>
           ) : <>
           {/* Banner Principal: ACÁ NO SIMULAMOS. ACÁ ANALIZAMOS TU EQUIPO. */}

@@ -34,6 +34,7 @@ import { EvoVirtualAssemblyAnimation } from './components/EvoVirtualAssemblyAnim
 import { EvoLiveMachineBusDiagram } from './components/EvoLiveMachineBusDiagram';
 import { BaselineEngine, BaselineSnapshot } from './services/baselineEngine';
 import { TelemetryIntegrityService, LiveScanIntegrityResult } from './services/telemetryIntegrityService';
+import { EvoDataCore, captureBaselineFromDataCore } from '../../evoDataCore';
 import { EvoTelemetryIntegrityModal } from './components/EvoTelemetryIntegrityModal';
 import { EvoLabCoreRepairView } from './views/EvoLabCoreRepairView';
 import { EvoLabCoreTestView } from './views/EvoLabCoreTestView';
@@ -131,14 +132,23 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
   };
 
   useEffect(() => {
-    // Listen to global hardware detected events
+    // Listen to global hardware detected events and centralized EvoDataCore updates
     const handleHardwareUpdated = () => {
       const refreshed = MachineAdapter.loadExistingMachine();
       setActiveMachine(refreshed);
     };
 
+    const unsubscribeDataCore = EvoDataCore.subscribe('EVO_HARDWARE_UPDATED', (hwSnap) => {
+      if (hwSnap.canonicalMachine && hwSnap.agentConnected) {
+        setActiveMachine((prev) => (prev.isDetected || !prev.cpu.model || prev.cpu.model === 'UNKNOWN' ? hwSnap.canonicalMachine! : prev));
+      }
+    });
+
     window.addEventListener('evo_hardware_updated', handleHardwareUpdated);
-    return () => window.removeEventListener('evo_hardware_updated', handleHardwareUpdated);
+    return () => {
+      window.removeEventListener('evo_hardware_updated', handleHardwareUpdated);
+      unsubscribeDataCore();
+    };
   }, []);
 
   const handleOpenCaseHistory = () => {
@@ -171,6 +181,13 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
     setIsRunningBaseline(true);
     setTimeout(() => {
       const snap = BaselineEngine.captureBaseline(activeMachine);
+      const latestDataCoreSnap = EvoDataCore.getMonitorState().latestSnapshot;
+      if (activeMachine.isDetected && latestDataCoreSnap) {
+        const bridged = captureBaselineFromDataCore(latestDataCoreSnap);
+        if (bridged.liveReadings.length > 0) {
+          snap.readings = [...snap.readings, ...bridged.liveReadings];
+        }
+      }
       setBaselineSnapshot(snap);
       setIsRunningBaseline(false);
     }, 600);

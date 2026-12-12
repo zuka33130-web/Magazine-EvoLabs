@@ -36,6 +36,7 @@ import { HardwareSensorService, SiliconSensorReport } from '../services/hardware
 import { MachineAdapter } from '../services/machineAdapter';
 import { EvoCaseRepository } from '../services/caseRepository';
 import { EvoAgentClient, AgentHealth, AgentMachineImportResult } from '../services/evoAgentClient';
+import { EvoDataCore } from '../../../evoDataCore';
 import { useLabAestheticMode } from '../../../utils/labAestheticMode';
 
 interface EvoMachineIntakeScreenProps {
@@ -77,7 +78,8 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
 
   const checkAgentStatus = async () => {
     try {
-      const health = await EvoAgentClient.pingAgent(1200);
+      await EvoDataCore.checkAgentConnection();
+      const health = EvoDataCore.getMonitorState().agentHealth;
       setAgentHealth(health);
       if (health) {
         setAgentError(null);
@@ -110,6 +112,10 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
       const result: AgentMachineImportResult = await EvoAgentClient.importThisPc(5000);
 
       if (result.success && result.machine) {
+        // Sync captured inventory into centralized EvoDataCore cache without re-querying WMI
+        if (result.rawPayload) {
+          EvoDataCore.ingestHardwarePayload(result.rawPayload, result.health ?? null);
+        }
         // Successful intake directly from Windows CIM/WMI
         setAgentHealth(result.health || null);
         onImportThisPc(result.machine);

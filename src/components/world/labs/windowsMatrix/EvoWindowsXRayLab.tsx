@@ -24,12 +24,56 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import {
+import type {
   AgentLiveTelemetry,
   AgentServiceExperimentResponse,
   AgentWindowsService,
-  EvoAgentClient,
 } from '../../../evoLabCore/services/evoAgentClient';
+import {
+  EvoDataCore,
+  type ServicesCategorySnapshot,
+  type TelemetryCategorySnapshot,
+} from '../../../../evoDataCore';
+
+function toAgentLiveTelemetry(snap: TelemetryCategorySnapshot | null): AgentLiveTelemetry | null {
+  if (!snap || !snap.observabilityFrame) return null;
+  return {
+    timestamp: snap.capturedAtUtc,
+    cpu: {
+      utilizationPercent: snap.cpu.totalPercent.value,
+      clockSpeedMhz: snap.cpu.clockSpeedMhz.value ?? undefined,
+      provenance: snap.cpu.totalPercent.provenance,
+    },
+    memory: {
+      totalBytes: snap.memory.physicalBytes.value ?? 0,
+      usedBytes: snap.memory.usedBytes.value ?? 0,
+      freeBytes: snap.memory.availableBytes.value ?? 0,
+      utilizationPercent: snap.memory.pressurePercent.value ?? 0,
+      provenance: snap.memory.pressurePercent.provenance,
+    },
+    process: {
+      agentRssBytes: snap.agent.rssBytes.value ?? 0,
+      agentHeapUsedBytes: snap.agent.heapUsedBytes.value ?? 0,
+      agentUptimeSeconds: snap.agent.uptimeSeconds.value ?? 0,
+    },
+    isSamplingActive: snap.isSamplingActive,
+    observability: snap.observabilityFrame,
+  };
+}
+
+function toAgentServices(snap: ServicesCategorySnapshot | null): AgentWindowsService[] {
+  if (!snap) return [];
+  return snap.items.map((item) => ({
+    name: item.name,
+    displayName: item.displayName,
+    state: item.state.value ?? 'Unknown',
+    startMode: item.startMode.value ?? 'Unknown',
+    processId: item.processId.value ?? 0,
+    startName: item.startName.value ?? 'Unknown',
+    workingSetMb: item.workingSetMb.value ?? 0,
+    experimentAllowed: item.experimentAllowed,
+  }));
+}
 
 export type WindowsXRayMode = 'BOOT' | 'FAILURES' | 'INSTALL' | 'SERVICES';
 type LabMode = WindowsXRayMode;
@@ -722,8 +766,11 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
   const refreshAgent = async () => {
     setIsRefreshingAgent(true);
     try {
-      const health = await EvoAgentClient.pingAgent(1600);
-      const connected = Boolean(health && health.status === 'OK' && health.isWindows);
+      const status = await EvoDataCore.checkAgentConnection();
+      const health = EvoDataCore.getMonitorState().agentHealth;
+      const connected = Boolean(
+        status === 'CONNECTED_PAIRED' && health && health.status === 'OK' && health.isWindows
+      );
       setAgentConnected(connected);
 
       if (!connected) {
@@ -732,14 +779,14 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
         return;
       }
 
-      await EvoAgentClient.startTelemetrySampling();
+      await EvoDataCore.startTelemetrySampling();
       await delay(650);
-      const [telemetry, servicesResponse] = await Promise.all([
-        EvoAgentClient.fetchLiveTelemetry(),
-        EvoAgentClient.fetchWindowsServices(),
+      const [telemetrySnap, servicesSnap] = await Promise.all([
+        EvoDataCore.getTelemetry({ forceRefresh: true }),
+        EvoDataCore.getServices({ forceRefresh: true }),
       ]);
-      setAgentTelemetry(telemetry);
-      setRealServices(servicesResponse?.services || []);
+      setAgentTelemetry(toAgentLiveTelemetry(telemetrySnap));
+      setRealServices(toAgentServices(servicesSnap));
     } finally {
       setIsRefreshingAgent(false);
     }
@@ -756,8 +803,9 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
   useEffect(() => {
     if (!agentConnected) return;
     const timer = window.setInterval(async () => {
-      const telemetry = await EvoAgentClient.fetchLiveTelemetry();
-      if (telemetry) setAgentTelemetry(telemetry);
+      const telemetrySnap = await EvoDataCore.getTelemetry();
+      const mapped = toAgentLiveTelemetry(telemetrySnap);
+      if (mapped) setAgentTelemetry(mapped);
     }, 2500);
     return () => window.clearInterval(timer);
   }, [agentConnected]);
@@ -788,16 +836,20 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
     if (!pendingRealAction || !agentConnected || !selectedProfile.realExperimentAllowed) return;
     setRealExperimentBusy(true);
     try {
-      const beforeTelemetry = await EvoAgentClient.fetchLiveTelemetry();
-      const response = await EvoAgentClient.applyServiceExperiment(
+      const beforeTelemetrySnap = await EvoDataCore.getTelemetry({ forceRefresh: true });
+      const beforeTelemetry = toAgentLiveTelemetry(beforeTelemetrySnap);
+      const response = await EvoDataCore.applyServiceExperiment(
         selectedProfile.name,
         pendingRealAction
       );
       if (!response) return;
       await delay(1800);
-      const afterTelemetry = await EvoAgentClient.fetchLiveTelemetry();
-      const servicesResponse = await EvoAgentClient.fetchWindowsServices();
-      setRealServices(servicesResponse?.services || []);
+      const [afterTelemetrySnap, servicesSnap] = await Promise.all([
+        EvoDataCore.getTelemetry({ forceRefresh: true }),
+        EvoDataCore.getServices({ forceRefresh: true }),
+      ]);
+      const afterTelemetry = toAgentLiveTelemetry(afterTelemetrySnap);
+      setRealServices(toAgentServices(servicesSnap));
       setAgentTelemetry(afterTelemetry);
       setRealExperiment({
         action: pendingRealAction,

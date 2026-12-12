@@ -1,0 +1,66 @@
+// ============================================================================
+// EVO DATA CORE V1 — PROCESSES, NETWORK & WINDOWS SERVICES TYPES
+// ============================================================================
+
+import type { UniversalDataField } from './provenance.types';
+
+export interface NormalizedProcessEntry {
+  pid: number;
+  name: string;
+  cpuPercent: UniversalDataField<number>;
+  workingSetBytes: UniversalDataField<number>;
+}
+
+export interface ProcessCategorySnapshot {
+  category: 'processes';
+  capturedAtUtc: string;
+  sessionId: string;
+  sequence: number;
+  error: string | null;
+  count: UniversalDataField<number>;
+  items: NormalizedProcessEntry[];
+  fields: Record<string, UniversalDataField>;
+}
+
+export interface NormalizedNetworkAdapter {
+  name: UniversalDataField<string>;
+  adapterType: UniversalDataField<string>;
+  connectionId: UniversalDataField<string>;
+  linkSpeedBps: UniversalDataField<number>;
+}
+
+export interface NetworkCategorySnapshot {
+  category: 'network';
+  capturedAtUtc: string;
+  sessionId: string;
+  sequence: number;
+  error: string | null;
+  receiveBytesPerSec: UniversalDataField<number>;
+  sendBytesPerSec: UniversalDataField<number>;
+  adaptersCount: UniversalDataField<number>;
+  adapters: NormalizedNetworkAdapter[];
+  fields: Record<string, UniversalDataField>;
+}
+
+export interface NormalizedWindowsService {
+  name: string;
+  displayName: string;
+  state: UniversalDataField<string>;
+  startMode: UniversalDataField<string>;
+  processId: UniversalDataField<number>;
+  startName: UniversalDataField<string>;
+  workingSetMb: UniversalDataField<number>;
+  experimentAllowed: boolean;
+}
+
+export interface ServicesCategorySnapshot {
+  category: 'services';
+  capturedAtUtc: string;
+  sessionId: string;
+  sequence: number;
+  error: string | null;
+  count: UniversalDataField<number>;
+  experimentAllowlist: string[];
+  items: NormalizedWindowsService[];
+  fields: Record<string, UniversalDataField>;
+}
