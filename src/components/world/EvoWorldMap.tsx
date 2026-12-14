@@ -57,6 +57,7 @@ import {
 import { EvoEvidenceEngine, EvoCapability } from '../../services/evoEvidenceEngine';
 import { EvoSkillGraphService, SkillGraphNode } from '../../services/evoSkillGraph';
 import { EvoAdaptivePathService } from '../../services/evoAdaptivePath';
+import { TOMO01_JOURNEY } from '../../education/tomo01/tomo01Pack';
 import { EvoNextBestActionBanner } from '../common/EvoNextBestActionBanner';
 import { EvoCaseResolverModal } from '../common/EvoCaseResolverModal';
 import { EvoForensicReportModal } from '../common/EvoForensicReportModal';
@@ -68,7 +69,7 @@ import { useEvoAccess } from '../../auth/EvoAccessContext';
 import { EvoTransferChallengeModal } from '../common/EvoTransferChallengeModal';
 import { EvoMethodBadge } from '../common/EvoMethodBadge';
 import { EvoMethodEngine, TransferChallenge } from '../../services/evoMethodEngine';
-import { EvoTechnicalIdentityEngine, VerifiedClaim } from '../../services/evoTechnicalIdentityEngine';
+import type { VerifiedClaim } from '../../services/evoTechnicalIdentityEngine';
 import { EvoEvolutionTrace } from '../common/EvoEvolutionTrace';
 import { EvoMundoWordmark } from '../common/EvoMundoWordmark';
 import { EvoHeroCore3D } from './EvoHeroCore3D';
@@ -419,6 +420,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   onIntentionChange,
   onSubViewStateChange,
 }) => {
+  const learning = useOptionalEvoLearning();
   const [practiceLabId, setPracticeLabId] = useState<string | null>(null);
   const practiceLab = practiceLabId ? getPracticeLab(practiceLabId) : undefined;
 
@@ -658,51 +660,32 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   // Evidence Engine State
   const [selectedCapabilityId, setSelectedCapabilityId] = useState<string | null>(null);
 
-  const evidenceGraph = useMemo(() => {
-    return EvoEvidenceEngine.getEvidenceGraph();
-  }, [
-    isChapter01Complete(),
-    isChapter02Complete(),
-    isChapter03Complete(),
-    isChapter04Complete(),
-    isChapter05Complete(),
-    isChapter06Complete(),
-    isChapter07Complete(),
-    isTomo01ExamPassed(),
-    isTomo01Complete(),
-  ]);
+  const evidenceGraph = useMemo(() => EvoEvidenceEngine.getEvidenceGraph(learning || undefined), [learning]);
+  const skillGraphData = useMemo(() => EvoSkillGraphService.getSkillGraph(learning || undefined), [learning]);
+  const adaptiveAction = useMemo(() => EvoAdaptivePathService.getNextBestAction(learning || undefined), [learning]);
 
-  const skillGraphData = useMemo(() => {
-    return EvoSkillGraphService.getSkillGraph();
-  }, [
-    isChapter01Complete(),
-    isChapter02Complete(),
-    isChapter03Complete(),
-    isChapter04Complete(),
-    isChapter05Complete(),
-    isChapter06Complete(),
-    isChapter07Complete(),
-    isTomo01ExamPassed(),
-    isTomo01Complete(),
-  ]);
-
-  const adaptiveAction = useMemo(() => {
-    return EvoAdaptivePathService.getNextBestAction();
-  }, [
-    isChapter01Complete(),
-    isChapter02Complete(),
-    isChapter03Complete(),
-    isChapter04Complete(),
-    isChapter05Complete(),
-    isChapter06Complete(),
-    isChapter07Complete(),
-    isTomo01ExamPassed(),
-    isTomo01Complete(),
-  ]);
+  const openAcademyTarget = (activityId?: string) => {
+    const step = activityId ? TOMO01_JOURNEY.find(item => item.activityId === activityId) : null;
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'learning');
+    url.searchParams.set('tab', 'academy');
+    if (step) {
+      url.searchParams.set('module', step.moduleCode);
+      url.searchParams.set('activity', step.activityId);
+    } else {
+      url.searchParams.delete('module');
+      url.searchParams.delete('activity');
+    }
+    url.searchParams.delete('node');
+    url.searchParams.delete('competency');
+    window.history.replaceState(window.history.state, '', url);
+    if (onOpenLearning) onOpenLearning();
+    else if (onNavigateTomo01) onNavigateTomo01();
+  };
 
   const handleExecuteAdaptiveAction = (actionKey: string, targetChapterId?: string, targetLabId?: string) => {
-    if (actionKey === 'take_exam' && onStartFinalExam) {
-      onStartFinalExam();
+    if (actionKey === 'continue_academy' || actionKey === 'continue_tomo02' || actionKey === 'take_exam' || actionKey === 'start_tomo01') {
+      openAcademyTarget(actionKey === 'take_exam' ? 'tomo-01' : targetChapterId);
     } else if (actionKey === 'start_boot_lab' || actionKey === 'start_repair_lab' || actionKey === 'start_lab') {
       setActiveIntention('laboratorios');
     } else if (actionKey === 'continue_chapter' && onGoToChapter && targetChapterId) {
@@ -778,7 +761,6 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   // -------------------------------------------------------------
   // DETECCIÓN DE PROGRESO REAL GUARDADO
   // -------------------------------------------------------------
-  const learning = useOptionalEvoLearning();
   const isTomo01V2Passed = Boolean(learning?.tomo01Progress.tomo02Unlocked);
   const realProgress = useMemo(() => {
     try {
@@ -2476,7 +2458,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                 </h2>
               </div>
               <p className="evo-body-secondary italic">
-                Tu recorrido registrado: capítulos, comprobaciones, habilidades con evidencia y expedientes.
+                Tu recorrido A–I recomputado: checks, labs con replay, competencias con alcance y expedientes locales.
               </p>
             </div>
 
@@ -2493,30 +2475,32 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           {/* Pasaporte & Resumen Global */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-xl bg-[#090c13] border border-zinc-800 space-y-1">
-              <div className="text-[10px] text-zinc-500 font-mono-tech uppercase">Rango Pericial</div>
+              <div className="text-[10px] text-zinc-500 font-mono-tech uppercase">Etapa del recorrido</div>
               <div className="text-sm font-bold text-amber-400 font-mono-tech truncate">
-                {realProgress.hasProgress && realProgress.lastActivity
-                  ? realProgress.lastActivity.levelTitle
-                  : 'Nivel 0 // Inicial'}
+                {learning?.tomo01Progress.tomo02Unlocked
+                  ? 'Tomo 02 · handoff habilitado'
+                  : learning?.tomo01Progress.nextStep
+                    ? `Academy ${learning.tomo01Progress.nextStep.moduleCode} · ${learning.tomo01Progress.nextStep.kind}`
+                    : 'Academy Tomo 01 · inicio'}
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-[#090c13] border border-zinc-800 space-y-1">
               <div className="text-[10px] text-zinc-500 font-mono-tech uppercase">Tomo 01: Conocé tu PC</div>
               <div className="text-sm font-bold text-white font-mono-tech">
-                {completedChaptersCount} de 7 capítulos ({Math.round((completedChaptersCount / 7) * 100)}%)
+                {learning ? `${learning.tomo01Progress.counts.lessonsPassed}/18 checks · ${learning.tomo01Progress.counts.labsPassed}/9 labs` : `${completedChaptersCount}/7 capítulos clásicos (historial)`}
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-[#090c13] border border-zinc-800 space-y-1">
-              <div className="text-[10px] text-zinc-500 font-mono-tech uppercase">Examen & Certificado</div>
+              <div className="text-[10px] text-zinc-500 font-mono-tech uppercase">Examen V2 & alcance</div>
               <div className="text-sm font-bold font-mono-tech">
-                {realProgress.isExamPassed ? (
-                  <span className="text-emerald-400">APROBADO (≥70%)</span>
-                ) : realProgress.isC07Done ? (
-                  <span className="text-amber-400">LISTO PARA RENDIR</span>
+                {learning?.tomo01Progress.tomo02Unlocked ? (
+                  <span className="text-emerald-400">{learning.tomo01Progress.outcomeScope}</span>
+                ) : learning?.tomo01Progress.counts.examPassed ? (
+                  <span className="text-cyan-300">COMPREHENSION_ONLY · ≥80%</span>
                 ) : (
-                  <span className="text-zinc-500">EN FORMACIÓN</span>
+                  <span className="text-zinc-500">PENDIENTE · CORTE ≥80%</span>
                 )}
               </div>
             </div>
@@ -2538,24 +2522,24 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
             onExecuteAction={handleExecuteAdaptiveAction}
           />
 
-          {/* MAPA DE CAPACIDADES // EVO SKILL GRAPH (MATRIZ REAL DE HABILIDADES VERIFICABLES) */}
+          {/* MAPA DE CAPACIDADES // TOMO 01 V2 (MATRIZ REAL DE HABILIDADES VERIFICABLES) */}
           <div className="p-5 rounded-2xl bg-[#090c13] border border-zinc-800 space-y-5">
             <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-zinc-800/80 pb-4 gap-3">
               <div className="space-y-1">
                 <span className="font-mono-tech font-bold text-white text-xs uppercase flex items-center gap-2">
                   <Wrench className="w-4 h-4 text-amber-400" />
-                  MAPA DE CAPACIDADES // EVO SKILL GRAPH
+                  MAPA DE CAPACIDADES // TOMO 01 V2
                 </span>
                 <p className="text-[11px] text-zinc-400 font-sans-editorial">
-                  Matriz técnica de capacidades. Un nodo solo cambia de estado si existe evidencia empírica en tu expediente. Sin XP ni niveles arbitrarios.
+                  Doce competencias A–I proyectadas desde EvoLearningEngine. DEMOSTRADA · SIMULATED no equivale a VALIDADA · REAL; C01–C07 quedan como historial no acreditativo.
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap font-mono-tech text-[10px]">
                 <span className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">
-                  VERIFICADAS: {skillGraphData.verifiedCount}
+                  VALIDADAS · REAL: {skillGraphData.verifiedCount}
                 </span>
                 <span className="px-2 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-bold">
-                  DEMOSTRADAS: {skillGraphData.demonstratedCount}
+                  DEMOSTRADAS · SIM: {skillGraphData.demonstratedCount}
                 </span>
                 <span className="px-2 py-1 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-bold">
                   EN DESARROLLO: {skillGraphData.inDevelopmentCount}
@@ -2670,8 +2654,8 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (node.nextAction.actionKey === 'take_exam' && onStartFinalExam) {
-                            onStartFinalExam();
+                          if (node.nextAction.actionKey === 'continue_academy' || node.nextAction.actionKey === 'start_tomo01' || node.nextAction.actionKey === 'take_exam') {
+                            openAcademyTarget(node.nextAction.actionKey === 'take_exam' ? 'tomo-01' : node.nextAction.targetId);
                           } else if (node.nextAction.actionKey === 'start_lab') {
                             setActiveIntention('laboratorios');
                           } else if (node.nextAction.actionKey === 'continue_chapter' && onGoToChapter && node.nextAction.targetId) {
@@ -2749,15 +2733,15 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                     SIN EVIDENCIA REGISTRADA
                   </h4>
                   <p className="text-xs text-zinc-400 font-sans-editorial">
-                    Todavía no completaste una práctica que genere evidencia técnica en tu pasaporte pericial.
+                    Todavía no hay evidencias V2 íntegras en el expediente del learner activo.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveIntention('laboratorios')}
+                  onClick={() => openAcademyTarget(learning?.tomo01Progress.nextStep?.activityId)}
                   className="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-black font-mono-tech text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-md"
                 >
-                  <span>INICIAR PRÁCTICA →</span>
+                  <span>INICIAR EN ACADEMY →</span>
                 </button>
               </div>
             )}
@@ -2765,14 +2749,14 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
 
           {/* LOS 4 PILARES COGNITIVOS DE IDENTIDAD TÉCNICA */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* 1. QUÉ APRENDÍ */}
+            {/* 1. QUÉ CUBRE TOMO 01 */}
             <div className="p-5 rounded-2xl bg-zinc-950/70 border border-zinc-800 space-y-3">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                 <span className="text-xs font-mono-tech font-bold text-white uppercase flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-amber-400" />
-                  1. QUÉ APRENDÍ
+                  1. QUÉ CUBRE TOMO 01
                 </span>
-                <span className="text-[10px] text-amber-400 font-mono-tech font-bold">BASE TEÓRICA</span>
+                <span className="text-[10px] text-amber-400 font-mono-tech font-bold">CURRÍCULO A–I</span>
               </div>
               <ul className="space-y-2 text-xs font-sans-editorial text-zinc-300">
                 <li className="flex items-start gap-2">
@@ -2815,23 +2799,23 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                     <span className="text-[11px] text-zinc-400">6 gates · constancia local · no certifica dominio físico</span>
                   </div>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-mono-tech font-bold ${realProgress.isTomo01V2Passed ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-zinc-900 text-zinc-500 border border-zinc-800'}`}>
-                    {realProgress.isTomo01V2Passed ? 'SIMULATION_VALIDATED' : 'PENDIENTE'}
+                    {learning?.tomo01Progress.outcomeScope || 'PENDIENTE'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* 3. QUÉ PUEDO HACER */}
+            {/* 3. QUÉ PUEDO DEMOSTRAR */}
             <div className="p-5 rounded-2xl bg-zinc-950/70 border border-zinc-800 space-y-3">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                 <span className="text-xs font-mono-tech font-bold text-white uppercase flex items-center gap-2">
                   <Wrench className="w-4 h-4 text-cyan-400" />
-                  3. QUÉ PUEDO HACER
+                  3. QUÉ PUEDO DEMOSTRAR
                 </span>
                 <span className="text-[10px] text-cyan-400 font-mono-tech font-bold">HABILIDADES PRÁCTICAS</span>
               </div>
               <ul className="space-y-2 text-xs font-sans-editorial text-zinc-300">
-                <li className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /><span>Interpretar arquitectura, buses y memoria en ítems de comprensión con replay.</span></li>
+                <li className="flex items-start gap-2"><CheckCircle2 className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${realProgress.isExamPassed ? 'text-cyan-400' : 'text-zinc-600'}`} /><span>{realProgress.isExamPassed ? 'Comprensión integral comprobada con replay (≥80%); alcance COMPREHENSION_ONLY.' : 'Pendiente: comprobar comprensión integral con replay (≥80%).'}</span></li>
                 <li className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /><span>{realProgress.isTomo01V2Passed ? 'Ejecutar los 9 labs A–I y el capstone con SIMULATION_VALIDATED.' : 'Practicar en labs SIMULATED; todavía no consta el cierre completo A–I.'}</span></li>
                 <li className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /><span>Frametimes, DPC y mediciones con multímetro requieren instrumentos/evidencia física aparte: no se acreditan aquí.</span></li>
               </ul>
@@ -2934,15 +2918,15 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                     SIN EVIDENCIA REGISTRADA
                   </h4>
                   <p className="text-xs text-zinc-400 font-sans-editorial">
-                    Todavía no completaste una práctica que genere evidencia técnica en tu pasaporte pericial.
+                    Todavía no hay evidencias V2 íntegras en el expediente del learner activo.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveIntention('laboratorios')}
+                  onClick={() => openAcademyTarget(learning?.tomo01Progress.nextStep?.activityId)}
                   className="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-black font-mono-tech text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5 cursor-pointer shadow-md"
                 >
-                  <span>INICIAR PRÁCTICA →</span>
+                  <span>INICIAR EN ACADEMY →</span>
                 </button>
               </div>
             )}

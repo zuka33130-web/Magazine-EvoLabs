@@ -251,7 +251,7 @@ export const TOMO01_MODULES_GHI: Tomo01ModuleSpec[] = [
       buildTomo01Lesson({
         slug: 'i-capstone-handoff', title: 'Proyecto integral: del síntoma a una recomendación auditable',
         stage: 'PRACTICAR', objective: 'Integrar arquitectura, inventario, experimento y decisión en un capstone reproducible y transferible.',
-        objectives: ['Formular una necesidad y restricciones sin saltar a una lista de compras.', 'Vincular ocho laboratorios y evidencia de competencias.', 'Presentar conclusión, confianza, alternativa y siguiente módulo de Tomo 02.'],
+        objectives: ['Formular una necesidad y restricciones sin saltar a una lista de compras.', 'Vincular nueve laboratorios y evidencia de competencias.', 'Presentar conclusión, confianza, alternativa y siguiente módulo de Tomo 02.'],
         competencies: ['comp-t01-integration', 'comp-method-evidence'], minutes: 45,
         introduction: 'El proyecto final no premia memorizar marcas ni armar el equipo más caro. Presenta un caso concreto —por ejemplo, edición 4K con pausas al cambiar de timeline— y exige reconstruir sistema, identificar datos faltantes, medir o simular con honestidad y proponer una intervención reversible.',
         sections: [
@@ -268,7 +268,7 @@ export const TOMO01_MODULES_GHI: Tomo01ModuleSpec[] = [
         diagram: { id: 'capstone-chain', title: 'Expediente final del Tomo 01', alt: 'Necesidad y Pasaporte alimentan mapa, hipótesis, laboratorios, examen y decisión; el cierre habilita Tomo 02.', nodes: [
           { id: 'need', label: 'Necesidad + restricciones', detail: 'Carga, SLA, riesgo, presupuesto', tone: 'neutral' },
           { id: 'passport', label: 'Pasaporte V2', detail: 'Hechos / UNKNOWN / STALE', tone: 'blue' },
-          { id: 'labs', label: '8 labs + examen', detail: 'Replay + competencias', tone: 'yellow' },
+          { id: 'labs', label: '9 labs + examen', detail: 'Replay + competencias', tone: 'yellow' },
           { id: 'decision', label: 'Decisión + retest', detail: 'Opción A/B + confianza', tone: 'green' },
           { id: 'tomo02', label: 'Tomo 02 · Windows', detail: 'Del hardware al diagnóstico SO', tone: 'green' },
         ], edges: [{ from: 'need', to: 'passport' }, { from: 'passport', to: 'labs' }, { from: 'labs', to: 'decision' }, { from: 'decision', to: 'tomo02', label: 'PASSED' }] },

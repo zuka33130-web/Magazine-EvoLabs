@@ -1,19 +1,19 @@
 {
   "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
-  "generatedAtUtc": "2026-12-14T21:45:26.694Z",
+  "generatedAtUtc": "2026-12-14T23:42:56.344Z",
   "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
   "git": {
     "branch": "arena/1eac5b5e-magazine-evolabs",
-    "head": "02a5a98de07269a12e9c4ba132af122be02e1408",
+    "head": "405e9a13b3b4650c4b2fdcb5ccb0928a3fd1144a",
     "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
-    "remoteBranchHead": "02a5a98de07269a12e9c4ba132af122be02e1408",
-    "workingTreeChanges": 98
+    "remoteBranchHead": "405e9a13b3b4650c4b2fdcb5ccb0928a3fd1144a",
+    "workingTreeChanges": 21
   },
   "fileReconciliation": {
     "selectionSource": "GIT_LS_FILES",
     "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
-    "versionableFiles": 1084,
-    "activeInventoryFiles": 1012,
+    "versionableFiles": 1086,
+    "activeInventoryFiles": 1014,
     "archiveReserveFiles": 70,
     "generatedInventoryFiles": 2,
     "otherSkippedPathFiles": 0,
@@ -22,10 +22,10 @@
     "status": "PASS"
   },
   "totals": {
-    "repositoryFilesExcludingGeneratedAndArchive": 1012,
-    "frontendSourceModules": 850,
-    "reachableFrontendModules": 799,
-    "runtimeReachableSourceModules": 803,
+    "repositoryFilesExcludingGeneratedAndArchive": 1014,
+    "frontendSourceModules": 852,
+    "reachableFrontendModules": 800,
+    "runtimeReachableSourceModules": 804,
     "tomos": 12,
     "schoolLevels": 9,
     "pedagogicalProfiles": 12,
@@ -48,8 +48,8 @@
     {
       "runtime": "BROWSER_SPA",
       "entrypoint": "src/main.tsx",
-      "reachableModules": 800,
-      "reachableSrcModules": 799
+      "reachableModules": 801,
+      "reachableSrcModules": 800
     },
     {
       "runtime": "EXPRESS_API",
@@ -105,7 +105,7 @@
       "checksCount": 13,
       "evidencesCount": 70
     },
-    "validatedAt": "2026-12-14T21:45:26.674Z"
+    "validatedAt": "2026-12-14T23:42:56.323Z"
   },
   "tomos": [
     {
@@ -2153,6 +2153,16 @@
       "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
     },
     {
+      "path": "src/education/tomo01/learningProjection.ts",
+      "consumers": [
+        "src/services/evoAdaptivePath.ts",
+        "src/services/evoEvidenceEngine.ts",
+        "src/services/evoSkillGraph.ts",
+        "src/services/evoTechnicalIdentityEngine.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
       "path": "src/education/tomo01/packTypes.ts",
       "consumers": [
         "src/components/education/tomo01/EvoTomo01Academy.tsx",
@@ -2162,7 +2172,8 @@
         "src/education/tomo01/modulesABC.ts",
         "src/education/tomo01/modulesDEF.ts",
         "src/education/tomo01/modulesGHI.ts",
-        "src/education/tomo01/tomo01Pack.ts"
+        "src/education/tomo01/tomo01Pack.ts",
+        "src/education/tomo01/tutorGuidance.ts"
       ],
       "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
     },

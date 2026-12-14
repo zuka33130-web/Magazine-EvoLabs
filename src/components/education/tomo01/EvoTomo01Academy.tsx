@@ -12,6 +12,8 @@ import { Tomo01CapstoneRunner } from './Tomo01CapstoneRunner';
 import { Tomo01LabRunner } from './Tomo01LabRunner';
 import { Tomo01LessonRunner } from './Tomo01LessonRunner';
 import { downloadJsonArtifact } from './artifactDownload';
+import { useTutorEvo } from '../../tutor/TutorEvoContext';
+import { buildTomo01TutorLocation } from '../../../education/tomo01/tutorGuidance';
 
 const statusLabel: Record<LearningActivityStatus, string> = {
   NOT_STARTED: 'SIN INICIAR', IN_PROGRESS: 'EN CURSO', COMPLETED: 'ESTUDIADA', PASSED: 'PASSED',
@@ -37,6 +39,7 @@ export const EvoTomo01Academy: React.FC<{
     profile, curriculumEngine, evaluations, allEvidence, tomo01Progress: progress, passport, passportReadiness,
     setTomo01Mode, openTomo01Activity, getActivityEvidence,
   } = useEvoLearning();
+  const { updateLocation, openTutorWithTab, saveCurrentLocationHistory } = useTutorEvo();
   const journey = profile.journey.tomo01;
   const requested = initialActivityId && TOMO01_JOURNEY.some(step => step.activityId === initialActivityId) ? initialActivityId : null;
   const [selectedId, setSelectedId] = useState(requested || progress.nextStep?.activityId || journey.currentActivityId);
@@ -46,7 +49,16 @@ export const EvoTomo01Academy: React.FC<{
   const selectedModule = TOMO_01_MODULES.find(module => module.code === selected.moduleCode)!;
   const selectedProgress = progress.activities[selected.activityId];
   const completedMilestones = TOMO01_JOURNEY.filter(step => isCompleteStatus(progress.activities[step.activityId]?.status)).length;
+  const tutorLocation = useMemo(() => buildTomo01TutorLocation({
+    step: selected, module: selectedModule, state: selectedProgress, progress, mode: journey.mode,
+    lesson: selected.kind === 'LESSON' ? curriculumEngine.getLesson(selected.activityId) : null,
+    lab: selected.kind === 'LAB' ? getTomo01Lab(selected.activityId) : null,
+  }), [selected, selectedModule, selectedProgress, progress, journey.mode, curriculumEngine]);
 
+  useEffect(() => {
+    updateLocation(tutorLocation);
+    saveCurrentLocationHistory(`academy:${selected.activityId}`, '01', tutorLocation.chapterTitle);
+  }, [tutorLocation, selected.activityId, updateLocation, saveCurrentLocationHistory]);
   useEffect(() => { if (requested) setSelectedId(requested); }, [requested]);
   useEffect(() => {
     const state = progress.activities[selected.activityId];
@@ -135,7 +147,7 @@ export const EvoTomo01Academy: React.FC<{
     <section className="relative overflow-hidden rounded-3xl border border-amber-400/20 bg-[#0b0e15]">
       <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'linear-gradient(rgba(251,191,36,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(251,191,36,.08) 1px,transparent 1px)', backgroundSize: '32px 32px' }} />
       <div className="relative p-5 sm:p-8"><div className="flex flex-col justify-between gap-6 xl:flex-row xl:items-end"><div className="max-w-3xl"><div className="flex items-center gap-2 font-mono-tech text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400"><GraduationCap size={17} />EVO Academy · Tomo 01 · Pack {TOMO_01_PACK_VERSION}</div><h1 className="mt-3 font-display text-3xl font-black leading-tight text-white sm:text-4xl">Arquitectura de computadoras y diagnóstico de hardware</h1><p className="mt-3 text-sm leading-6 text-zinc-400">De bits y unidades a Windows/CIM, metrología y una decisión auditable. Nueve módulos, dieciocho lecciones, nueve laboratorios y un único estado de progresión.</p><div className="mt-4 flex flex-wrap gap-2 font-mono text-[9px] text-zinc-500"><span className="rounded border border-zinc-800 bg-zinc-950/70 px-2 py-1">{completedMilestones}/{TOMO01_JOURNEY.length} hitos verificables</span><span className="rounded border border-zinc-800 bg-zinc-950/70 px-2 py-1">umbral invariante ≥80%</span><span className={`rounded border px-2 py-1 ${progress.tomo02Unlocked ? 'border-emerald-400/40 text-emerald-300' : 'border-amber-400/30 text-amber-300'}`}>{progress.outcomeScope || statusLabel[progress.overallStatus]}</span></div></div>
-        <div className="flex shrink-0 flex-col gap-2 sm:flex-row xl:flex-col">{progress.nextStep && <button type="button" onClick={() => selectStep(progress.nextStep!)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-xs font-black text-zinc-950"><Play size={15} />{progress.recoveryStep ? 'RETOMAR REFUERZO' : completedMilestones ? 'CONTINUAR RECORRIDO' : 'COMENZAR TOMO 01'}<ArrowRight size={15} /></button>}<button type="button" onClick={() => setPassportOpen(true)} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-xs font-bold ${passportReadiness.readyForSimulatedHandoff ? 'border-emerald-400/35 text-emerald-300' : 'border-zinc-700 text-zinc-300'}`}><Fingerprint size={15} />PASAPORTE V2 · {passportReadiness.readyForSimulatedHandoff ? 'LISTO' : `${passportReadiness.missing.length} PENDIENTES`}</button></div></div>
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row xl:flex-col">{progress.nextStep && <button type="button" onClick={() => selectStep(progress.nextStep!)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-xs font-black text-zinc-950"><Play size={15} />{progress.recoveryStep ? 'RETOMAR REFUERZO' : completedMilestones ? 'CONTINUAR RECORRIDO' : 'COMENZAR TOMO 01'}<ArrowRight size={15} /></button>}<button type="button" onClick={() => setPassportOpen(true)} className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-3 text-xs font-bold ${passportReadiness.readyForSimulatedHandoff ? 'border-emerald-400/35 text-emerald-300' : 'border-zinc-700 text-zinc-300'}`}><Fingerprint size={15} />PASAPORTE V2 · {passportReadiness.readyForSimulatedHandoff ? 'LISTO' : `${passportReadiness.missing.length} PENDIENTES`}</button><button type="button" data-testid="tomo01-contextual-tutor" onClick={() => openTutorWithTab('explain')} className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-400/30 bg-cyan-400/[0.05] px-4 py-3 text-xs font-bold text-cyan-200"><Sparkles size={15} />TUTOR · {selectedModule.code} · {selected.kind}</button></div></div>
       <div className="mt-6 h-1.5 overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label="Hitos verificables del Tomo 01" aria-valuemin={0} aria-valuemax={TOMO01_JOURNEY.length} aria-valuenow={completedMilestones}><div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all" style={{ width: `${completedMilestones / TOMO01_JOURNEY.length * 100}%` }} /></div></div>
     </section>
 

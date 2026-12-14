@@ -853,15 +853,15 @@ function AppContent({
           academySection: 'EXAMEN FINAL INTERACTIVO',
           tomoNumber: '01',
           tomoTitle: 'CONOCÉ TU PC',
-          chapterTitle: 'Examen de Comprobación Pericial',
-          activityTitle: '15 Preguntas Técnicas',
+          chapterTitle: 'Examen clásico · historial no acreditativo V2',
+          activityTitle: '15 preguntas · edición clásica',
           activityType: 'examen',
-          whatIs: 'Examen Final interactivo y reutilizable del Tomo 01.',
-          whatFor: 'Validar tu entendimiento real de hardware, telemetría y diagnósticos con 15 preguntas aleatorias.',
-          currentAction: 'Respondé cada pregunta analizando las premisas y revisá tus respuestas antes de entregar.',
-          whatToLookFor: 'Preguntas de elección simple, múltiple, secuencias, análisis de gráficos y casos de taller.',
-          whyItMatters: 'Alcanzar el 75% o más otorga la distinción EVO "TEORÍA COMPROBADA".',
-          nextStep: 'Revisá la devolución pericial y continuá al Laboratorio de Identidad y Hardware.',
+          whatIs: 'Evaluación histórica del lector clásico, conservada para práctica y consulta.',
+          whatFor: 'Repasar hardware, telemetría y diagnóstico. No reemplaza el examen Academy V2 ni desbloquea Tomo 02.',
+          currentAction: 'Podés practicar aquí; para acreditar Tomo 01 abrí Academy y su gate de examen v2.',
+          whatToLookFor: 'Academy V2 usa 18 de 45 ítems estratificados A–I, seed, replay y corte ≥80% con alcance COMPREHENSION_ONLY.',
+          whyItMatters: 'Separar práctica clásica de acreditación V2 evita presentar un flag o banco retirado como prueba vigente.',
+          nextStep: 'Volvé a EVO Academy · Tomo 01 para continuar el recorrido y sus gates verificables.',
         });
         saveCurrentLocationHistory('tomo01-quiz', '01', 'Examen Final Tomo 01');
         break;

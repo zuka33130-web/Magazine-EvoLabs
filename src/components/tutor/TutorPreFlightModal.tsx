@@ -95,14 +95,14 @@ export const TutorPreFlightModal: React.FC<TutorPreFlightModalProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-white">Formato:</strong> 15 preguntas aleatorias seleccionadas del banco oficial de 30 preguntas del Tomo.
+                  <strong className="text-white">Formato:</strong> 15 preguntas del banco clásico retirado para acreditación V2; sirve sólo como práctica histórica.
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex items-start gap-2.5">
                 <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-white">Aprobación:</strong> Con 75% o más alcanzás la distinción EVO <strong className="text-emerald-400">“TEORÍA COMPROBADA”</strong>.
+                  <strong className="text-white">Acreditación vigente:</strong> este intento clásico no cierra Academy. El examen V2 rinde 18 de 45 ítems, exige <strong className="text-emerald-400">≥80% + replay</strong> y acredita COMPREHENSION_ONLY.
                 </div>
               </div>
 

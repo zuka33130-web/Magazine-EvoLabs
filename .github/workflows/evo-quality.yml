@@ -62,7 +62,7 @@ jobs:
       - name: '[08/14] Currículo, Authoring, Tomo 01 V2/Pasaporte/replay y Tomo 03'
         run: npm run evo:education
 
-      - name: '[09/14] DataCore, procedencia, replay, agente V2 y adaptadores (79 pruebas)'
+      - name: '[09/14] DataCore, procedencia, replay, agente V2 y adaptadores (83 pruebas)'
         run: npm run evo:data-core
 
       - name: '[10/14] Evidencia temporal A–D, journal y state machines de servicios'

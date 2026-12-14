@@ -93,7 +93,11 @@ export const TutorEvoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let changed = false;
       for (const key in partial) {
         const k = key as keyof TutorLocation;
-        if (prev[k] !== partial[k]) {
+        const before = prev[k];
+        const after = partial[k];
+        const sameArray = Array.isArray(before) && Array.isArray(after)
+          && before.length === after.length && before.every((value, index) => value === after[index]);
+        if (!sameArray && before !== after) {
           changed = true;
           break;
         }

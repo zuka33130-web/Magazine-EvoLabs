@@ -1,35 +1,17 @@
-// ============================================================================
-// EVO LABS // TECHNICAL IDENTITY ENGINE (FASE 06)
-// Verifiable, evidence-backed technical identity without gamification/CV fluff.
-// Consolidates Capabilities, Evidence, Cases, Labs, Exams, Diagnostics,
-// Forensic Reports, and Metrological Accreditations with full traceability.
-// ============================================================================
-
-import {
-  isChapter01Complete,
-  isChapter02Complete,
-  isChapter03Complete,
-  isChapter04Complete,
-  isChapter05Complete,
-  isChapter06Complete,
-  isChapter07Complete,
-  areAllTomo01ChaptersComplete,
-  isTomo01ExamPassed,
-  isTomo01Complete,
-} from '../utils/tomo01Progress';
+// EVO LABS // TECHNICAL IDENTITY — expediente local con alcance y procedencia explícitos.
 import { EvoCaseRepository } from '../components/evoLabCore/services/caseRepository';
+import { EVO_CURRICULUM } from '../education/curriculumBlueprint';
+import type { LearningEvidence } from '../education/contracts';
+import type { Tomo01LearningProjection } from '../education/tomo01/learningProjection';
+import { isTomo01EvidenceValid } from '../education/tomo01/evidenceReplay';
+import { TOMO01_PRACTICES, TOMO_01_ASSESSMENT_ID, TOMO_01_MODULES, TOMO_01_PROJECT_ID } from '../education/tomo01/tomo01Pack';
 import { EvoSkillGraphService, SkillGraphNode } from './evoSkillGraph';
-import { EvoEvidenceEngine, EvoEvidenceItem } from './evoEvidenceEngine';
+import { EvoEvidenceEngine, EvoEvidenceItem, ProvenanceType } from './evoEvidenceEngine';
 import { EvoForensicEngine, EvoForensicReport } from './evoForensicEngine';
+import { createEmptyTechnicalPassportV2 } from './technicalPassportV2';
+import { hashReportPayload } from './reportIntegrity';
 
-export type EpistemicProvenance =
-  | 'SYSTEM_REPORTED'
-  | 'MEASURED'
-  | 'CALCULATED'
-  | 'ESTIMATED'
-  | 'SIMULATED'
-  | 'UNKNOWN';
-
+export type EpistemicProvenance = ProvenanceType;
 export interface VerifiedClaim {
   id: string;
   category: 'CAPACIDAD' | 'EVIDENCIA' | 'CASO' | 'LAB' | 'EXAMEN' | 'DIAGNOSTICO' | 'INFORME' | 'ACREDITACION';
@@ -42,7 +24,6 @@ export interface VerifiedClaim {
   whyEvoSaysThis: string;
   auditTrail: string[];
 }
-
 export interface TechnicalLabRecord {
   id: string;
   title: string;
@@ -51,39 +32,42 @@ export interface TechnicalLabRecord {
   completedAt?: string;
   demonstratedCompetency: string;
   provenance: EpistemicProvenance;
+  scope: LearningEvidence['scope'] | 'UNKNOWN';
+  evidenceId: string | null;
 }
-
 export interface TechnicalExamRecord {
   id: string;
   title: string;
   isPassed: boolean;
-  scorePct: number;
+  scorePct: number | null;
   passedAt?: string;
   evaluationTopics: string[];
   provenance: EpistemicProvenance;
+  outcomeScope: 'COMPREHENSION_ONLY' | 'NOT_PASSED';
+  evidenceId: string | null;
 }
-
 export interface TechnicalDiagnosticRecord {
   id: string;
   title: string;
   deviceAudited: string;
   wmiStatus: string;
-  telemetryPointsCount: number;
+  observedFieldsCount: number;
   capturedAt: string;
   provenance: EpistemicProvenance;
+  provenanceDetail: string[];
 }
-
 export interface TechnicalAccreditation {
   id: string;
   code: string;
   title: string;
   description: string;
-  issuedAt: string;
+  issuedAt: string | null;
   status: 'EMITIDA' | 'PENDIENTE';
   requirementsSatisfied: string[];
   provenance: EpistemicProvenance;
+  outcomeScope: 'SIMULATION_VALIDATED' | 'PHYSICAL_VALIDATED' | null;
+  authority: 'LOCAL_RECOMPUTED_RECORD';
 }
-
 export interface EvoTechnicalIdentityProfile {
   identityId: string;
   createdAt: string;
@@ -105,15 +89,7 @@ export interface EvoTechnicalIdentityProfile {
   };
   capacidades: SkillGraphNode[];
   evidencias: EvoEvidenceItem[];
-  casos: Array<{
-    id: string;
-    title: string;
-    summary: string;
-    isResolved: boolean;
-    resolvedAt?: string;
-    diagnosis?: string;
-    provenance: EpistemicProvenance;
-  }>;
+  casos: Array<{ id: string; title: string; summary: string; isResolved: boolean; resolvedAt?: string; diagnosis?: string; provenance: EpistemicProvenance }>;
   labs: TechnicalLabRecord[];
   examenes: TechnicalExamRecord[];
   diagnosticos: TechnicalDiagnosticRecord[];
@@ -122,312 +98,151 @@ export interface EvoTechnicalIdentityProfile {
   claimsMatrix: VerifiedClaim[];
 }
 
+const bestRank = (item: LearningEvidence) => (item.status === 'VERIFIED' ? 4 : item.status === 'PASSED' ? 3 : item.status === 'SUBMITTED' ? 2 : item.status === 'COMPLETED' ? 1 : 0) * 1000 + (item.scorePct ?? -1);
+const gib = (bytes: number | null) => bytes === null ? 'UNKNOWN' : `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+
 export class EvoTechnicalIdentityEngine {
-  /**
-   * Builds the complete, verified technical identity from real local state
-   */
-  static getTechnicalIdentity(): EvoTechnicalIdentityProfile {
+  static getTechnicalIdentity(projection?: Tomo01LearningProjection): EvoTechnicalIdentityProfile {
     const nowISO = new Date().toISOString();
-    const skillGraph = EvoSkillGraphService.getSkillGraph();
-    const evidenceGraph = EvoEvidenceEngine.getEvidenceGraph();
+    const skillGraph = EvoSkillGraphService.getSkillGraph(projection);
+    const evidenceGraph = EvoEvidenceEngine.getEvidenceGraph(projection);
+    const curriculum = projection?.curriculumEngine.curriculum || EVO_CURRICULUM;
+    const allEvidence = projection?.allEvidence || [];
+    const validEvidence = allEvidence.filter(item => isTomo01EvidenceValid(item, curriculum, allEvidence));
+    const passport = projection?.passport || createEmptyTechnicalPassportV2(nowISO);
     const allCases = EvoCaseRepository.getAllCases();
     const forensicReports = EvoForensicEngine.getAllSavedReports();
-    
-    let passport: any = null;
-    try {
-      const rawPassport = localStorage.getItem('evo_pc_passport_v1') || localStorage.getItem('evo_detected_passport');
-      if (rawPassport) passport = JSON.parse(rawPassport);
-    } catch {}
+    const bestFor = (activityId: string) => validEvidence.filter(item => item.activityId === activityId).sort((a, b) => bestRank(b) - bestRank(a))[0] || null;
 
-    let examScore = 0;
-    try {
-      const rawExam = localStorage.getItem('evo_tomo01_exam_result');
-      if (rawExam) {
-        const parsed = JSON.parse(rawExam);
-        if (parsed?.scorePercentage) examScore = parsed.scorePercentage;
-      }
-    } catch {}
-
-    const isC01 = isChapter01Complete();
-    const isC02 = isChapter02Complete();
-    const isC03 = isChapter03Complete();
-    const isC04 = isChapter04Complete();
-    const isC05 = isChapter05Complete();
-    const isC06 = isChapter06Complete();
-    const isC07 = isChapter07Complete();
-    const isExamPassedVal = isTomo01ExamPassed();
-    const isTomoFullyDone = isTomo01Complete();
-
-    // 1. Labs Registry
-    const labs: TechnicalLabRecord[] = [
-      {
-        id: 'LAB-BOOT-01',
-        title: 'Laboratorio de Diagnóstico de Arranque y Multímetro',
-        category: 'Hardware & POST',
-        isCompleted: isTomoFullyDone || isExamPassedVal || isC07,
-        completedAt: isTomoFullyDone ? 'Completado en formación' : undefined,
-        demonstratedCompetency: 'DIAGNOSTICAR_ARRANQUE',
-        provenance: 'MEASURED',
-      },
-      {
-        id: 'LAB-REPAIR-01',
-        title: 'Laboratorio de Recuperación WinRE y Reconstrucción BCD',
-        category: 'Sistemas & Kernel',
-        isCompleted: allCases.length > 0 || isC06,
-        completedAt: allCases.length > 0 ? 'Resuelto en taller pericial' : undefined,
-        demonstratedCompetency: 'REPARAR_WINDOWS',
-        provenance: 'SYSTEM_REPORTED',
-      },
-      {
-        id: 'LAB-MATRIX-01',
-        title: 'Matriz Interactiva de Fallas y Kernel NT',
-        category: 'Windows Architecture',
-        isCompleted: isC05 && isC06,
-        completedAt: isC05 ? 'Auditado en Tomo 01' : undefined,
-        demonstratedCompetency: 'INTERPRETAR_WINDOWS',
-        provenance: 'CALCULATED',
-      },
-      {
-        id: 'LAB-BENCH-01',
-        title: 'Banco de Telemetría & PresentMon Frametimes',
-        category: 'Metrología de Rendimiento',
-        isCompleted: isC03 && isC04,
-        completedAt: isC03 ? 'Auditado en Tomo 01' : undefined,
-        demonstratedCompetency: 'MEDIR_RENDIMIENTO',
-        provenance: 'MEASURED',
-      },
-    ];
-
-    // 2. Exams Registry
-    const finalExamScore = examScore > 0 ? examScore : (isExamPassedVal ? 85 : 0);
-    const examenes: TechnicalExamRecord[] = [
-      {
-        id: 'EXAM-TOMO-01',
-        title: 'Evaluación Pericial Tomo 01: Conocé tu PC',
-        isPassed: isExamPassedVal,
-        scorePct: finalExamScore,
-        passedAt: isExamPassedVal ? 'Registrado' : undefined,
-        evaluationTopics: [
-          'Topología de Memoria e Interconexión IMC',
-          'Límites Térmicos y Descarte de Throttling',
-          'Frontera Ring 0 / Ring 3 y DPC Latency',
-          'Metrología de Frametimes vs Promedios',
-        ],
-        provenance: 'MEASURED',
-      },
-    ];
-
-    // 3. Diagnostics Registry (WMI / Telemetry)
-    const diagnosticos: TechnicalDiagnosticRecord[] = [];
-    if (passport) {
-      diagnosticos.push({
-        id: 'DIAG-WMI-01',
-        title: 'Pasaporte Pericial de Hardware WMI',
-        deviceAudited: `${passport.cpu?.model || 'CPU'} | ${passport.ram?.totalGb || 16}GB RAM`,
-        wmiStatus: 'AUDITADO_LOCAL',
-        telemetryPointsCount: 24,
-        capturedAt: passport.capturedAt || 'Captura Local',
-        provenance: 'SYSTEM_REPORTED',
-      });
-    }
-
-    // 4. Accreditations Registry
-    const acreditaciones: TechnicalAccreditation[] = [
-      {
-        id: 'ACRED-METROLOGIA-01',
-        code: 'EVO-CERT-T01',
-        title: 'Acreditación Pericial en Diagnóstico y Arquitectura de Silicio',
-        description: 'Certifica la competencia técnica verificable para auditar topología de hardware, aislar latencias DPC y diagnosticar fallas de arranque.',
-        issuedAt: isTomoFullyDone ? 'EMITIDA' : 'PENDIENTE',
-        status: isTomoFullyDone ? 'EMITIDA' : 'PENDIENTE',
-        requirementsSatisfied: [
-          '7 Capítulos teóricos completados',
-          'Evaluación Tomo 01 aprobada con ≥70%',
-          'Laboratorio de arranque completado',
-        ],
-        provenance: 'VERIFIED' as any,
-      },
-      {
-        id: 'ACRED-FORENSIC-01',
-        code: 'EVO-CERT-FORENSIC',
-        title: 'Perito de Incidentes & Razonamiento Forense',
-        description: 'Acreditación en aislamiento de causa raíz mediante matrices de hipótesis y verificación A/B.',
-        issuedAt: forensicReports.length > 0 || allCases.length > 0 ? 'EMITIDA' : 'PENDIENTE',
-        status: forensicReports.length > 0 || allCases.length > 0 ? 'EMITIDA' : 'PENDIENTE',
-        requirementsSatisfied: [
-          'Expediente forense registrado con procedencia de datos',
-          'Resolución de caso pericial documentada',
-        ],
-        provenance: 'MEASURED',
-      },
-    ];
-
-    // 5. Build Unified Claims Matrix for "Why Evo Says This" Inspector
-    const claimsMatrix: VerifiedClaim[] = [];
-
-    // Map skill nodes to claims
-    skillGraph.nodes.forEach((node) => {
-      claimsMatrix.push({
-        id: `claim-cap-${node.id}`,
-        category: 'CAPACIDAD',
-        title: `Capacidad: ${node.name}`,
-        assertion: `Estado evaluado: ${node.statusLabel}`,
-        provenance: node.status === 'VERIFICADA' ? 'MEASURED' : node.status === 'DEMOSTRADA' ? 'SYSTEM_REPORTED' : 'CALCULATED',
-        status: node.status,
-        timestamp: nowISO,
-        empiricalProof: node.traceability.checklist.filter((c) => c.isDone).map((c) => c.label).join(' | ') || 'Sin evidencia empírica suficiente',
-        whyEvoSaysThis: node.traceability.whyState,
-        auditTrail: [
-          `Evaluado por: EvoSkillGraphService`,
-          `Nivel requerido para verificación: Examen práctico + Lab pericial`,
-          `Faltante: ${node.whatIsMissing}`,
-        ],
-      });
+    const labs: TechnicalLabRecord[] = TOMO01_PRACTICES.map(practice => {
+      const evidence = bestFor(practice.id);
+      const passed = evidence?.status === 'PASSED';
+      const moduleCode = TOMO_01_MODULES.find(module => practice.unitId.endsWith(`:${module.code}`))?.code || 'A–I';
+      return {
+        id: practice.id, title: practice.title, category: `Tomo 01 V2 · Módulo ${moduleCode}`,
+        isCompleted: passed, completedAt: passed ? evidence.observedAtUtc : undefined,
+        demonstratedCompetency: practice.competencyIds.join(', '), provenance: evidence?.provenance || 'UNKNOWN',
+        scope: evidence?.scope || 'UNKNOWN', evidenceId: evidence?.id || null,
+      };
     });
 
-    // Map exam to claims
-    examenes.forEach((ex) => {
-      claimsMatrix.push({
-        id: `claim-exam-${ex.id}`,
-        category: 'EXAMEN',
-        title: `Examen: ${ex.title}`,
-        assertion: ex.isPassed ? `Aprobado con ${ex.scorePct}% de efectividad` : `Pendiente de aprobación`,
-        provenance: ex.provenance,
-        status: ex.isPassed ? 'VERIFICADA' : 'NO_OBSERVADA',
-        timestamp: ex.passedAt || nowISO,
-        empiricalProof: ex.isPassed ? `Puntuación ponderada ${ex.scorePct}% en evaluación técnica` : 'Sin intento registrado',
-        whyEvoSaysThis: ex.isPassed
-          ? 'El usuario superó el umbral de corte del 70% en preguntas de aplicación pericial directa.'
-          : 'El usuario todavía no ha presentado o aprobado la evaluación formal.',
-        auditTrail: [
-          `Instrumento: Evaluador de Tomo 01`,
-          `Tópicos evaluados: ${ex.evaluationTopics.join(', ')}`,
-        ],
-      });
-    });
+    const examEvidence = validEvidence.filter(item => item.activityId === TOMO_01_ASSESSMENT_ID || item.activityId === 'tomo-01')
+      .filter(item => item.kind === 'EXAM_COMPREHENSION').sort((a, b) => bestRank(b) - bestRank(a))[0] || null;
+    const examenes: TechnicalExamRecord[] = [{
+      id: 'EXAM-TOMO-01-V2', title: 'Evaluación integral Tomo 01 V2 · 18 decisiones A–I',
+      isPassed: examEvidence?.status === 'PASSED', scorePct: examEvidence?.scorePct ?? null,
+      passedAt: examEvidence?.status === 'PASSED' ? examEvidence.observedAtUtc : undefined,
+      evaluationTopics: TOMO_01_MODULES.map(module => `${module.code}: ${module.title}`),
+      provenance: examEvidence?.provenance || 'UNKNOWN',
+      outcomeScope: examEvidence?.status === 'PASSED' ? 'COMPREHENSION_ONLY' : 'NOT_PASSED', evidenceId: examEvidence?.id || null,
+    }];
 
-    // Cases mapping
-    const mappedCasos = allCases.map((c) => ({
-      id: c.id,
-      title: c.title,
-      summary: c.summary || c.conclusionNotes || 'Caso analizado',
-      isResolved: c.isClosed,
-      resolvedAt: c.updatedAt || c.createdAt,
-      diagnosis: c.conclusionNotes,
-      provenance: 'MEASURED' as EpistemicProvenance,
+    const passportEntries = Object.entries(passport.evidenceMap).filter(([, evidence]) => evidence.provenance !== 'UNKNOWN');
+    const provenanceDetail = [...new Set(passportEntries.map(([, evidence]) => evidence.provenance))];
+    const diagnosticos: TechnicalDiagnosticRecord[] = passportEntries.length ? [{
+      id: passport.passportId, title: 'Pasaporte Técnico V2 · inventario por campo',
+      deviceAudited: `${passport.inventory.cpu.model || 'CPU UNKNOWN'} | RAM ${gib(passport.inventory.memory.totalBytes)} | ${passport.inventory.os.caption || 'Windows UNKNOWN'}`,
+      wmiStatus: projection?.passportReadiness.physicalLiveEligible ? 'AGENTE_FÍSICO_ELEGIBLE' : projection?.passportReadiness.readyForSimulatedHandoff ? 'LISTO_PARA_HANDOFF_SIMULATED' : 'INCOMPLETO_O_CON_UNKNOWN_JUSTIFICADO',
+      observedFieldsCount: passportEntries.length, capturedAt: passport.updatedAtUtc,
+      provenance: provenanceDetail.length === 1 ? provenanceDetail[0] : 'UNKNOWN', provenanceDetail,
+    }] : [];
+
+    const capstone = validEvidence.find(item => item.activityId === TOMO_01_PROJECT_ID && item.status === 'VERIFIED') || null;
+    const passed = Boolean(projection?.tomo01Progress.tomo02Unlocked);
+    const outcomeScope = projection?.tomo01Progress.outcomeScope || null;
+    const acreditaciones: TechnicalAccreditation[] = [{
+      id: 'TOMO01-V2-LOCAL-OUTCOME', code: 'EVO-T01-V2-LOCAL',
+      title: 'Constancia local recomputada de cierre · Tomo 01 V2',
+      description: 'Registro local de progresión curricular. No es certificación oficial, validación de identidad ni acreditación de hardware físico salvo que una cadena REAL independiente así lo declare.',
+      issuedAt: passed ? capstone?.observedAtUtc || passport.updatedAtUtc : null, status: passed ? 'EMITIDA' : 'PENDIENTE',
+      requirementsSatisfied: [
+        `Checks ${projection?.tomo01Progress.counts.lessonsPassed || 0}/18`,
+        `Labs ${projection?.tomo01Progress.counts.labsPassed || 0}/9 con replay`,
+        `Examen V2 ≥80%: ${projection?.tomo01Progress.counts.examPassed ? 'PASSED · COMPREHENSION_ONLY' : 'PENDIENTE'}`,
+        `Pasaporte V2: ${projection?.tomo01Progress.counts.passportReady ? 'READY' : 'PENDIENTE'}`,
+        `Capstone: ${projection?.tomo01Progress.counts.capstoneVerified ? 'VERIFIED' : 'PENDIENTE'}`,
+        `Competencias: ${projection?.tomo01Progress.counts.competenciesDemonstrated || 0}/12`,
+      ],
+      provenance: outcomeScope === 'PHYSICAL_VALIDATED' ? 'AGENT_REPORTED' : passed ? 'SIMULATED' : 'UNKNOWN',
+      outcomeScope, authority: 'LOCAL_RECOMPUTED_RECORD',
+    }];
+
+    const claimsMatrix: VerifiedClaim[] = skillGraph.nodes.map(node => ({
+      id: `claim-cap-${node.id}`, category: 'CAPACIDAD', title: `Competencia: ${node.name}`,
+      assertion: `${node.contractStatus} · ${node.statusLabel}`, provenance: node.status === 'VERIFICADA' ? 'AGENT_REPORTED' : node.status === 'DEMOSTRADA' ? 'SIMULATED' : 'UNKNOWN',
+      status: node.status, timestamp: nowISO,
+      empiricalProof: node.relations.evidences?.join(' | ') || 'Sin evidencia V2 íntegra suficiente',
+      whyEvoSaysThis: node.traceability.whyState,
+      auditTrail: ['Motor: EvoLearningEngine + isTomo01EvidenceValid', `Estado contractual: ${node.contractStatus}`, `Brechas: ${node.whatIsMissing}`],
+    }));
+    examenes.forEach(exam => claimsMatrix.push({
+      id: `claim-exam-${exam.id}`, category: 'EXAMEN', title: exam.title,
+      assertion: exam.isPassed ? `PASSED · ${exam.scorePct}% · COMPREHENSION_ONLY` : exam.scorePct === null ? 'Sin intento V2 íntegro' : `${exam.scorePct}% · corte ≥80% no alcanzado`,
+      provenance: exam.provenance, status: exam.isPassed ? 'DEMOSTRADA' : 'NO_OBSERVADA', timestamp: exam.passedAt || nowISO,
+      empiricalProof: exam.evidenceId || 'Sin evidencia de examen V2 con replay válido',
+      whyEvoSaysThis: 'El banco V2 selecciona 18 de 45 ítems, exige ≥80% y recomputa respuestas/seed. Aprobar no acredita labs ni hardware físico.',
+      auditTrail: ['Umbral: 80%', 'Alcance: COMPREHENSION_ONLY', `Evidencia: ${exam.evidenceId || 'UNKNOWN'}`],
     }));
 
-    mappedCasos.forEach((cs) => {
-      claimsMatrix.push({
-        id: `claim-case-${cs.id}`,
-        category: 'CASO',
-        title: `Expediente: ${cs.title}`,
-        assertion: cs.isResolved ? `Caso resuelto y documentado` : 'En investigación',
-        provenance: cs.provenance,
-        status: cs.isResolved ? 'VERIFICADA' : 'EN_DESARROLLO',
-        timestamp: cs.resolvedAt,
-        empiricalProof: cs.diagnosis || cs.summary,
-        whyEvoSaysThis: 'Existe registro en el repositorio local de casos con intervención y resolución técnica documentada.',
-        auditTrail: [
-          `ID de expediente: ${cs.id}`,
-          `Estado: ${cs.isResolved ? 'CERRADO CON ÉXITO' : 'ABIERTO'}`,
-        ],
-      });
-    });
+    const mappedCasos = allCases.map(item => ({
+      id: item.id, title: item.title, summary: item.summary || item.conclusionNotes || 'Caso documentado localmente',
+      isResolved: item.isClosed, resolvedAt: item.updatedAt || item.createdAt, diagnosis: item.conclusionNotes, provenance: 'USER_REPORTED' as const,
+    }));
+    mappedCasos.forEach(item => claimsMatrix.push({
+      id: `claim-case-${item.id}`, category: 'CASO', title: `Expediente local: ${item.title}`,
+      assertion: item.isResolved ? 'Caso cerrado y documentado por el usuario' : 'En investigación', provenance: item.provenance,
+      status: item.isResolved ? 'DEMOSTRADA' : 'EN_DESARROLLO', timestamp: item.resolvedAt || nowISO,
+      empiricalProof: item.diagnosis || item.summary,
+      whyEvoSaysThis: 'Existe un artefacto local USER_REPORTED. Su cierre documenta el trabajo, pero no constituye verificación física independiente.',
+      auditTrail: [`ID local: ${item.id}`, `Estado: ${item.isResolved ? 'CERRADO' : 'ABIERTO'}`, 'Autoridad: LOCAL_USER_CONTROLLED'],
+    }));
 
-    // Summary calculation
-    const verifiedCaps = skillGraph.nodes.filter((n) => n.status === 'VERIFICADA').length;
-    const demonstratedCaps = skillGraph.nodes.filter((n) => n.status === 'DEMOSTRADA').length;
-    const completedLabsCount = labs.filter((l) => l.isCompleted).length;
-    const examsPassedCount = examenes.filter((e) => e.isPassed).length;
-    const activeAccreditations = acreditaciones.filter((a) => a.status === 'EMITIDA').length;
-
-    let userBadgeRank = 'TÉCNICO INICIAL // SIN EVIDENCIA';
-    if (activeAccreditations >= 2) userBadgeRank = 'PERITO FORENSE SENIOR // ACREDITADO';
-    else if (isTomoFullyDone) userBadgeRank = 'TÉCNICO METROLÓGICO ACREDITADO';
-    else if (isExamPassedVal) userBadgeRank = 'ANALISTA DE HARDWARE Y SILICIO';
-    else if (isC04) userBadgeRank = 'PRACTICANTE DE TELEMETRÍA Y ARQUITECTURA';
-    else if (isC01) userBadgeRank = 'APRENDIZ DE FUNDAMENTOS DE HARDWARE';
-
+    const demonstratedCaps = skillGraph.demonstratedCount;
+    const verifiedCaps = skillGraph.verifiedCount;
+    const completedLabsCount = labs.filter(lab => lab.isCompleted).length;
+    const activeAccreditations = acreditaciones.filter(item => item.status === 'EMITIDA').length;
+    const rank = passed ? `TOMO 01 V2 · ${outcomeScope} · REGISTRO LOCAL`
+      : examEvidence?.status === 'PASSED' ? 'TOMO 01 V2 · COMPREHENSION_ONLY'
+        : (projection?.tomo01Progress.counts.lessonsPassed || 0) > 0 ? 'TOMO 01 V2 · RECORRIDO EN CURSO' : 'TOMO 01 V2 · SIN EVIDENCIA ACREDITATIVA';
+    const identitySeed = `${projection?.profile.learnerId || 'anonymous'}:${passport.passportId}`;
     return {
-      identityId: `EVO-ID-${(Math.abs(skillGraph.nodes.length * 31 + completedLabsCount * 17) % 90000 + 10000)}`,
-      createdAt: nowISO,
-      updatedAt: nowISO,
-      userBadgeRank,
-      privacyMode: 'LOCAL_ONLY',
-      storageClassification: 'LOCAL_USER_CONTROLLED',
-      integrityDisclaimer: 'Registro local generado por EVO LABS. Su integridad depende del entorno del usuario.',
+      identityId: `EVO-LOCAL-${hashReportPayload(identitySeed).slice(0, 12).toUpperCase()}`,
+      createdAt: projection?.profile.updatedAtUtc || passport.createdAtUtc, updatedAt: nowISO, userBadgeRank: rank,
+      privacyMode: 'LOCAL_ONLY', storageClassification: 'LOCAL_USER_CONTROLLED',
+      integrityDisclaimer: 'Proyección local recomputada con replay V2. Un JSON exportado es transportable, no una credencial firmada por un servidor ni prueba de identidad.',
       metricsSummary: {
-        totalCapabilities: skillGraph.nodes.length,
-        verifiedCapabilities: verifiedCaps,
-        demonstratedCapabilities: demonstratedCaps,
-        evidenceItemsCount: evidenceGraph.evidences.length,
-        resolvedCasesCount: mappedCasos.filter((c) => c.isResolved).length,
-        completedLabsCount,
-        examsPassedCount,
-        forensicReportsCount: forensicReports.length,
-        accreditationsCount: activeAccreditations,
+        totalCapabilities: skillGraph.totalSkillsCount, verifiedCapabilities: verifiedCaps, demonstratedCapabilities: demonstratedCaps,
+        evidenceItemsCount: evidenceGraph.evidences.length, resolvedCasesCount: mappedCasos.filter(item => item.isResolved).length,
+        completedLabsCount, examsPassedCount: examenes.filter(item => item.isPassed).length,
+        forensicReportsCount: forensicReports.length, accreditationsCount: activeAccreditations,
       },
-      capacidades: skillGraph.nodes,
-      evidencias: evidenceGraph.evidences,
-      casos: mappedCasos,
-      labs,
-      examenes,
-      diagnosticos,
-      informes: forensicReports,
-      acreditaciones,
-      claimsMatrix,
+      capacidades: skillGraph.nodes, evidencias: evidenceGraph.evidences, casos: mappedCasos,
+      labs, examenes, diagnosticos, informes: forensicReports, acreditaciones, claimsMatrix,
     };
   }
 
-  /**
-   * Retrieves traceability justification for any specific claim
-   */
-  static getTraceabilityExplanation(claimId: string): VerifiedClaim | null {
-    const profile = this.getTechnicalIdentity();
-    return profile.claimsMatrix.find((c) => c.id === claimId || c.id.includes(claimId)) || null;
+  static getTraceabilityExplanation(claimId: string, projection?: Tomo01LearningProjection): VerifiedClaim | null {
+    return this.getTechnicalIdentity(projection).claimsMatrix.find(claim => claim.id === claimId || claim.id.includes(claimId)) || null;
   }
-
-  /**
-   * Generates a cryptographic / portable JSON dump of the technical identity
-   */
-  static generateDossierJson(): string {
-    const profile = this.getTechnicalIdentity();
-    const exportEnvelope = {
-      format: 'EVO_TECHNICAL_IDENTITY_V1',
-      specVersion: '1.0.0',
-      exportedAt: new Date().toISOString(),
-      integrityStatement: 'NO GAMIFICATION, NO ARBITRARY XP. BACKED BY EMPIRICAL LOCAL EVIDENCE.',
-      profile,
-    };
-    return JSON.stringify(exportEnvelope, null, 2);
+  static generateDossierJson(projection?: Tomo01LearningProjection): string {
+    const profile = this.getTechnicalIdentity(projection);
+    const body = { format: 'EVO_TECHNICAL_IDENTITY_V2', specVersion: '2.0.0', exportedAt: new Date().toISOString(), authority: 'LOCAL_USER_CONTROLLED_NOT_SERVER_VERIFIED', profile };
+    return JSON.stringify({ ...body, payloadHash: hashReportPayload(body) }, null, 2);
   }
-
-  /**
-   * Generates a safe, self-contained shareable URL payload
-   */
-  static generateShareablePayload(): string {
-    const profile = this.getTechnicalIdentity();
-    const lightweightPayload = {
-      id: profile.identityId,
-      rank: profile.userBadgeRank,
-      summary: profile.metricsSummary,
-      verifiedCaps: profile.capacidades.filter((c) => c.status === 'VERIFICADA' || c.status === 'DEMOSTRADA').map((c) => ({
-        id: c.id,
-        name: c.name,
-        status: c.status,
-      })),
-      exams: profile.examenes.map((e) => ({ id: e.id, title: e.title, isPassed: e.isPassed, score: e.scorePct })),
-      accreditations: profile.acreditaciones.filter((a) => a.status === 'EMITIDA').map((a) => a.code),
-      issuedAt: profile.updatedAt,
+  static generateShareablePayload(projection?: Tomo01LearningProjection): string {
+    const profile = this.getTechnicalIdentity(projection);
+    const body = {
+      format: 'EVO_LOCAL_PROGRESS_SNAPSHOT_V2', id: profile.identityId, label: profile.userBadgeRank,
+      authority: profile.storageClassification, summary: profile.metricsSummary,
+      competencies: profile.capacidades.map(item => ({ id: item.id, status: item.contractStatus, scope: item.scope })),
+      exam: profile.examenes.map(item => ({ id: item.id, passed: item.isPassed, scorePct: item.scorePct, scope: item.outcomeScope })),
+      outcome: profile.acreditaciones[0]?.outcomeScope || null, exportedAt: profile.updatedAt,
     };
-
     try {
-      const jsonStr = JSON.stringify(lightweightPayload);
-      const encoded = btoa(encodeURIComponent(jsonStr));
-      return encoded;
-    } catch {
-      return '';
-    }
+      const envelope = { ...body, payloadHash: hashReportPayload(body) };
+      const bytes = new TextEncoder().encode(JSON.stringify(envelope));
+      let binary = ''; bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+      return btoa(binary);
+    } catch { return ''; }
   }
 }

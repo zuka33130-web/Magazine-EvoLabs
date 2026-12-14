@@ -31,6 +31,12 @@ import {
 import { hydrateSector00FromPassportV2, loadUnifiedChapterSpecs, passportV2ToLegacyEvidenceMap, saveSector00MissionToPassportV2, saveUnifiedChapterSpecs } from '../src/services/passportCompatibility.ts';
 import { hashReportPayload } from '../src/services/reportIntegrity.ts';
 import { isTomo01ExamPassed } from '../src/utils/tomo01Progress.ts';
+import { buildTomo01TutorLocation } from '../src/education/tomo01/tutorGuidance.ts';
+import type { Tomo01LearningProjection } from '../src/education/tomo01/learningProjection.ts';
+import { EvoSkillGraphService } from '../src/services/evoSkillGraph.ts';
+import { EvoEvidenceEngine } from '../src/services/evoEvidenceEngine.ts';
+import { EvoAdaptivePathService } from '../src/services/evoAdaptivePath.ts';
+import { EvoTechnicalIdentityEngine } from '../src/services/evoTechnicalIdentityEngine.ts';
 
 const NOW = '2026-12-14T12:00:00.000Z';
 const NOW_MS = Date.parse(NOW);
@@ -501,4 +507,110 @@ test('Perfiles cambian andamiaje y nunca umbrales; repository sanea journey y co
   assert.equal(loaded.journey.tomo01.mode, 'BEGINNER');
   const key = repository.keyFor('modes'); assert.ok(storage.getItem(key));
   assert.ok(hashReportPayload(loaded.journey).length === 64);
+});
+
+function makeProjection(profile: LearnerProfile, examEvidence: LearningEvidence[] = [], passport = createEmptyTechnicalPassportV2(NOW)): Tomo01LearningProjection {
+  const curriculumEngine = new EvoCurriculumEngine(EVO_CURRICULUM);
+  const engine = new EvoLearningEngine(EVO_CURRICULUM);
+  const evaluations = engine.evaluateAll(profile, examEvidence);
+  const allEvidence = [...profile.evidence, ...examEvidence];
+  const passportReadiness = evaluateTechnicalPassportReadiness(passport, NOW_MS);
+  const tomo01Progress = evaluateTomo01Progress({ profile, curriculum: EVO_CURRICULUM, allEvidence, evaluations, passport, nowMs: NOW_MS });
+  return { profile, curriculumEngine, evaluations, allEvidence, passport, passportReadiness, tomo01Progress };
+}
+
+test('Tutor A–I determinista: contexto, bloqueo y refuerzo sin revelar respuestas ni alterar gates', () => {
+  const passport = readyPassport();
+  const base: LearnerProfile = { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId: 'tutor-v2', activeSpecializationIds: ['spec-hardware-engineering'], evidence: [], updatedAtUtc: NOW, journey: { tomo01: createDefaultTomo01Journey(NOW, 'BEGINNER') } };
+  const initial = makeProjection(base, [], passport);
+  const firstStep = TOMO01_JOURNEY[0];
+  const firstModule = TOMO_01_MODULES[0];
+  const firstLesson = EVO_CURRICULUM.lessons.find(item => item.id === firstStep.activityId)!;
+  const firstLocation = buildTomo01TutorLocation({ step: firstStep, module: firstModule, state: initial.tomo01Progress.activities[firstStep.activityId], progress: initial.tomo01Progress, mode: 'BEGINNER', lesson: firstLesson });
+  assert.equal(firstLocation.chapterNumber, 'A');
+  assert.match(firstLocation.chapterTitle || '', /Lección 1\/2/);
+  assert.equal(firstLocation.activityType, 'lectura');
+  assert.ok(firstLocation.relatedTerms?.includes('cpu'));
+  const correctLabel = firstLesson.knowledgeCheck!.options.find(option => option.id === firstLesson.knowledgeCheck!.correctOptionId)!.label;
+  for (const guidance of [firstLocation.currentAction, firstLocation.whatToLookFor, firstLocation.nextStep]) assert.ok(!guidance?.includes(correctLabel));
+
+  const lockedStep = TOMO01_JOURNEY.find(step => step.moduleCode === 'B')!;
+  const locked = buildTomo01TutorLocation({ step: lockedStep, module: TOMO_01_MODULES[1], state: initial.tomo01Progress.activities[lockedStep.activityId], progress: initial.tomo01Progress, mode: 'BEGINNER' });
+  assert.match(locked.currentAction, /bloqueada/i);
+  assert.match(locked.currentAction, /Perfil principiante secuencial/);
+  assert.match(locked.nextStep, new RegExp(firstStep.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+  const failed = submitTomo01LessonCheck(firstLesson, firstLesson.knowledgeCheck!.options.find(option => option.id !== firstLesson.knowledgeCheck!.correctOptionId)!.id, { workspaceSessionId: 'WS-TUTOR', attemptSeed: 'tutor-failed', nowUtc: NOW });
+  const recovery = makeProjection({ ...base, evidence: [failed] }, [], passport);
+  const reinforced = buildTomo01TutorLocation({ step: firstStep, module: firstModule, state: recovery.tomo01Progress.activities[firstStep.activityId], progress: recovery.tomo01Progress, mode: 'BEGINNER', lesson: firstLesson });
+  assert.equal(recovery.tomo01Progress.activities[firstStep.activityId].status, 'REINFORCEMENT_REQUIRED');
+  assert.equal(reinforced.suggestedReview, firstLesson.knowledgeCheck!.remediation);
+  assert.ok(!reinforced.currentAction.includes(firstLesson.knowledgeCheck!.options.find(option => option.id === firstLesson.knowledgeCheck!.correctOptionId)!.label));
+
+  const lab = TOMO01_LABS[0];
+  const labStep = TOMO01_JOURNEY.find(step => step.activityId === lab.id)!;
+  const practical = makeProjection({ ...base, journey: { tomo01: createDefaultTomo01Journey(NOW, 'PRACTICAL') } }, [], passport);
+  const labLocation = buildTomo01TutorLocation({ step: labStep, module: firstModule, state: practical.tomo01Progress.activities[lab.id], progress: practical.tomo01Progress, mode: 'PRACTICAL', lab });
+  assert.equal(labLocation.activityType, 'laboratorio');
+  assert.match(labLocation.whatToLookFor || '', /80%/);
+  assert.match(labLocation.nextStep, /no acredita una medición/i);
+});
+
+test('Mi EVO y Dossier consumen replay V2: SIMULATED ≠ REAL, sin defaults y tamper revoca todas las proyecciones', () => {
+  const storage = new MemoryStorage();
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  try {
+    for (const flag of ['evo_c01_completed', 'evo_c02_completed', 'evo_c06_completed', 'evo_labs_tomo_theory_verified_tomo-01']) storage.setItem(flag, 'true');
+    const emptyProfile: LearnerProfile = { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId: 'projection-empty', activeSpecializationIds: ['spec-hardware-engineering'], evidence: [], updatedAtUtc: NOW, journey: { tomo01: createDefaultTomo01Journey(NOW) } };
+    const empty = makeProjection(emptyProfile);
+    const emptySkills = EvoSkillGraphService.getSkillGraph(empty);
+    assert.equal(emptySkills.totalSkillsCount, 12);
+    assert.equal(emptySkills.unobservedCount, 12, 'legacy flags cannot promote V2 nodes');
+    assert.equal(EvoEvidenceEngine.getEvidenceGraph(empty).evidences.length, 0);
+    const emptyIdentity = EvoTechnicalIdentityEngine.getTechnicalIdentity(empty);
+    assert.equal(emptyIdentity.examenes[0].scorePct, null);
+    assert.equal(emptyIdentity.labs.length, 9);
+    assert.equal(emptyIdentity.metricsSummary.completedLabsCount, 0);
+    assert.equal(emptyIdentity.diagnosticos.length, 0);
+    assert.ok(!JSON.stringify(emptyIdentity).includes('16GB RAM'));
+
+    const passport = readyPassport();
+    const project = EVO_CURRICULUM.projects.find(item => item.id === TOMO_01_PROJECT_ID)!;
+    const checks = EVO_CURRICULUM.lessons.filter(item => item.id.startsWith('lesson:tomo-01:')).map(lesson => submitTomo01LessonCheck(lesson, lesson.knowledgeCheck!.correctOptionId, { workspaceSessionId: 'WS-PROJECTION', attemptSeed: `projection:${lesson.id}`, nowUtc: NOW }));
+    const labs = TOMO01_LABS.map(lab => passingLab(lab));
+    const exam = passingExam();
+    const capstone = createTomo01CapstoneEvidence({ project, submission: validCapstoneSubmission(passport), priorEvidence: [...checks, ...labs, exam], workspaceSessionId: 'WS-PROJECTION', attemptSeed: 'projection-capstone', nowUtc: NOW });
+    const profile: LearnerProfile = { ...emptyProfile, learnerId: 'projection-complete', evidence: [...checks, ...labs, capstone], journey: { tomo01: { ...createDefaultTomo01Journey(NOW), openedActivityIds: TOMO01_JOURNEY.map(step => step.activityId) } } };
+    const complete = makeProjection(profile, [exam], passport);
+    const skills = EvoSkillGraphService.getSkillGraph(complete);
+    assert.equal(skills.demonstratedCount, 12);
+    assert.equal(skills.verifiedCount, 0, 'SIMULATION_VALIDATED must not become physical VERIFICADA');
+    assert.ok(skills.nodes.every(node => node.statusLabel === 'DEMOSTRADA · SIMULATED'));
+    const timeline = EvoEvidenceEngine.getEvidenceGraph(complete);
+    assert.ok(timeline.evidences.length >= 28);
+    assert.ok(timeline.evidences.every(item => item.provenance !== 'MEASURED' && item.scope !== 'PHYSICAL'));
+    assert.equal(EvoAdaptivePathService.getNextBestAction(complete).actionKey, 'continue_tomo02');
+    const identity = EvoTechnicalIdentityEngine.getTechnicalIdentity(complete);
+    assert.equal(identity.metricsSummary.completedLabsCount, 9);
+    assert.equal(identity.metricsSummary.verifiedCapabilities, 0);
+    assert.equal(identity.examenes[0].outcomeScope, 'COMPREHENSION_ONLY');
+    assert.equal(identity.acreditaciones[0].authority, 'LOCAL_RECOMPUTED_RECORD');
+    assert.equal(identity.acreditaciones[0].outcomeScope, 'SIMULATION_VALIDATED');
+    const exported = JSON.parse(EvoTechnicalIdentityEngine.generateDossierJson(complete));
+    assert.equal(exported.authority, 'LOCAL_USER_CONTROLLED_NOT_SERVER_VERIFIED');
+    assert.match(exported.payloadHash, /^[a-f0-9]{64}$/);
+
+    const tamperedLab = clone(labs[0]); tamperedLab.scorePct = 20;
+    const revoked = makeProjection({ ...profile, evidence: [tamperedLab, ...labs.slice(1), ...checks, capstone] }, [exam], passport);
+    assert.equal(revoked.tomo01Progress.tomo02Unlocked, false);
+    assert.notEqual(EvoAdaptivePathService.getNextBestAction(revoked).actionKey, 'continue_tomo02');
+    assert.ok(!EvoEvidenceEngine.getEvidenceGraph(revoked).evidences.some(item => item.id === tamperedLab.id));
+    const revokedIdentity = EvoTechnicalIdentityEngine.getTechnicalIdentity(revoked);
+    assert.equal(revokedIdentity.metricsSummary.completedLabsCount, 8);
+    assert.equal(revokedIdentity.acreditaciones[0].status, 'PENDIENTE');
+    assert.ok(revokedIdentity.capacidades.some(node => node.status !== 'DEMOSTRADA'));
+  } finally {
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage); else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });

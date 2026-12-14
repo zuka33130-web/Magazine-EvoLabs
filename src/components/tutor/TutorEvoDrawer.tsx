@@ -37,6 +37,7 @@ export const TutorEvoDrawer: React.FC = () => {
     currentLocation,
     mode,
     setMode,
+    openTutorWithTerm,
   } = useTutorEvo();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -104,7 +105,7 @@ export const TutorEvoDrawer: React.FC = () => {
               <div className="flex items-center gap-2">
                 <h2 className="font-extrabold text-white text-base tracking-tight">TUTOR EVO</h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400 text-black font-bold">
-                  SISTEMA OFICIAL
+                  GUÍA DETERMINISTA
                 </span>
               </div>
               <p className="text-xs text-zinc-400 font-sans-editorial">
@@ -228,7 +229,7 @@ export const TutorEvoDrawer: React.FC = () => {
               </div>
               {currentLocation.chapterTitle && (
                 <div className="text-xs text-cyan-300 font-medium bg-cyan-950/40 px-2.5 py-1 rounded-lg border border-cyan-800/50 inline-block">
-                  Capítulo: {currentLocation.chapterTitle}
+                  {currentLocation.academySection.includes('ACADEMY') ? '' : 'Capítulo: '}{currentLocation.chapterTitle}
                 </div>
               )}
             </div>
@@ -302,6 +303,28 @@ export const TutorEvoDrawer: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            {currentLocation.suggestedReview && (
+              <div data-testid="tutor-suggested-review" className="rounded-xl border border-amber-400/25 bg-amber-400/[0.05] p-4 text-xs leading-5 text-amber-100">
+                <strong className="mb-1 block font-mono text-[10px] uppercase text-amber-300">Repaso sugerido por el contrato</strong>
+                <p>{currentLocation.suggestedReview}</p>
+              </div>
+            )}
+            {currentLocation.relatedTerms && currentLocation.relatedTerms.length > 0 && (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+                <div className="mb-2 font-mono text-[10px] font-bold uppercase text-cyan-300">Conceptos relacionados con esta actividad</div>
+                <div className="flex flex-wrap gap-2">
+                  {currentLocation.relatedTerms.map(key => TUTOR_GLOSSARY_TERMS[key] && (
+                    <button key={key} type="button" onClick={() => openTutorWithTerm(key)} className="rounded-lg border border-cyan-500/25 bg-cyan-500/[0.06] px-2.5 py-1.5 text-xs text-cyan-200 hover:bg-cyan-500/15">
+                      {TUTOR_GLOSSARY_TERMS[key].term}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {currentLocation.academySection.includes('ACADEMY') && (
+              <p className="text-[11px] leading-5 text-zinc-500">Orientación local por reglas y contratos del pack. No envía tus respuestas a una IA, no revela soluciones y no modifica evidencia ni gates.</p>
+            )}
 
             {/* Quick Helper for Unknown Concepts */}
             <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800/80 flex items-center justify-between">

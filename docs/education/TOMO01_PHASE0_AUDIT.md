@@ -28,9 +28,9 @@ Leyenda: **FUNCIONAL** (cumple contrato verificable), **PARCIAL** (opera con bre
 | `learningRepository.ts` / `EvoLearningProvider` | PARCIAL | Válida enums/actividades; no migra a V2, no conserva posición/perfil pedagógico y 240 evidencias pueden desplazar requisitos antiguos. | Migración V1→V2 sin borrar origen, cuarentena, posición/historial y retención que protege evidencia acreditativa. |
 | `EvoLessonView.tsx` | INCOMPLETO | Explicación, detalle, aplicación y registro honesto de estudio; sin terminología, diagramas, casos, comparaciones, errores, referencias o check propio. | Renderer editorial reutilizable con todos esos bloques y continuidad. |
 | `EvoEducationExperience.tsx` / Workspace | FUNCIONAL / PARCIAL | Ciclo vertical de memoria/térmica, grafo, especializaciones y journal operan; no hay inicio ni panel específico A–I. | Integrar Academy Tomo 01 con siguiente acción, ruta, panel, Workspace, evidencias y transición. |
-| `practiceEngine.ts` | FUNCIONAL / PARCIAL | RAM A/B y cadena causal de clon son deterministas y bien acotadas; no cubren CPU/GPU/storage/CIM/identificación. | Conservar ciclo vertical y añadir banco curricular de 8 laboratorios con replay. |
+| `practiceEngine.ts` | FUNCIONAL / PARCIAL | RAM A/B y cadena causal de clon son deterministas y bien acotadas; no cubren CPU/GPU/storage/CIM/identificación. | Conservar ciclo vertical y añadir banco curricular de 9 laboratorios con replay (uno por módulo A–I). |
 | `EvoLabFramework` | FUNCIONAL / PARCIAL | 11 pasos y estadística/procedencia sólidas; puente emite `COMPLETED`, no `PASSED` (correcto para artefacto no rúbrica completa). | No duplicarlo: reusar sus principios y herramientas existentes; los nuevos labs sí publican rúbrica verificable. |
-| Labs catálogo Tomo 01 (12) | SIMULADO / DESCONECTADO / DUPLICADO PARCIAL | HotSwap, CPU, gaming, builder, twin, live-bench, PCB y capítulos 02/03/04/06/07; no todos emiten evidencia curricular y hay solapes de superficie. | Mantener como exploración; 8 labs curriculares reutilizan cálculos/superficies y cierran con criterio. No se añaden herramientas clones. |
+| Labs catálogo Tomo 01 (12) | SIMULADO / DESCONECTADO / DUPLICADO PARCIAL | HotSwap, CPU, gaming, builder, twin, live-bench, PCB y capítulos 02/03/04/06/07; no todos emiten evidencia curricular y hay solapes de superficie. | Mantener como exploración; 9 labs curriculares reutilizan cálculos/superficies y cierran con criterio. No se añaden herramientas clones. |
 | `hardwareRecordStorage.ts` V1 | FUNCIONAL / INCOMPLETO | Separa físico e importado y aplica frescura de 5 min; pierde placa/BIOS/periféricos/configuración y hace desaparecer inventario durable. | Mantener V1 para binding vivo; añadir Pasaporte Técnico V2 durable con frescura separada de telemetría. |
 | `UserPcSpec` + `evo_c01_specs` | FUNCIONAL / PARCIAL | Formulario manual útil; texto plano y mapa de evidencia separado. | Migrar como `USER_ENTERED`, sin promover origen. |
 | `evoTechnicalIdentityEngine.ts` y lectores `evo_pc_passport_v1` | OBSOLETO / PARCIAL | Persisten claves históricas y defaults (`16GB`, `Captura Local`, provenance legacy). | No usar defaults como hechos; adaptar a procedencia canónica/UNKNOWN en superficies del Tomo 01. |
@@ -59,7 +59,7 @@ Leyenda: **FUNCIONAL** (cumple contrato verificable), **PARCIAL** (opera con bre
 3. **Método visible:** COMPRENDER → EXPLORAR → PRACTICAR → EXPERIMENTAR → OBSERVAR/DIAGNOSTICAR → RESOLVER → EVALUAR → DOMINAR/PROGRESAR.
 4. **Siete estados, no porcentaje cosmético:** `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `PENDING_VALIDATION`, `COMPETENCY_DEMONSTRATED`, `PASSED`, `REINFORCEMENT_REQUIRED`.
 5. **Perfiles sin rebaja de evidencia:** principiante (secuencial y andamiaje completo), intermedio (teoría bajo demanda, mismas comprobaciones) y práctico (énfasis en bancos/casos, mismos gates). Cambiar perfil nunca acredita ni borra evidencia.
-6. **Cierre del Tomo:** checks + 8 laboratorios + examen integral replayable + capstone con rúbrica y Pasaporte. La aprobación simulada se etiqueta como tal; no equivale a validación física Windows.
+6. **Cierre del Tomo:** checks + 9 laboratorios + examen integral replayable + capstone con rúbrica y Pasaporte. La aprobación simulada se etiqueta como tal; no equivale a validación física Windows.
 
 ## 5. Recuperación y no destrucción
 
@@ -67,3 +67,11 @@ Leyenda: **FUNCIONAL** (cumple contrato verificable), **PARCIAL** (opera con bre
 - Verificación: `npm run evo:archive:verify`.
 - Extracción sin pisar activos: `node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute`.
 - Las claves legacy se leen para migración/cuarentena; no se eliminan automáticamente. Los siete capítulos clásicos y sus exportaciones permanecen navegables.
+
+## 6. Reconciliación de Fase 1 y consumidores de progreso
+
+- La estimación inicial de ocho prácticas quedó superada por la matriz definitiva **A–I: 9 módulos, 18 lecciones/checks y 9 laboratorios**, además del examen v2, Pasaporte V2 y capstone. No existen dos conteos activos: cualquier “8 labs” del copy inicial es histórico.
+- **Tutor contextual A–I:** `tutorGuidance.ts` deriva la orientación de la actividad seleccionada, el contrato de lección/lab, el bloqueo y la recuperación. Es determinista, no envía respuestas a IA, no revela soluciones y no modifica evidencia. Los tours del lector clásico se etiquetan como historial y no como vía Academy.
+- **Mi EVO / SkillGraph / Evidence Timeline / Adaptive Path:** consumen la proyección viva de `EvoLearningProvider`. Los flags C01–C07 ya no elevan competencias V2 ni fabrican procedencias `MEASURED`/`SYSTEM_REPORTED`. `DEMONSTRATED_SIMULATED` se presenta separado de `VALIDATED_REAL`.
+- **Expediente técnico V2:** proyecta las 12 competencias y los 9 labs desde evidencia con replay; conserva `scorePct=null` cuando no hay intento, no supone 16 GB RAM ni 24 puntos de telemetría y emite sólo una constancia local recomputada (`LOCAL_USER_CONTROLLED`), nunca un certificado oficial de servidor.
+- La frontera de hardware físico Windows sigue cerrada hasta validación nativa: `physicalWindowsHardwareValidated=false` en el entorno Preview.

@@ -173,7 +173,14 @@ try {
   await page.locator('[data-academy-module="B"]').click();
   assert.equal(new URL(page.url()).searchParams.get('module'), 'A', 'locked module cannot bypass BEGINNER');
   await page.setViewportSize({ width: 390, height: 844 }); await noOverflow(page, 'Academy initial mobile'); await page.setViewportSize({ width: 1440, height: 1000 });
-  summary.checks.push('Deep-link legacy canonicalizado + BEGINNER secuencial + mobile sin overflow');
+  await page.getByTestId('tomo01-contextual-tutor').click();
+  let tutor = page.getByRole('dialog', { name: 'Tutor EVO' });
+  await tutor.getByText('GUÍA DETERMINISTA', { exact: true }).waitFor();
+  await tutor.getByText(/Módulo A · Lección 1\/2/).waitFor();
+  await tutor.getByRole('button', { name: 'CPU (Procesador Central)', exact: true }).click();
+  await tutor.getByText('El cerebro de la computadora que ejecuta instrucciones una tras otra a miles de millones de ciclos por segundo.', { exact: true }).waitFor();
+  await tutor.getByRole('button', { name: 'Cerrar Tutor EVO', exact: true }).click();
+  summary.checks.push('Deep-link legacy canonicalizado + BEGINNER secuencial + mobile sin overflow + Tutor A1 y glosario contextual');
 
   const completeLesson = async (lessonId: string, exerciseFailure = false) => {
     const lesson = EVO_CURRICULUM.lessons.find(item => item.id === lessonId)!;
@@ -189,6 +196,10 @@ try {
       await runner.locator(`input[type="radio"][value="${wrong.id}"]`).check();
       await runner.getByRole('button', { name: 'VERIFICAR RESPUESTA', exact: true }).click();
       await runner.getByText('REFUERZO NECESARIO · TODAVÍA NO ACREDITA', { exact: true }).waitFor();
+      await page!.getByTestId('tomo01-contextual-tutor').click();
+      tutor = page!.getByRole('dialog', { name: 'Tutor EVO' });
+      await tutor.getByTestId('tutor-suggested-review').getByText(lesson.knowledgeCheck!.remediation, { exact: true }).waitFor();
+      await tutor.getByRole('button', { name: 'Cerrar Tutor EVO', exact: true }).click();
       await runner.getByRole('button', { name: 'REINTENTAR CHECK', exact: true }).click();
     }
     await runner.locator(`input[type="radio"][value="${lesson.knowledgeCheck!.correctOptionId}"]`).check();
@@ -430,6 +441,40 @@ try {
   await page.locator('[data-testid="tomo02-cover"]').waitFor();
   summary.checks.push('Handoff íntegro propaga a Completion/Biblioteca/Home: VER CIERRE Academy y CONTINUAR MISIÓN abre Tomo 02');
 
+  await page.goto(`${baseUrl}/?view=progreso`, { waitUntil: 'domcontentloaded' });
+  await page.getByText('MI EVO // PROGRESO Y EVIDENCIAS', { exact: true }).waitFor();
+  await page.getByText('18/18 checks · 9/9 labs', { exact: true }).waitFor();
+  await page.getByText('VALIDADAS · REAL: 0', { exact: true }).waitFor();
+  await page.getByText('DEMOSTRADAS · SIM: 12', { exact: true }).waitFor();
+  await page.getByText(/CONTINUAR AL TOMO 02 · LA BIBLIA NEGRA DE WINDOWS/).waitFor();
+  assert.equal(await page.getByText('APROBADO (≥70%)', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'ABRIR FRONTERA TOMO 02 →', exact: true }).click();
+  await academy.waitFor();
+  await transition.getByText('PASSED · SIMULATION_VALIDATED', { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('activity'), 'transition:tomo-02');
+  await page.goto(`${baseUrl}/?view=progreso`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'ABRIR EXPEDIENTE TÉCNICO →', exact: true }).click();
+  const dossier = page.getByRole('dialog', { name: 'Expediente técnico EVO' });
+  await dossier.getByText('TOMO 01 V2 // EXPEDIENTE LOCAL RECOMPUTADO', { exact: true }).waitFor();
+  const dossierDownloadPromise = page.waitForEvent('download');
+  await dossier.getByRole('button', { name: 'JSON', exact: true }).click();
+  const dossierDownload = await dossierDownloadPromise;
+  const dossierPath = path.join(output, 'EVO-technical-identity-v2.json'); await dossierDownload.saveAs(dossierPath);
+  const dossierExport = JSON.parse(fs.readFileSync(dossierPath, 'utf8'));
+  assert.equal(dossierExport.format, 'EVO_TECHNICAL_IDENTITY_V2');
+  assert.equal(dossierExport.authority, 'LOCAL_USER_CONTROLLED_NOT_SERVER_VERIFIED');
+  assert.equal(dossierExport.profile.metricsSummary.completedLabsCount, 9);
+  assert.equal(dossierExport.profile.metricsSummary.verifiedCapabilities, 0);
+  assert.equal(dossierExport.profile.acreditaciones[0].outcomeScope, 'SIMULATION_VALIDATED');
+  assert.ok(!JSON.stringify(dossierExport).includes('16GB RAM'));
+  await dossier.getByRole('button', { name: 'Exámenes (1)', exact: true }).click();
+  await dossier.getByText('PASSED · COMPREHENSION_ONLY', { exact: true }).waitFor();
+  await dossier.getByRole('button', { name: 'Acreditaciones (1)', exact: true }).click();
+  await dossier.getByText(/Estado de requisitos · alcance SIMULATION_VALIDATED/).waitFor();
+  await page.keyboard.press('Escape');
+  await dossier.waitFor({ state: 'hidden' });
+  summary.checks.push('Mi EVO + Dossier V2: 12 SIMULATED/0 REAL, examen COMPREHENSION_ONLY, JSON local sin defaults y Escape accesible');
+
   // A schema-valid but altered score must revoke the visible unlock on reload.
   await page.evaluate(key => {
     const value = JSON.parse(localStorage.getItem(key)!);
@@ -450,7 +495,15 @@ try {
   await academy.waitFor(); assert.equal(await academy.getAttribute('data-tomo02-unlocked'), 'false');
   await openCompletionFromIndex();
   await page.getByRole('button', { name: /2\. CONTINUAR ACADEMY V2/ }).waitFor();
-  summary.checks.push('Tras tamper: Home y Completion vuelven a gates Academy aunque el examen V2 íntegro siga aprobado');
+  await page.goto(`${baseUrl}/?view=progreso`, { waitUntil: 'domcontentloaded' });
+  await page.getByText('18/18 checks · 8/9 labs', { exact: true }).waitFor();
+  assert.equal(await page.getByText(/CONTINUAR AL TOMO 02 · LA BIBLIA NEGRA DE WINDOWS/).count(), 0);
+  await page.getByRole('button', { name: 'ABRIR EXPEDIENTE TÉCNICO →', exact: true }).click();
+  const revokedDossier = page.getByRole('dialog', { name: 'Expediente técnico EVO' });
+  await revokedDossier.getByRole('button', { name: 'Acreditaciones (0)', exact: true }).click();
+  await revokedDossier.getByText('PENDIENTE', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  summary.checks.push('Tras tamper: Home, Completion, Mi EVO y Dossier revocan el cierre aunque el examen V2 íntegro siga aprobado');
 
   // Isolated Sector 00 bridge fixture: V2 handoff visible, RAM contrast and authority preservation.
   sectorContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });

@@ -1,21 +1,21 @@
 # EVO LABS — Inventario técnico reproducible
 
-Generado: 2026-12-14T21:45:26.694Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
+Generado: 2026-12-14T23:42:56.344Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 
 ## Estado Git
 
-- Rama: `arena/1eac5b5e-magazine-evolabs` · HEAD: `02a5a98de07269a12e9c4ba132af122be02e1408` · main: `753aef5c112459a74867e4d165d6ef9c1360632a`
-- HEAD de la rama remota actual: `02a5a98de07269a12e9c4ba132af122be02e1408`
-- Cambios de working tree al generar: **98** (incluye trabajo posterior sin commit; HEAD no es el inventario funcional completo).
+- Rama: `arena/1eac5b5e-magazine-evolabs` · HEAD: `405e9a13b3b4650c4b2fdcb5ccb0928a3fd1144a` · main: `753aef5c112459a74867e4d165d6ef9c1360632a`
+- HEAD de la rama remota actual: `405e9a13b3b4650c4b2fdcb5ccb0928a3fd1144a`
+- Cambios de working tree al generar: **21** (incluye trabajo posterior sin commit; HEAD no es el inventario funcional completo).
 
 ## Totales
 
 | Recurso | Cantidad |
 |---|---:|
-| repositoryFilesExcludingGeneratedAndArchive | 1012 |
-| frontendSourceModules | 850 |
-| reachableFrontendModules | 799 |
-| runtimeReachableSourceModules | 803 |
+| repositoryFilesExcludingGeneratedAndArchive | 1014 |
+| frontendSourceModules | 852 |
+| reachableFrontendModules | 800 |
+| runtimeReachableSourceModules | 804 |
 | tomos | 12 |
 | schoolLevels | 9 |
 | pedagogicalProfiles | 12 |
@@ -37,7 +37,7 @@ Generado: 2026-12-14T21:45:26.694Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 ## Reconciliación con Git / checkout limpio
 
 - Selección reproducible: `git ls-files -co --exclude-standard -z`; un paquete fuente sin `.git` usa el walker determinista equivalente y debe satisfacer la misma ecuación. El método efectivo queda registrado en el JSON, sin convertir esa diferencia ambiental en drift funcional.
-- Ecuación: **1084 archivos seleccionados = 1012 activos + 70 Reserva + 2 inventarios generados + 0 otras rutas excluidas**.
+- Ecuación: **1086 archivos seleccionados = 1014 activos + 70 Reserva + 2 inventarios generados + 0 otras rutas excluidas**.
 - Estado: **PASS** · archivos activos de la selección ausentes del walker: **0**.
 
 ## Matriz de tomos
@@ -63,7 +63,7 @@ Generado: 2026-12-14T21:45:26.694Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 - Tools sin binding: **0**
 - Bindings inválidos: **0**
 - Imports internos sin resolver: **0**
-- Módulos fuente sin camino estático desde los entrypoints `main.tsx` / `server.ts`: **47** (revisar consumidores antes de archivar; plantillas/tests/entrypoints separados pueden ser legítimos).
+- Módulos fuente sin camino estático desde los entrypoints `main.tsx` / `server.ts`: **48** (revisar consumidores antes de archivar; plantillas/tests/entrypoints separados pueden ser legítimos).
 - Grupos de duplicados exactos SHA-256: **0**.
 
 ## Hallazgos evaluados y decisiones
