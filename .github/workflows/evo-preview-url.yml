@@ -62,6 +62,10 @@ jobs:
             lines.push('**FAIL:** el runner no produjo `report.json`.');
           } else {
             const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const escapeCommand = value => String(value).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A').replaceAll(':', '%3A').replaceAll(',', '%2C').slice(0, 12000);
+            for (const failure of r.failures || []) console.log(`::error title=EVO Preview · ${escapeCommand(failure.name)}::${escapeCommand(failure.detail)}`);
+            if (!(r.failures || []).length && !r.finishedAtUtc) console.log('::error title=EVO Preview · reporte incompleto::El proceso terminó antes del bloque finally; revisar checks de API y lanzamiento Chromium.');
+            for (const check of r.checks || []) console.log(`::notice title=EVO ${check.status} · ${escapeCommand(check.name)}::${check.durationMs} ms ${escapeCommand(typeof check.detail === 'object' ? JSON.stringify(check.detail) : check.detail || '')}`);
             lines.push(`- URL: ${r.baseUrl}`, `- Transporte: ${r.transport}`, `- Resultado: **${r.summary?.passed ?? 0}/${r.summary?.total ?? 0} PASS · ${r.summary?.failed ?? '?'} FAIL**`, `- Inicio/fin UTC: ${r.generatedAtUtc} / ${r.finishedAtUtc || 'UNKNOWN'}`, `- physicalWindowsHardwareValidated: **${r.physicalWindowsHardwareValidated}**`, '', '| Check | Estado | ms | Detalle |', '|---|---|---:|---|');
             for (const c of r.checks || []) lines.push(`| ${String(c.name).replaceAll('|', '\|')} | ${c.status} | ${c.durationMs} | ${String(typeof c.detail === 'object' ? JSON.stringify(c.detail) : c.detail || '').replaceAll('|', '\|').replaceAll('\n', ' ').slice(0, 900)} |`);
             lines.push('', '### Diagnóstico agregado', '```json', JSON.stringify({ failures: r.failures, pageErrors: r.pageErrors, sameOriginHttpErrors: r.sameOriginHttpErrors, unexpectedConsoleErrors: r.unexpectedConsoleErrors, externalConsoleWarnings: r.externalConsoleWarnings }, null, 2).slice(0, 50000), '```');
