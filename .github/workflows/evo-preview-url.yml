@@ -1,6 +1,9 @@
 name: EVO LABS · Verificación HTTPS externa de Preview
 
 on:
+  push:
+    branches: ['arena/**']
+    paths: ['docs/deployment/preview-target.json']
   workflow_dispatch:
     inputs:
       preview_url:
@@ -12,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: evo-preview-url-${{ github.run_id }}
-  cancel-in-progress: false
+  group: evo-preview-url-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   public-preview:
@@ -28,13 +31,25 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Validar que la URL no transporta credenciales
+      - name: Resolver y validar URL HTTPS sin credenciales
         env:
-          EVO_PREVIEW_URL: ${{ inputs.preview_url }}
-        run: node -e "const u=new URL(process.env.EVO_PREVIEW_URL); if(u.protocol!=='https:'||u.username||u.password) throw new Error('Se requiere HTTPS sin credenciales')"
+          INPUT_PREVIEW_URL: ${{ inputs.preview_url }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          const raw = process.env.INPUT_PREVIEW_URL?.trim()
+            || JSON.parse(fs.readFileSync('docs/deployment/preview-target.json', 'utf8')).url;
+          const url = new URL(raw);
+          const sensitiveQuery = [...url.searchParams.keys()].some(key => /key|token|secret|signature|credential|auth/i.test(key));
+          if (url.protocol !== 'https:' || url.username || url.password || sensitiveQuery) {
+            throw new Error('Se requiere HTTPS sin credenciales ni parámetros sensibles');
+          }
+          fs.appendFileSync(process.env.GITHUB_ENV, `EVO_PREVIEW_URL=${url.toString()}\n`);
+          console.log(`Preview HTTPS resuelta: ${url.origin}`);
+          NODE
       - name: Smoke público real sin fixtures
         env:
-          EVO_PREVIEW_URL: ${{ inputs.preview_url }}
+          EVO_PREVIEW_URL: ${{ env.EVO_PREVIEW_URL }}
         run: npm run evo:preview:smoke
       - name: Publicar informe y capturas (incluso ante fallo)
         if: always()

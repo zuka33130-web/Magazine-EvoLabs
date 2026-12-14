@@ -41,10 +41,13 @@ curl -fsS http://127.0.0.1:8080/api/health
 
 Comprobación pública real desde GitHub Actions (runner fuera del sandbox):
 
+Actualizar `url` en `docs/deployment/preview-target.json`, commitear y pushear ese cambio en la rama Arena. El workflow `evo-preview-url.yml` se dispara por ese `push` sin necesitar que el workflow exista en `main`:
+
 ```bash
-gh workflow run evo-preview-url.yml \
-  --ref arena/1eac5b5e-magazine-evolabs \
-  -f preview_url='https://8080-<sandbox-id>.e2b.app'
+git add docs/deployment/preview-target.json
+git commit -m 'chore: verify Arena preview URL'
+git push origin arena/1eac5b5e-magazine-evolabs
+gh run list --workflow=evo-preview-url.yml --limit 1
 gh run watch --exit-status
 ```
 
