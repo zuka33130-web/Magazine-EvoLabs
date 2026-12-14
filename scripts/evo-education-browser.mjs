@@ -152,7 +152,7 @@ try {
   await factory.getByRole('button', { name: /ABRIR EXPEDIENTE REAL · NO COPIAR EJEMPLO/ }).click();
   await page.locator('[data-testid="learning-workspace"]').waitFor({ timeout: 15000 });
   const learningState = await page.evaluate(() => Object.keys(localStorage)
-    .filter(key => key.startsWith('evo_integrated_learning_v1:'))
+    .filter(key => key.startsWith('evo_integrated_learning_v1:') || key.startsWith('evo_integrated_learning_v2:'))
     .map(key => JSON.parse(localStorage.getItem(key) || '{}')));
   assert.ok(learningState.every(profile => Array.isArray(profile.evidence) && profile.evidence.length === 0));
   assert.ok(!learningState.some(profile => JSON.stringify(profile).includes('TEMPLATE_EXAMPLE')));
@@ -161,8 +161,15 @@ try {
 
   // Free theoretical tool from an embedded lesson: direct modal, exact calculation and Escape.
   await open('?view=learning&tab=paths&module=module:tomo-01&e2ePlan=free');
+  await page.locator('[data-testid="tomo01-academy"]').waitFor({ timeout: 15000 });
+  const aliasUrl = new URL(page.url());
+  assert.equal(aliasUrl.searchParams.get('tab'), 'academy', 'legacy Tomo 01 module URL canonicalizes to Academy');
+  assert.notEqual(aliasUrl.searchParams.get('module'), 'module:tomo-01');
+  assert.match(aliasUrl.searchParams.get('module') || '', /^[A-I]$/, 'module=A–I es parámetro interno de Academy, no un módulo del grafo');
+  assert.equal(await page.locator('[data-unit-id^="unit:tomo-01:"]').count(), 0, 'legacy generic Tomo 01 explorer is not mounted');
+  await open('?view=learning&tab=cycle&e2ePlan=free');
   assert.equal(await page.getByRole('heading', { name: 'CALCULADOR DE LATENCIA RAM', exact: true }).count(), 0, 'closed calculator must not render inline');
-  await page.locator('[data-lesson-id="lesson:hardware-memory-latency"]').click();
+  await page.locator('[data-testid="integrated-cycle-view"] [data-testid="lesson-view"][data-lesson-id="lesson:hardware-memory-latency"]').waitFor({ timeout: 10000 });
   await page.locator('[data-testid="lesson-view"] button[data-source-kind="TOOL"][data-source-id="med-latency-calc"]').click();
   const latency = page.getByRole('dialog', { name: 'Calculador teórico de latencia RAM', exact: true });
   await latency.waitFor({ timeout: 10000 });
@@ -177,7 +184,7 @@ try {
   await latency.waitFor({ timeout: 10000 });
   await page.keyboard.press('Escape');
   await latency.waitFor({ state: 'detached' });
-  summary.checks.push('med-latency-calc: cuenta FREE: modal directo/evento global sin paywall ni DOM inline, CL31 = 10,33 ns y Escape');
+  summary.checks.push('Alias legacy paths/module:tomo-01 → Academy; med-latency-calc: cuenta FREE: modal directo/evento global sin paywall ni DOM inline, CL31 = 10,33 ns y Escape');
 
   const targets = [
     { tome: '02', chapter: 'm03', title: 'MEMORIA' },
@@ -238,7 +245,7 @@ try {
       assert.equal(await reader.getAttribute('data-chapter-id'), target.chapter);
       assert.equal(await reader.getAttribute('data-chapter-index'), '2');
       assert.ok((await reader.innerText()).toUpperCase().includes(target.title.toUpperCase()), `${target.tome} title`);
-      await reader.locator('header').getByRole('button', { name: 'VOLVER', exact: true }).click();
+      await globalBack();
     }
 
     await waitEducation(target.tome);

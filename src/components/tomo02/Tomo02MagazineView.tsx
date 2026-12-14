@@ -767,7 +767,7 @@ export const Tomo02MagazineView: React.FC<Tomo02MagazineViewProps> = ({
 
   if (subView === 'cover') {
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 flex flex-col font-sans-editorial">
+      <div data-testid="tomo02-cover" className="min-h-screen bg-[#07090e] text-zinc-100 flex flex-col font-sans-editorial">
         <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <Tomo02Cover
             onOpenInteractive={() => {

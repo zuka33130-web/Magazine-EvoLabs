@@ -189,11 +189,11 @@ export const TutorProgressMapModal: React.FC<TutorProgressMapModalProps> = ({
               />
               <div>
                 <span className="font-bold text-white block">
-                  08. Examen Final Interactivo (15 Preguntas)
+                  08. Examen Integral V2 (18 de 45 ítems · ≥80%)
                 </span>
                 <span className="text-[11px] text-zinc-400">
                   {isExamPassed
-                    ? '★ TEORÍA COMPROBADA CERTIFICADA'
+                    ? '★ COMPREHENSION_ONLY · REPLAY VERIFICADO'
                     : completedCount >= 7
                     ? 'Disponible para rendir'
                     : 'Requiere completar los 7 capítulos'}

@@ -32,6 +32,7 @@ import { FluidezProfileArtifact } from './chapter03/FluidezProfileArtifact';
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
 import { TutorChapterBanner } from './tutor/TutorChapterBanner';
+import { loadUnifiedChapterSpecs } from '../services/passportCompatibility';
 
 interface Chapter03ViewProps {
   onBackToIndex: () => void;
@@ -58,8 +59,7 @@ export const Chapter03View: React.FC<Chapter03ViewProps> = ({
   // Load inherited specs and flow map data
   const [specs] = useState<Partial<UserPcSpec>>(() => {
     try {
-      const saved = localStorage.getItem('evo_c01_specs');
-      return saved ? JSON.parse(saved) : {};
+      return loadUnifiedChapterSpecs();
     } catch {
       return {};
     }

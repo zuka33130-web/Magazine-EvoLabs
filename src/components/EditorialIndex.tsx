@@ -308,16 +308,16 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               <Award className="w-4 h-4 text-yellow-400" />
               <span>
                 {hasPassedFinalExam
-                  ? 'TOMO 01 // COMPLETADO Y CERTIFICADO'
+                  ? 'EXAMEN V2 // COMPREHENSION_ONLY VERIFICADA'
                   : 'FASE FINAL // EVALUACIÓN DISPONIBLE'}
               </span>
             </div>
             <h3 className="font-display font-black text-2xl sm:text-3xl text-white uppercase tracking-tight">
-              {hasPassedFinalExam ? '¡TOMO 01 SUPERADO CON ÉXITO!' : 'TOMO 01 // PRUEBA FINAL EVO'}
+              {hasPassedFinalExam ? '¡EXAMEN INTEGRAL V2 SUPERADO!' : 'TOMO 01 // PRUEBA FINAL EVO'}
             </h3>
             <p className="font-sans-editorial text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
               {hasPassedFinalExam
-                ? 'Has demostrado dominio de los conceptos y metodología de este Tomo. Podés acceder al cierre oficial y al laboratorio práctico asociado.'
+                ? 'Aprobaste comprensión con replay; esto no equivale por sí solo al cierre Academy. Completá los 9 labs, Pasaporte V2, capstone y 12 competencias para el handoff.'
                 : 'Completaste los 7 capítulos del Tomo 01. Demostrá tus conocimientos en la prueba final con método pericial.'}
             </p>
           </div>
@@ -330,7 +330,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
                 className="px-6 py-3.5 rounded-xl bg-yellow-400 text-black hover:bg-yellow-300 font-mono-tech font-black text-xs uppercase tracking-wider transition-all shadow-xl hover:shadow-yellow-400/25 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <FlaskConical className="w-4 h-4 text-black" />
-                <span>VER CIERRE Y LABORATORIO →</span>
+                <span>VER CONSTANCIA DE COMPRENSIÓN →</span>
               </button>
             )}
 
@@ -338,11 +338,11 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               isFreeUser ? (
                 <button
                   type="button"
-                  onClick={() => openUpgradeModal('Examen Final // Certificación Oficial Tomo 01')}
+                  onClick={() => openUpgradeModal('Examen Integral V2 // Constancia local de comprensión')}
                   className="px-6 py-3.5 rounded-xl font-mono-tech font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer bg-amber-400/20 text-amber-300 hover:bg-amber-400/30 border border-amber-400/50 shadow-lg"
                 >
                   <Lock className="w-4 h-4 text-amber-400" />
-                  <span>REQUIERE PLAN // CERTIFICACIÓN OFICIAL</span>
+                  <span>REQUIERE PLAN // EVALUACIÓN INTEGRAL V2</span>
                 </button>
               ) : (
                 <button

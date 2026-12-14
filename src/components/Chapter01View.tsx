@@ -40,7 +40,7 @@ import {
   UserPcEvidenceMap,
   PassportJsonSchema
 } from '../types';
-import { saveChapterSpecs } from '../services/hardwareRecordStorage';
+import { loadUnifiedChapterSpecs, saveUnifiedChapterSpecs } from '../services/passportCompatibility';
 import { REQUIRED_C01_SECTIONS } from '../utils/tomo01Progress';
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
@@ -132,29 +132,7 @@ export const Chapter01View: React.FC<Chapter01ViewProps> = ({
     peripherals: '',
   };
 
-  const [specs, setSpecs] = useState<UserPcSpec>(() => {
-    try {
-      const saved = localStorage.getItem('evo_c01_specs');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') {
-          return {
-            cpu: typeof parsed.cpu === 'string' ? parsed.cpu : '',
-            ram: typeof parsed.ram === 'string' ? parsed.ram : '',
-            gpu: typeof parsed.gpu === 'string' ? parsed.gpu : '',
-            storage: typeof parsed.storage === 'string' ? parsed.storage : '',
-            motherboard: typeof parsed.motherboard === 'string' ? parsed.motherboard : '',
-            os: typeof parsed.os === 'string' ? parsed.os : '',
-            monitor: typeof parsed.monitor === 'string' ? parsed.monitor : '',
-            peripherals: typeof parsed.peripherals === 'string' ? parsed.peripherals : '',
-          };
-        }
-      }
-    } catch {
-      // fallback
-    }
-    return defaultSpecs;
-  });
+  const [specs, setSpecs] = useState<UserPcSpec>(() => loadUnifiedChapterSpecs());
 
   const [hypothesis, setHypothesis] = useState<HypothesisGuess>(() => {
     try {
@@ -531,7 +509,7 @@ export const Chapter01View: React.FC<Chapter01ViewProps> = ({
   useEffect(() => {
     try {
       localStorage.setItem('evo_c01_completed', JSON.stringify(Array.from(completedSections)));
-      saveChapterSpecs(specs);
+      saveUnifiedChapterSpecs(specs);
       localStorage.setItem('evo_c01_hypothesis', JSON.stringify(hypothesis));
       localStorage.setItem('evo_c01_evidence', JSON.stringify(evidenceMap));
       localStorage.setItem('evo_c01_comparisons', JSON.stringify(comparisonsQueue));
@@ -1251,6 +1229,11 @@ Próximo Tomo 01 // Cap 02: "¿Quién espera a quién?"
                 </div>
               </div>
 
+              {evidenceMap.ram.details?.declaredRam && evidenceMap.ram.details?.measuredRam && evidenceMap.ram.details.declaredRam !== specs.ram && (
+                <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100" role="status">
+                  <strong className="font-mono-tech text-amber-300">DISCREPANCIA CONSERVADA:</strong> inventario físico {evidenceMap.ram.details.measuredRam}; declaración clásica “{evidenceMap.ram.details.declaredRam}”. Ninguna fuente sobrescribe silenciosamente a la otra.
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tech text-zinc-400 pt-1">
                 <span>Dato ingresado manualmente queda como <strong>DECLARADO</strong> hasta ser contrastado con PowerShell.</span>
               </div>
@@ -1425,6 +1408,11 @@ Próximo Tomo 01 // Cap 02: "¿Quién espera a quién?"
                 </div>
               </div>
 
+              {evidenceMap.ram.details?.declaredRam && evidenceMap.ram.details?.measuredRam && evidenceMap.ram.details.declaredRam !== specs.ram && (
+                <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100" role="status">
+                  <strong className="font-mono-tech text-amber-300">DISCREPANCIA CONSERVADA:</strong> inventario físico {evidenceMap.ram.details.measuredRam}; declaración clásica “{evidenceMap.ram.details.declaredRam}”. Ninguna fuente sobrescribe silenciosamente a la otra.
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tech text-zinc-400 pt-1">
                 <span>Dato ingresado manualmente queda como <strong>DECLARADO</strong> hasta ser contrastado con PowerShell.</span>
               </div>
@@ -1563,6 +1551,11 @@ Próximo Tomo 01 // Cap 02: "¿Quién espera a quién?"
                 </div>
               </div>
 
+              {evidenceMap.ram.details?.declaredRam && evidenceMap.ram.details?.measuredRam && evidenceMap.ram.details.declaredRam !== specs.ram && (
+                <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100" role="status">
+                  <strong className="font-mono-tech text-amber-300">DISCREPANCIA CONSERVADA:</strong> inventario físico {evidenceMap.ram.details.measuredRam}; declaración clásica “{evidenceMap.ram.details.declaredRam}”. Ninguna fuente sobrescribe silenciosamente a la otra.
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tech text-zinc-400 pt-1">
                 <span>Dato ingresado manualmente queda como <strong>DECLARADO</strong> hasta ser contrastado con PowerShell.</span>
               </div>
@@ -1686,6 +1679,11 @@ Próximo Tomo 01 // Cap 02: "¿Quién espera a quién?"
                 </div>
               </div>
 
+              {evidenceMap.ram.details?.declaredRam && evidenceMap.ram.details?.measuredRam && evidenceMap.ram.details.declaredRam !== specs.ram && (
+                <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100" role="status">
+                  <strong className="font-mono-tech text-amber-300">DISCREPANCIA CONSERVADA:</strong> inventario físico {evidenceMap.ram.details.measuredRam}; declaración clásica “{evidenceMap.ram.details.declaredRam}”. Ninguna fuente sobrescribe silenciosamente a la otra.
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tech text-zinc-400 pt-1">
                 <span>Dato ingresado manualmente queda como <strong>DECLARADO</strong> hasta ser contrastado con PowerShell.</span>
               </div>
@@ -1808,6 +1806,11 @@ Próximo Tomo 01 // Cap 02: "¿Quién espera a quién?"
                 </div>
               </div>
 
+              {evidenceMap.ram.details?.declaredRam && evidenceMap.ram.details?.measuredRam && evidenceMap.ram.details.declaredRam !== specs.ram && (
+                <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100" role="status">
+                  <strong className="font-mono-tech text-amber-300">DISCREPANCIA CONSERVADA:</strong> inventario físico {evidenceMap.ram.details.measuredRam}; declaración clásica “{evidenceMap.ram.details.declaredRam}”. Ninguna fuente sobrescribe silenciosamente a la otra.
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tech text-zinc-400 pt-1">
                 <span>Dato ingresado manualmente queda como <strong>DECLARADO</strong> hasta ser contrastado con PowerShell.</span>
               </div>

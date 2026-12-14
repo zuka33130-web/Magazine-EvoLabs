@@ -1,20 +1,20 @@
 {
   "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
-  "generatedAtUtc": "2026-12-14T19:27:02.848Z",
+  "generatedAtUtc": "2026-12-14T21:45:26.694Z",
   "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
   "git": {
     "branch": "arena/1eac5b5e-magazine-evolabs",
-    "head": "b6c0c34be35e526e16bdd9e297831e3a80507338",
+    "head": "02a5a98de07269a12e9c4ba132af122be02e1408",
     "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
-    "remoteBranchHead": "b6c0c34be35e526e16bdd9e297831e3a80507338",
-    "workingTreeChanges": 5
+    "remoteBranchHead": "02a5a98de07269a12e9c4ba132af122be02e1408",
+    "workingTreeChanges": 98
   },
   "fileReconciliation": {
     "selectionSource": "GIT_LS_FILES",
     "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
-    "versionableFiles": 1027,
-    "activeInventoryFiles": 982,
-    "archiveReserveFiles": 43,
+    "versionableFiles": 1084,
+    "activeInventoryFiles": 1012,
+    "archiveReserveFiles": 70,
     "generatedInventoryFiles": 2,
     "otherSkippedPathFiles": 0,
     "ignoredFilesystemEntriesExcluded": true,
@@ -22,10 +22,10 @@
     "status": "PASS"
   },
   "totals": {
-    "repositoryFilesExcludingGeneratedAndArchive": 982,
-    "frontendSourceModules": 825,
-    "reachableFrontendModules": 775,
-    "runtimeReachableSourceModules": 779,
+    "repositoryFilesExcludingGeneratedAndArchive": 1012,
+    "frontendSourceModules": 850,
+    "reachableFrontendModules": 799,
+    "runtimeReachableSourceModules": 803,
     "tomos": 12,
     "schoolLevels": 9,
     "pedagogicalProfiles": 12,
@@ -40,16 +40,16 @@
     "tomo02Magazine40Articles": 40,
     "legacyTomo02Mappings": 27,
     "publicAssets": 15,
-    "documents": 15,
-    "testAndVerificationScripts": 43,
+    "documents": 17,
+    "testAndVerificationScripts": 45,
     "agentSourceModules": 11
   },
   "runtimeEntrypoints": [
     {
       "runtime": "BROWSER_SPA",
       "entrypoint": "src/main.tsx",
-      "reachableModules": 776,
-      "reachableSrcModules": 775
+      "reachableModules": 800,
+      "reachableSrcModules": 799
     },
     {
       "runtime": "EXPRESS_API",
@@ -78,16 +78,16 @@
       "modules": 17,
       "availableModules": 12,
       "plannedModules": 5,
-      "units": 173,
-      "lessons": 261,
-      "practices": 73,
-      "embeddedPractices": 4,
+      "units": 175,
+      "lessons": 272,
+      "practices": 70,
+      "embeddedPractices": 13,
       "assessments": 13,
-      "projects": 17,
-      "competencies": 24,
-      "sharedCompetencies": 18,
-      "graphNodes": 657,
-      "graphEdges": 1534
+      "projects": 18,
+      "competencies": 31,
+      "sharedCompetencies": 25,
+      "graphNodes": 673,
+      "graphEdges": 1693
     }
   },
   "authoringAudit": {
@@ -98,14 +98,14 @@
     "warnings": [],
     "stats": {
       "tomosCount": 12,
-      "chaptersCount": 158,
-      "labsCount": 73,
+      "chaptersCount": 160,
+      "labsCount": 70,
       "casesCount": 0,
-      "skillsCount": 24,
+      "skillsCount": 31,
       "checksCount": 13,
-      "evidencesCount": 73
+      "evidencesCount": 70
     },
-    "validatedAt": "2026-12-14T19:27:02.827Z"
+    "validatedAt": "2026-12-14T21:45:26.674Z"
   },
   "tomos": [
     {
@@ -116,7 +116,7 @@
       "magazineStatus": "AVAILABLE",
       "pedagogicalProfile": true,
       "detailedCurriculum": true,
-      "examQuestions": 30,
+      "examQuestions": 45,
       "examStatus": "AVAILABLE",
       "availableLabs": 12,
       "developingLabs": 0,
@@ -2149,6 +2149,20 @@
       "consumers": [
         "src/components/education/EvoArchiveReserveView.tsx",
         "src/server/archiveReserveHandler.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/education/tomo01/packTypes.ts",
+      "consumers": [
+        "src/components/education/tomo01/EvoTomo01Academy.tsx",
+        "src/education/tomo01/journeyEngine.ts",
+        "src/education/tomo01/labDefinitions.ts",
+        "src/education/tomo01/lessonBuilder.ts",
+        "src/education/tomo01/modulesABC.ts",
+        "src/education/tomo01/modulesDEF.ts",
+        "src/education/tomo01/modulesGHI.ts",
+        "src/education/tomo01/tomo01Pack.ts"
       ],
       "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
     },

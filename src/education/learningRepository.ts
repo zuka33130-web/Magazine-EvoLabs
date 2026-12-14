@@ -1,11 +1,12 @@
 import { EVO_CURRICULUM } from './curriculumBlueprint';
 import { EVO_EDUCATION_SCHEMA_VERSION, EVO_LEARNING_STORAGE_KEY, type EvoCurriculum, type LearnerProfile, type LearningEvidence } from './contracts';
+import { createDefaultTomo01Journey, sanitizeTomo01Journey } from './tomo01/journeyEngine';
 
 const MAX_EVIDENCE = 240;
 const provenances = new Set(['SIMULATED', 'AGENT_REPORTED', 'BROWSER_REPORTED', 'USER_ENTERED', 'DERIVED', 'UNKNOWN']);
 const statuses = new Set(['COMPLETED', 'PASSED', 'FAILED', 'INCONCLUSIVE', 'SUBMITTED', 'VERIFIED']);
 const scopes = new Set(['NOT_APPLICABLE', 'SIMULATED', 'PHYSICAL']);
-const kinds = new Set(['LESSON_COMPLETION', 'EXAM_COMPREHENSION', 'PRACTICE_RESULT', 'DIAGNOSTIC_RESULT', 'PROJECT_RESULT']);
+const kinds = new Set(['LESSON_COMPLETION', 'LESSON_CHECK', 'EXAM_COMPREHENSION', 'PRACTICE_RESULT', 'DIAGNOSTIC_RESULT', 'PROJECT_RESULT']);
 
 export class LearningValidationError extends Error {}
 
@@ -26,11 +27,14 @@ export function validateLearningEvidence(evidence: LearningEvidence, curriculum:
   const isPractice = curriculum.practices.some(item => item.id === evidence.activityId);
   const isProject = curriculum.projects.some(item => item.id === evidence.activityId);
   const isExam = curriculum.assessments.some(item => item.examBankId === evidence.activityId);
+  const isTomo01Check = evidence.activityId.startsWith('lesson:tomo-01:') && evidence.activityId.endsWith(':check')
+    && curriculum.lessons.some(item => `${item.id}:check` === evidence.activityId && item.knowledgeCheck);
   if (isLesson && evidence.kind !== 'LESSON_COMPLETION') throw new LearningValidationError('EVIDENCE_KIND_ACTIVITY_MISMATCH');
+  if (evidence.kind === 'LESSON_CHECK' && !isTomo01Check) throw new LearningValidationError('LESSON_CHECK_NOT_REGISTERED');
   if (isPractice && !['PRACTICE_RESULT', 'DIAGNOSTIC_RESULT'].includes(evidence.kind)) throw new LearningValidationError('EVIDENCE_KIND_ACTIVITY_MISMATCH');
   if (isProject && evidence.kind !== 'PROJECT_RESULT') throw new LearningValidationError('EVIDENCE_KIND_ACTIVITY_MISMATCH');
   if (evidence.kind === 'EXAM_COMPREHENSION' && (!isExam || evidence.scope !== 'NOT_APPLICABLE')) throw new LearningValidationError('EXAM_EVIDENCE_MUST_BE_COMPREHENSION_ONLY');
-  if (!isLesson && !isPractice && !isProject && !(evidence.kind === 'EXAM_COMPREHENSION' && isExam)) throw new LearningValidationError(`EVIDENCE_ACTIVITY_NOT_REGISTERED:${evidence.activityId}`);
+  if (!isLesson && !isPractice && !isProject && !isTomo01Check && !(evidence.kind === 'EXAM_COMPREHENSION' && isExam)) throw new LearningValidationError(`EVIDENCE_ACTIVITY_NOT_REGISTERED:${evidence.activityId}`);
 }
 
 function validProfile(value: unknown, learnerId: string): value is LearnerProfile {
@@ -45,7 +49,8 @@ export class EvoLearningRepository {
   keyFor(learnerId: string) { return `${EVO_LEARNING_STORAGE_KEY}:${learnerId}`; }
 
   load(learnerId: string, onError?: (message: string) => void): LearnerProfile {
-    const empty: LearnerProfile = { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId, activeSpecializationIds: ['spec-hardware-engineering'], evidence: [], updatedAtUtc: new Date().toISOString() };
+    const nowUtc = new Date().toISOString();
+    const empty: LearnerProfile = { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId, activeSpecializationIds: ['spec-hardware-engineering'], evidence: [], updatedAtUtc: nowUtc, journey: { tomo01: createDefaultTomo01Journey(nowUtc) } };
     if (!this.storage) return empty;
     const key = this.keyFor(learnerId);
     try {
@@ -59,7 +64,7 @@ export class EvoLearningRepository {
       if (evidence.length !== parsed.evidence.length) onError?.('Se descartaron evidencias con contrato inválido; el original se preservó en cuarentena.');
       if (evidence.length !== parsed.evidence.length) this.storage.setItem(`${key}:quarantine`, raw);
       const activeSpecializationIds = parsed.activeSpecializationIds.filter(id => typeof id === 'string' && EVO_CURRICULUM.specializations.some(spec => spec.id === id));
-      return { ...parsed, activeSpecializationIds: activeSpecializationIds.length ? [...new Set(activeSpecializationIds)] : ['spec-hardware-engineering'], evidence: evidence.slice(0, MAX_EVIDENCE) };
+      return { ...parsed, activeSpecializationIds: activeSpecializationIds.length ? [...new Set(activeSpecializationIds)] : ['spec-hardware-engineering'], evidence: evidence.slice(0, MAX_EVIDENCE), journey: { tomo01: sanitizeTomo01Journey(parsed.journey?.tomo01) } };
     } catch (error) {
       try { this.storage.setItem(`${key}:quarantine`, this.storage.getItem(key) || ''); } catch {}
       onError?.(error instanceof Error ? error.message : 'LEARNING_STORAGE_CORRUPT');

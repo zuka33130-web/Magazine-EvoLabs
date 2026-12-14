@@ -69,7 +69,7 @@ export const InheritedPassportBanner: React.FC<InheritedPassportBannerProps> = (
           </span>
         </div>
         <span className="text-[11px] font-mono-tech text-zinc-400 uppercase tracking-wider">
-          PASAPORTE EVO HEREDADO DEL CAPÍTULO 01
+          PASAPORTE V2 / FICHA C01 · PROCEDENCIA POR CAMPO
         </span>
       </div>
 
@@ -83,7 +83,7 @@ export const InheritedPassportBanner: React.FC<InheritedPassportBannerProps> = (
             {cpuVal}
           </span>
           <span className="text-[9px] text-zinc-500 block">
-            {evidenceMap?.cpu.state ? `Estado: ${evidenceMap.cpu.state}` : 'Confirmado en Cap. 01'}
+            {evidenceMap?.cpu.state ? `${evidenceMap.cpu.state} · ${evidenceMap.cpu.details?.provenance || 'USER_ENTERED'}` : 'Sin evidencia declarada'}
           </span>
         </div>
 
@@ -96,8 +96,11 @@ export const InheritedPassportBanner: React.FC<InheritedPassportBannerProps> = (
             {ramVal}
           </span>
           <span className="text-[9px] text-zinc-500 block">
-            {evidenceMap?.ram.state ? `Estado: ${evidenceMap.ram.state}` : 'Confirmado en Cap. 01'}
+            {evidenceMap?.ram.state ? `${evidenceMap.ram.state} · ${evidenceMap.ram.details?.provenance || 'USER_ENTERED'}` : 'Sin evidencia declarada'}
           </span>
+          {evidenceMap?.ram.details?.declaredRam && evidenceMap.ram.details?.measuredRam && evidenceMap.ram.details.declaredRam !== ramVal && (
+            <span className="block text-[9px] leading-snug text-amber-300">Declarado aparte: {evidenceMap.ram.details.declaredRam} · contrastar con {evidenceMap.ram.details.measuredRam}</span>
+          )}
         </div>
 
         <div className="p-3 rounded-xl bg-black/50 border border-zinc-800/80 space-y-1 sm:col-span-2 lg:col-span-1">
@@ -119,7 +122,7 @@ export const InheritedPassportBanner: React.FC<InheritedPassportBannerProps> = (
             </span>
           )}
           <span className="text-[9px] text-zinc-500 block">
-            {isIntegratedSuspected ? 'GPU integrada detectada' : 'Confirmado en Cap. 01'}
+            {isIntegratedSuspected ? 'Posible iGPU por nombre · verificar' : `${evidenceMap?.gpu.details?.provenance || 'USER_ENTERED'} · ${evidenceMap?.gpu.state || 'DECLARADO'}`}
           </span>
         </div>
 
@@ -132,7 +135,7 @@ export const InheritedPassportBanner: React.FC<InheritedPassportBannerProps> = (
             {storageVal}
           </span>
           <span className="text-[9px] text-zinc-500 block">
-            {evidenceMap?.storage.state ? `Estado: ${evidenceMap.storage.state}` : 'Confirmado en Cap. 01'}
+            {evidenceMap?.storage.state ? `${evidenceMap.storage.state} · ${evidenceMap.storage.details?.provenance || 'USER_ENTERED'}` : 'Sin evidencia declarada'}
           </span>
         </div>
 
@@ -152,7 +155,7 @@ export const InheritedPassportBanner: React.FC<InheritedPassportBannerProps> = (
         <div className="flex items-start gap-2.5 p-3 rounded-xl bg-yellow-400/5 border border-yellow-400/30 text-xs font-mono-tech text-yellow-200/90">
           <AlertCircle className="w-4 h-4 text-yellow-400 shrink-0 mt-0.5" />
           <p className="font-sans-editorial text-xs leading-relaxed text-zinc-300">
-            <strong className="text-yellow-400 font-mono-tech">DETECCIÓN EDITORIAL:</strong> En tu máquina existe evidencia de gráficos integrados. En la Estación 02 y 03 profundizaremos en cómo tu procesador gráfico comparte el ancho de banda de la memoria del sistema.
+            <strong className="text-yellow-400 font-mono-tech">HIPÓTESIS POR NOMBRE:</strong> El texto sugiere gráficos integrados; verificalo con CIM/driver antes de afirmarlo. En la Estación 02 y 03 profundizaremos en cómo tu procesador gráfico comparte el ancho de banda de la memoria del sistema.
           </p>
         </div>
       )}

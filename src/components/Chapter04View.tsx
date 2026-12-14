@@ -33,6 +33,7 @@ import { Station05LimitationMatrix } from './chapter04/Station05LimitationMatrix
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
 import { TutorChapterBanner } from './tutor/TutorChapterBanner';
+import { loadUnifiedChapterSpecs } from '../services/passportCompatibility';
 
 interface Chapter04ViewProps {
   onBackToIndex: () => void;
@@ -59,8 +60,7 @@ export const Chapter04View: React.FC<Chapter04ViewProps> = ({
   // 1. Inherited Evidence from C01, C02 and C03
   const [specs] = useState<Partial<UserPcSpec>>(() => {
     try {
-      const saved = localStorage.getItem('evo_c01_specs');
-      return saved ? JSON.parse(saved) : {};
+      return loadUnifiedChapterSpecs();
     } catch {
       return {};
     }

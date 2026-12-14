@@ -14,6 +14,7 @@ import { TOMO_10_CHAPTERS } from '../data/tomo10Data';
 import { TOMO_11_CHAPTERS } from '../data/tomo11Data';
 import { TOMO_12_CHAPTERS } from '../data/tomo12Data';
 import { ALL_EXAM_BANKS } from '../components/exam/data';
+import { buildTomo01CurriculumSlice, TOMO01_COMPETENCIES, TOMO_01_PROJECT_ID } from './tomo01/tomo01Pack';
 import { surfaceIdForLab } from '../evoLab/capabilities';
 import {
   EVO_EDUCATION_SCHEMA_VERSION,
@@ -174,6 +175,7 @@ function buildCanonicalModules() {
   const projects: CurriculumProject[] = [];
 
   for (const tome of CANONICAL_TOMES) {
+    if (tome.id === '01') continue; // Tomo 01 is supplied by its versioned A–I editorial pack.
     const moduleId = `module:tomo-${tome.id}`;
     const chapters = CHAPTERS_BY_TOME[tome.id];
     const moduleCompetencies = TOME_COMPETENCIES[tome.id];
@@ -253,11 +255,21 @@ function buildCanonicalModules() {
 }
 
 const canonical = buildCanonicalModules();
+const tomo01Slice = buildTomo01CurriculumSlice();
+canonical.modules.unshift(tomo01Slice.module);
+canonical.units.unshift(...tomo01Slice.units);
+canonical.lessons.unshift(...tomo01Slice.lessons);
+canonical.practices.unshift(...tomo01Slice.practices);
+canonical.assessments.unshift(...tomo01Slice.assessments);
+canonical.projects.unshift(...tomo01Slice.projects);
+EVO_COMPETENCIES.push(...TOMO01_COMPETENCIES);
+EVO_COMPETENCIES.find(item => item.id === 'comp-hardware-topology')!.prerequisiteCompetencyIds = ['comp-t01-representation'];
+EVO_COMPETENCIES.find(item => item.id === 'comp-method-evidence')!.prerequisiteCompetencyIds = ['comp-t01-representation'];
 
 // Curated embedded lessons for the first complete vertical cycle. They cite their source and model limits.
-const memoryUnit = 'unit:tomo-01:02';
-const thermalUnit = 'unit:tomo-01:04';
-const integrationUnit = 'unit:tomo-01:07';
+const memoryUnit = 'unit:tomo-01:C';
+const thermalUnit = 'unit:tomo-01:H';
+const integrationUnit = 'unit:tomo-01:H';
 canonical.lessons.push(
   {
     id: 'lesson:hardware-memory-latency', unitId: memoryUnit, order: 2, methodStage: 'COMPRENDER',
@@ -418,12 +430,14 @@ const specializations: CurriculumSpecialization[] = specializationSpecs.map(spec
 });
 for (const project of canonical.projects) {
   if (project.specializationIds.length) continue;
-  project.specializationIds = specializations.filter(spec => spec.capstoneProjectId === project.id).map(spec => spec.id);
+  project.specializationIds = project.id === TOMO_01_PROJECT_ID
+    ? specializations.filter(spec => spec.stageIds.some(stageId => stages.find(stage => stage.id === stageId)?.moduleIds.includes('module:tomo-01'))).map(spec => spec.id)
+    : specializations.filter(spec => spec.capstoneProjectId === project.id).map(spec => spec.id);
 }
 
 export const EVO_CURRICULUM: EvoCurriculum = {
   schemaVersion: EVO_EDUCATION_SCHEMA_VERSION,
-  version: '1.0.0',
+  version: '2.0.0',
   specializations,
   stages,
   modules: canonical.modules,

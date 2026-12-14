@@ -1,21 +1,21 @@
 # EVO LABS — Inventario técnico reproducible
 
-Generado: 2026-12-14T19:27:02.848Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
+Generado: 2026-12-14T21:45:26.694Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 
 ## Estado Git
 
-- Rama: `arena/1eac5b5e-magazine-evolabs` · HEAD: `b6c0c34be35e526e16bdd9e297831e3a80507338` · main: `753aef5c112459a74867e4d165d6ef9c1360632a`
-- HEAD de la rama remota actual: `b6c0c34be35e526e16bdd9e297831e3a80507338`
-- Cambios de working tree al generar: **5** (incluye trabajo posterior sin commit; HEAD no es el inventario funcional completo).
+- Rama: `arena/1eac5b5e-magazine-evolabs` · HEAD: `02a5a98de07269a12e9c4ba132af122be02e1408` · main: `753aef5c112459a74867e4d165d6ef9c1360632a`
+- HEAD de la rama remota actual: `02a5a98de07269a12e9c4ba132af122be02e1408`
+- Cambios de working tree al generar: **98** (incluye trabajo posterior sin commit; HEAD no es el inventario funcional completo).
 
 ## Totales
 
 | Recurso | Cantidad |
 |---|---:|
-| repositoryFilesExcludingGeneratedAndArchive | 982 |
-| frontendSourceModules | 825 |
-| reachableFrontendModules | 775 |
-| runtimeReachableSourceModules | 779 |
+| repositoryFilesExcludingGeneratedAndArchive | 1012 |
+| frontendSourceModules | 850 |
+| reachableFrontendModules | 799 |
+| runtimeReachableSourceModules | 803 |
 | tomos | 12 |
 | schoolLevels | 9 |
 | pedagogicalProfiles | 12 |
@@ -30,21 +30,21 @@ Generado: 2026-12-14T19:27:02.848Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 | tomo02Magazine40Articles | 40 |
 | legacyTomo02Mappings | 27 |
 | publicAssets | 15 |
-| documents | 15 |
-| testAndVerificationScripts | 43 |
+| documents | 17 |
+| testAndVerificationScripts | 45 |
 | agentSourceModules | 11 |
 
 ## Reconciliación con Git / checkout limpio
 
 - Selección reproducible: `git ls-files -co --exclude-standard -z`; un paquete fuente sin `.git` usa el walker determinista equivalente y debe satisfacer la misma ecuación. El método efectivo queda registrado en el JSON, sin convertir esa diferencia ambiental en drift funcional.
-- Ecuación: **1027 archivos seleccionados = 982 activos + 43 Reserva + 2 inventarios generados + 0 otras rutas excluidas**.
+- Ecuación: **1084 archivos seleccionados = 1012 activos + 70 Reserva + 2 inventarios generados + 0 otras rutas excluidas**.
 - Estado: **PASS** · archivos activos de la selección ausentes del walker: **0**.
 
 ## Matriz de tomos
 
 | Tomo | Reader | Magazine | Currículo | Examen | Labs activos / desarrollo | Herramientas rotas |
 |---|---|---|---|---:|---:|---:|
-| 01 · Conocé tu PC | FULL_READER | AVAILABLE | Sí | AVAILABLE (30) | 12 / 0 | 0 |
+| 01 · Conocé tu PC | FULL_READER | AVAILABLE | Sí | AVAILABLE (45) | 12 / 0 | 0 |
 | 02 · La Biblia Negra de Windows | FULL_READER | AVAILABLE | Sí | AVAILABLE (30) | 14 / 0 | 0 |
 | 03 · Reparación de PC | FULL_READER | AVAILABLE | Sí | AVAILABLE (30) | 1 / 0 | 0 |
 | 04 · Reparación de Notebooks | FULL_READER | AVAILABLE | Sí | AVAILABLE (15) | 0 / 1 | 0 |
@@ -63,7 +63,7 @@ Generado: 2026-12-14T19:27:02.848Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 - Tools sin binding: **0**
 - Bindings inválidos: **0**
 - Imports internos sin resolver: **0**
-- Módulos fuente sin camino estático desde los entrypoints `main.tsx` / `server.ts`: **46** (revisar consumidores antes de archivar; plantillas/tests/entrypoints separados pueden ser legítimos).
+- Módulos fuente sin camino estático desde los entrypoints `main.tsx` / `server.ts`: **47** (revisar consumidores antes de archivar; plantillas/tests/entrypoints separados pueden ser legítimos).
 - Grupos de duplicados exactos SHA-256: **0**.
 
 ## Hallazgos evaluados y decisiones

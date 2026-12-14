@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Activity, ArrowRight, Award, BookOpen, Boxes, CheckCircle2, Compass, Cpu, FileSearch, FlaskConical, Gauge, GraduationCap, HelpCircle, Layers3, MonitorCog, Play, ShieldCheck, Sparkles, Wrench, Zap } from 'lucide-react';
-import { getTomo01CompletedCount, isChapter01Complete, isChapter02Complete, isChapter03Complete, isChapter04Complete, isChapter05Complete, isChapter06Complete, isChapter07Complete, isTomo01ExamPassed, isTomo01Complete } from '../../utils/tomo01Progress';
+import { getTomo01CompletedCount, isChapter01Complete, isChapter02Complete, isChapter03Complete, isChapter04Complete, isChapter05Complete, isChapter06Complete, isChapter07Complete, isTomo01ExamPassed } from '../../utils/tomo01Progress';
 import { EvoCaseRepository } from '../evoLabCore/services/caseRepository';
 import { VOLUMES_COLLECTION } from '../../data/collections';
 import { EVO_MASTER_TOOLS_CATALOG, EvoToolDefinition } from '../../data/evoToolsData';
 import { UserHardwarePassport } from '../../types';
 import { useEvoOperating } from '../../evoLab/EvoOperatingContext';
+import { useOptionalEvoLearning } from '../../education/EvoLearningContext';
 import { EvoDialog, EvoEyebrow, EvoProgress, EvoSectionHeader, EvoStatusPill } from '../system/EvoPrimitives';
 import { EvoTomeKeyArt } from '../system/EvoTomeKeyArt';
 import heroSilicon from '../../assets/images/evo_silicon_hero_1789530430709.jpg';
@@ -48,13 +49,14 @@ export const EvoHomeExperience: React.FC<EvoHomeExperienceProps> = (props) => {
   const { onNavigateAprender, onOpenLearning, onNavigatePracticar, onNavigateAnalizar, onNavigateHerramientas, onNavigateComoUsar, onNavigatePlanes, onNavigateEntrar, onOpenIntroPresentation, onOpenLevel0Intro, onOpenCaseResolver, onOpenTomo, onNavigateBootLab, onNavigateWindowsMatrixLab, onNavigateLabCore, onNavigateHotSwapLab, onOpenDigitalTwin, onExecuteTool, passport } = props;
   const [methodOpen, setMethodOpen] = useState(false);
   const operating = useEvoOperating();
+  const learning = useOptionalEvoLearning();
+  const academyPassed = Boolean(learning?.tomo01Progress.tomo02Unlocked);
 
   const mission = useMemo(() => {
     const checks = [isChapter01Complete, isChapter02Complete, isChapter03Complete, isChapter04Complete, isChapter05Complete, isChapter06Complete, isChapter07Complete];
     const chapters = checks.map((check, index) => ({ id: String(index + 1).padStart(2, '0'), done: check() }));
     const completed = getTomo01CompletedCount();
     const examPassed = isTomo01ExamPassed();
-    const tomo01Done = isTomo01Complete();
     let bootLabDone = false;
     let lastLocation: { tomoNumber?: string; chapterTitle?: string } | null = null;
     let localPassport: UserHardwarePassport | null = passport || null;
@@ -68,10 +70,10 @@ export const EvoHomeExperience: React.FC<EvoHomeExperienceProps> = (props) => {
     const nextChapter = chapters.find(chapter => !chapter.done);
     const hasPassport = Boolean(localPassport && (localPassport.cpuModel || (localPassport as UserHardwarePassport & { cpu?: string }).cpu));
     const hasProgress = completed > 0 || examPassed || bootLabDone || hasPassport || cases.some(item => item.isClosed);
-    return { completed, examPassed, tomo01Done, bootLabDone, hasPassport, localPassport, hasProgress, resolvedCases: cases.filter(item => item.isClosed).length, totalCases: cases.length, lastLocation, nextLabel: tomo01Done ? 'Tomo 01 completado · elegí tu próximo territorio' : nextChapter ? `Capítulo ${nextChapter.id} de 07 · ${nextChapter.id === '01' ? 'El silicio y los componentes de tu PC' : 'Continuar recorrido de hardware'}` : 'Examen final de comprobación pendiente' };
-  }, [passport]);
+    return { completed, examPassed, academyPassed, bootLabDone, hasPassport, localPassport, hasProgress, resolvedCases: cases.filter(item => item.isClosed).length, totalCases: cases.length, lastLocation, nextLabel: academyPassed ? 'Academy V2 validada en simulación · Tomo 02 habilitado' : examPassed ? 'Examen V2 aprobado · completá los gates de Academy' : nextChapter ? `Capítulo ${nextChapter.id} de 07 · ${nextChapter.id === '01' ? 'El silicio y los componentes de tu PC' : 'Continuar recorrido de hardware'}` : 'Examen final de comprobación pendiente' };
+  }, [passport, academyPassed]);
 
-  const continueMission = () => onOpenTomo ? onOpenTomo(mission.lastLocation?.tomoNumber || '01') : onNavigateAprender();
+  const continueMission = () => mission.examPassed && !mission.academyPassed && onOpenLearning ? onOpenLearning() : onOpenTomo ? onOpenTomo(mission.academyPassed ? '02' : mission.lastLocation?.tomoNumber || '01') : onNavigateAprender();
   const fieldTools = useMemo(() => ['diag-autodetect-pc', 'diag-bottleneck-calc', 'med-frametime-analyzer', 'diag-bsod-decoder'].map(id => EVO_MASTER_TOOLS_CATALOG.find(tool => tool.id === id)).filter((tool): tool is EvoToolDefinition => Boolean(tool)), []);
   const labs = [
     { id: '01', name: 'Hot-Swap de hardware', tag: 'TOMO 01 · SIMULACIÓN', description: 'Intercambiá componentes y observá el efecto sobre el escenario.', icon: Cpu, action: () => onNavigateHotSwapLab ? onNavigateHotSwapLab('hardware') : onNavigatePracticar() },
@@ -117,7 +119,7 @@ export const EvoHomeExperience: React.FC<EvoHomeExperienceProps> = (props) => {
 
       <section className="evo-campus-mission" aria-labelledby="mission-title">
         <div className="evo-campus-mission__main"><EvoEyebrow tone={mission.hasProgress ? 'green' : 'yellow'}>{mission.hasProgress ? 'Recorrido en curso' : 'Tu primera misión'}</EvoEyebrow><h2 id="mission-title">TOMO 01 — CONOCÉ TU PC</h2><p>{mission.nextLabel}</p><small>{mission.hasProgress ? `${mission.completed} de 7 capítulos registrados · Examen ${mission.examPassed ? 'aprobado' : 'pendiente'}` : 'Empezá por la arquitectura básica y llegá a tu primera comprobación guiada.'}</small></div>
-        <div className="evo-campus-mission__progress"><EvoProgress value={mission.completed} max={7} label="AVANCE TOMO 01" tone="yellow" showValue={false} /><div><span>{mission.completed}/7 capítulos</span><strong>{Math.round(mission.completed / 7 * 100)}%</strong></div></div>
+        <div className="evo-campus-mission__progress"><EvoProgress value={mission.completed} max={7} label="LECTURA CLÁSICA TOMO 01" tone="yellow" showValue={false} /><div><span>{mission.completed}/7 capítulos</span><strong>{Math.round(mission.completed / 7 * 100)}%</strong></div></div>
         <button type="button" className="evo-button evo-button--yellow" onClick={continueMission}>{mission.hasProgress ? 'CONTINUAR' : 'INICIAR MISIÓN'}<ArrowRight /></button>
       </section>
 
@@ -147,7 +149,7 @@ export const EvoHomeExperience: React.FC<EvoHomeExperienceProps> = (props) => {
           <div className="flex items-center justify-between gap-3"><EvoEyebrow tone="blue">Mi EVO · Pasaporte</EvoEyebrow><Award /></div>
           <h2 id="passport-card-title">{mission.hasPassport ? 'Hardware vinculado' : 'Todavía sin PC vinculada'}</h2>
           <p>{mission.hasPassport ? String(mission.localPassport?.cpuModel || 'Inventario registrado en tu pasaporte') : 'La autodetección requiere Windows y EVO Local Agent. También podés cargar un reporte con procedencia declarada.'}</p>
-          <ul><li><CheckCircle2 />Capítulos Tomo 01<strong>{mission.completed}/7</strong></li><li><CheckCircle2 />Examen final<strong>{mission.examPassed ? 'Aprobado' : 'Pendiente'}</strong></li><li><CheckCircle2 />Boot Lab<strong>{mission.bootLabDone ? 'Registrado' : 'Pendiente'}</strong></li></ul>
+          <ul><li><CheckCircle2 />Capítulos Tomo 01<strong>{mission.completed}/7</strong></li><li><CheckCircle2 />Examen V2 · comprensión<strong>{mission.examPassed ? 'Aprobado ≥80%' : 'Pendiente'}</strong></li><li><CheckCircle2 />Academy V2<strong>{mission.academyPassed ? 'SIMULATION_VALIDATED' : 'Gates pendientes'}</strong></li><li><CheckCircle2 />Boot Lab<strong>{mission.bootLabDone ? 'Registrado' : 'Pendiente'}</strong></li></ul>
           <div className="grid gap-2"><button type="button" className="evo-button evo-button--yellow" onClick={onNavigateEntrar}>Abrir Mi EVO<ArrowRight /></button><button type="button" className="evo-button evo-button--secondary" onClick={onNavigateAnalizar}><FileSearch />Analizar mi PC</button></div>
         </aside>
       </section>

@@ -59,6 +59,9 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   onGoToChapter,
   onGoToModule,
   onContinueToLab,
+  continueLabel,
+  backToCoverLabel,
+  backToIndexLabel,
   onOpenCompletionScreen,
   onExamPassed,
 }) => {
@@ -77,6 +80,8 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   const [attemptHistory, setAttemptHistory] = useState<ExamAttemptRecord[]>([]);
   const [lastAttemptRecord, setLastAttemptRecord] = useState<ExamAttemptRecord | null>(null);
   const [attemptSeed, setAttemptSeed] = useState<string | null>(null);
+  // Seeded order renders an unsolved SEQUENCE, but only learner interaction marks it answered.
+  const [touchedSequenceIds, setTouchedSequenceIds] = useState<Record<string, true>>({});
 
   // Load history on mount or tomoId change
   useEffect(() => {
@@ -102,6 +107,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     setActiveQuestions(prepared.questions);
     setCurrentQuestionIndex(0);
     setUserAnswers(prepared.initialAnswers);
+    setTouchedSequenceIds({});
     setViewMode('taking');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -143,6 +149,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     stepId: string,
     direction: 'up' | 'down'
   ) => {
+    setTouchedSequenceIds(prev => prev[questionId] ? prev : { ...prev, [questionId]: true });
     setUserAnswers((prev) => {
       const currentOrder = prev[questionId]?.orderedStepIds || [];
       const index = currentOrder.indexOf(stepId);
@@ -171,7 +178,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     const ans = userAnswers[q.id];
     if (!ans) return false;
     if (q.type === 'SEQUENCE') {
-      return Boolean(ans.orderedStepIds && ans.orderedStepIds.length > 0);
+      return Boolean(touchedSequenceIds[q.id] && ans.orderedStepIds && ans.orderedStepIds.length > 0);
     }
     return Boolean(ans.selectedOptionIds && ans.selectedOptionIds.length > 0);
   };
@@ -179,7 +186,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   // Total answered questions count
   const answeredCount = useMemo(() => {
     return activeQuestions.filter((q) => isQuestionAnswered(q)).length;
-  }, [activeQuestions, userAnswers]);
+  }, [activeQuestions, userAnswers, touchedSequenceIds]);
 
   // Submit through the shared EVO Assessment Engine.
   const handleSubmitExam = () => {
@@ -264,7 +271,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="px-6 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-sm transition-all flex items-center justify-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Volver a la Ficha del Tomo</span>
+                <span>{backToCoverLabel || 'Volver a la Ficha del Tomo'}</span>
               </button>
             )}
             {onBackToIndex && (
@@ -299,7 +306,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs font-mono transition-all border border-zinc-800"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>VOLVER AL TOMO {bank.tomoNumber}</span>
+            <span>{backToCoverLabel || `VOLVER AL TOMO ${bank.tomoNumber}`}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -556,7 +563,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
 
         {/* Question Body */}
         <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col">
-          <div className="bg-[#0b0e17] border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-xl">
+          <div className="bg-[#0b0e17] border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-xl" data-testid="exam-current-question" data-question-id={currentQuestion.id}>
             {/* Meta Tags */}
             <div className="flex flex-wrap items-center gap-2 mb-4">
               <span className="px-2.5 py-1 rounded-md bg-zinc-900 text-zinc-400 text-[10px] font-mono font-bold border border-zinc-800">
@@ -618,6 +625,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                     return (
                       <div
                         key={step.id}
+                        data-sequence-step-id={step.id}
                         className="flex items-center justify-between p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-all text-xs"
                       >
                         <div className="flex items-center gap-3">
@@ -684,6 +692,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      data-option-id={opt.id}
                       aria-pressed={isSelected}
                       onClick={() => handleToggleMultipleOption(currentQuestion.id, opt.id)}
                       className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3.5 cursor-pointer ${
@@ -721,6 +730,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                       <button
                         key={opt.id}
                         type="button"
+                        data-option-id={opt.id}
                         aria-pressed={isSelected}
                         onClick={() => handleSelectSingleOption(currentQuestion.id, opt.id)}
                         className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3.5 cursor-pointer ${
@@ -1057,7 +1067,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="px-6 py-3 rounded-xl font-bold text-xs text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-500/50 transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/10"
               >
                 <FlaskConical className="w-4 h-4 text-emerald-400" />
-                <span>Continuar al Laboratorio Asociado</span>
+                <span>{continueLabel || 'Continuar al Laboratorio Asociado'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
@@ -1067,7 +1077,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 onClick={onBackToTomoCover}
                 className="px-5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white font-bold text-xs transition-all border border-zinc-800"
               >
-                Volver a la Ficha del Tomo
+                {backToCoverLabel || 'Volver a la Ficha del Tomo'}
               </button>
             )}
           </div>
@@ -1157,7 +1167,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="mt-6 w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-all flex items-center justify-center gap-2"
               >
                 <BookOpen className="w-4 h-4" />
-                <span>Abrir Índice y Módulos de Estudio</span>
+                <span>{backToIndexLabel || 'Abrir Índice y Módulos de Estudio'}</span>
               </button>
             )}
           </div>

@@ -152,6 +152,9 @@ export interface EvoTomeExamEngineProps {
   onGoToChapter?: (chapterNumber: string) => void;
   onGoToModule?: (moduleIndex: number) => void;
   onContinueToLab?: () => void;
+  continueLabel?: string;
+  backToCoverLabel?: string;
+  backToIndexLabel?: string;
   onOpenCompletionScreen?: () => void;
   onExamPassed?: (score: number, total: number) => void;
 }

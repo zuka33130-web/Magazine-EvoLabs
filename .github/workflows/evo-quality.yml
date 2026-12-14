@@ -59,7 +59,7 @@ jobs:
       - name: '[07/14] Regresión estructural, sintaxis y Magazine'
         run: npm run evo:regression
 
-      - name: '[08/14] Currículo, Authoring, exámenes y Tomo 03 profesional'
+      - name: '[08/14] Currículo, Authoring, Tomo 01 V2/Pasaporte/replay y Tomo 03'
         run: npm run evo:education
 
       - name: '[09/14] DataCore, procedencia, replay, agente V2 y adaptadores (79 pruebas)'
@@ -74,13 +74,17 @@ jobs:
       - name: '[12/14] Procesos HTTP reales: web fail-closed, pairing, auth y plataforma'
         run: npm run evo:verify
 
-      - name: '[13/14] Chromium real: hardware, EOE/DataCore y micro-experimentos reversibles'
+      - name: '[13/14] Chromium: hardware, EOE, servicios, Education y Academy Tomo 01 E2E'
         env:
           EOE_BROWSER_OUTPUT: ${{ runner.temp }}/evo-eoe-browser
           EVO_SERVICES_BROWSER_OUTPUT: ${{ runner.temp }}/evo-services-browser
+          EVO_EDUCATION_BROWSER_OUTPUT: ${{ runner.temp }}/evo-education-browser
+          EVO_TOMO01_BROWSER_OUTPUT: ${{ runner.temp }}/evo-tomo01-academy-browser
         run: |
           npx playwright install --with-deps chromium
           npm run evo:browser
+          npm run evo:education:browser
+          npm run evo:tomo01:browser
 
       - name: '[14/14] Inventario funcional, imports, bindings, duplicados y drift estable'
         run: npm run evo:inventory:check
@@ -93,6 +97,8 @@ jobs:
           path: |
             ${{ runner.temp }}/evo-eoe-browser/
             ${{ runner.temp }}/evo-services-browser/
+            ${{ runner.temp }}/evo-education-browser/
+            ${{ runner.temp }}/evo-tomo01-academy-browser/
           if-no-files-found: ignore
           retention-days: 7
 

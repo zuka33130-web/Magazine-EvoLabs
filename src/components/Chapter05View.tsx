@@ -44,6 +44,7 @@ import { OptimizationLogArtifact } from './chapter05/OptimizationLogArtifact';
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
 import { TutorChapterBanner } from './tutor/TutorChapterBanner';
+import { loadUnifiedChapterSpecs } from '../services/passportCompatibility';
 
 interface Chapter05ViewProps {
   onBackToIndex: () => void;
@@ -70,8 +71,7 @@ export const Chapter05View: React.FC<Chapter05ViewProps> = ({
   // 1. Inherited Evidence from Chapters 01-04
   const [specs] = useState<Partial<UserPcSpec>>(() => {
     try {
-      const saved = localStorage.getItem('evo_c01_specs');
-      return saved ? JSON.parse(saved) : {};
+      return loadUnifiedChapterSpecs();
     } catch {
       return {};
     }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "EVO_ARCHIVE_RESERVE_V1",
-  "updatedAtUtc": "2026-12-14T00:31:22.982196+00:00",
+  "updatedAtUtc": "2026-12-14T00:00:00.000Z",
   "policy": "Preserve before retirement. Every payload is immutable by convention, SHA-256 verified and restorable to its exact original path. Restoration requires review, inventory regeneration and regression tests.",
   "batches": [
     {
@@ -809,6 +809,584 @@
             }
           ],
           "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        }
+      ]
+    },
+    {
+      "batchId": "2026-12-14-tomo01-professional-baseline-v1",
+      "title": "Tomo 01 · baseline editorial y de contratos antes del modelo A–I",
+      "archivedAtUtc": "2026-12-14T00:00:00.000Z",
+      "sourceBranch": "arena/1eac5b5e-magazine-evolabs",
+      "sourceHead": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+      "note": "Copia previa obligatoria por política de Archivo y Reserva. No autoriza borrar contenido útil; los capítulos clásicos permanecen como lectura de consulta. Identificador y fecha de corte normalizados a 2026-12-14 antes de su primer commit; los 27 payload y hashes permanecen byte a byte intactos.",
+      "entryCount": 27,
+      "entries": [
+        {
+          "originalPath": "src/App.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/App.tsx",
+          "sha256": "23ba3f0e377ad1f40a037ff4e922bb2e12d5376527780da6c9644f39524566e3",
+          "bytes": 119694,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/utils/tomo01Progress.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/utils/tomo01Progress.ts",
+          "sha256": "29bf3565611d2a7e568010a0fa3f60aa86f8eaa1ec55d9c82495391807facfd2",
+          "bytes": 5110,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/utils/chapterPrerequisites.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/utils/chapterPrerequisites.ts",
+          "sha256": "89833f36c5e71be566c00caa9bb3d6563fef882ac6876492a5ee3530db367211",
+          "bytes": 12428,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/data/tomo01Chapters.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/data/tomo01Chapters.ts",
+          "sha256": "6a50fbf6625e30f883ae7acddc60797d2d531b253ee7010c76b7b697f4855689",
+          "bytes": 3895,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/data/tomeDetailedCurriculum.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/data/tomeDetailedCurriculum.ts",
+          "sha256": "38f7d08318e19668d26a9efcf487f71a6e0a120ae73784d9ac1e47794ce56559",
+          "bytes": 26926,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/tomo01/EvoChapterCheckSection.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/tomo01/EvoChapterCheckSection.tsx",
+          "sha256": "701ee04caf492ff62b95d61483fc0ead8c6bbb6cd2209a12b15025effaf3c83c",
+          "bytes": 20437,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/tomo01/EvoChapterNavigationFooter.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/tomo01/EvoChapterNavigationFooter.tsx",
+          "sha256": "a794a7885624de70f0fc19e89c43de943fb85a24e291521868d104421278cc72",
+          "bytes": 6203,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/tomo01/EvoTomo01FinalExam.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/tomo01/EvoTomo01FinalExam.tsx",
+          "sha256": "71c3c5bf89e3cf17285e4517e5747e53df4e292a92d38cc3db9b704ca8855064",
+          "bytes": 1137,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/tomo01/EvoTomo01CompletionScreen.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/tomo01/EvoTomo01CompletionScreen.tsx",
+          "sha256": "915d881502ea9713d40f44fbc69346194810dea6c97a6805b03d0a82debfcbd3",
+          "bytes": 13099,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/exam/data/tomo01ExamData.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/exam/data/tomo01ExamData.ts",
+          "sha256": "b9e933fece8592ca6796bd47f6d33e2f84484f4a4fa410926d1bcdad7086ff75",
+          "bytes": 45448,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/curriculumBlueprint.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/curriculumBlueprint.ts",
+          "sha256": "55cc292f48aa2d2f02030169de3e13e35bc50a4a313676c2b7bebc228ababa77",
+          "bytes": 49014,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/contracts.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/contracts.ts",
+          "sha256": "df320e21f5f9db8b158b5f38b12a6813fad618d2de9229ba57d6ee27d82a3508",
+          "bytes": 8190,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/learningRepository.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/learningRepository.ts",
+          "sha256": "2d534ca0b18215736cab1794953877fc924e7b6dcc925e4ebb7a9bba4ea90a2e",
+          "bytes": 6955,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/learningEngine.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/learningEngine.ts",
+          "sha256": "d3e89f074faac5e0cd95a8ed950ba051bde79dcd76af071b4d124477fa518161",
+          "bytes": 9495,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/assessmentEngine.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/assessmentEngine.ts",
+          "sha256": "081f2a919568c30ef23c51b2f484ab8e51b506649aa73eef7fbd5c1aa2b95488",
+          "bytes": 13092,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/practiceEngine.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/practiceEngine.ts",
+          "sha256": "58c0cdbaa87f5f6a87e5ed2c70d43dfa7257e341ced613556ca283e5f0cdc5c5",
+          "bytes": 16184,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/EvoLearningProvider.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/EvoLearningProvider.tsx",
+          "sha256": "d9717332608cf42f9d6ca25c9402aa725c5111a5334b13eb466c4e064149d50e",
+          "bytes": 8017,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/education/learningMigration.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/education/learningMigration.ts",
+          "sha256": "f8ce72c5208067897e76690be042e6d4561f4e8815a3a1f3a7e3f1ce3126cfea",
+          "bytes": 2075,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/education/EvoLessonView.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/education/EvoLessonView.tsx",
+          "sha256": "32a8a2a4c4812ad24deac7875a1761414511076b27dc562f97ddb23cc9168b1e",
+          "bytes": 6489,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/education/EvoEducationExperience.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/education/EvoEducationExperience.tsx",
+          "sha256": "5695f11e87fb409eded4af45b70ac6d8355c6d3a7c8ad108145d0ca4826a4fb8",
+          "bytes": 15659,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/education/EvoLearningWorkspace.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/education/EvoLearningWorkspace.tsx",
+          "sha256": "4bfa4dd77198c3ee0759232480ea083a29be76156b8a1327c0f6f2404fc00660",
+          "bytes": 10230,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/services/hardwareRecordStorage.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/services/hardwareRecordStorage.ts",
+          "sha256": "ca5b4a8cae36eb4c95ee505000d02f6dafb75db3548512e9b6ea033217652a0c",
+          "bytes": 12456,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/services/evoTechnicalIdentityEngine.ts",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/services/evoTechnicalIdentityEngine.ts",
+          "sha256": "413b893cbf02f161cf2305a2ac39cf5534564bf525a6c5b63d36a1df8992c537",
+          "bytes": 15894,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/Chapter01View.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/Chapter01View.tsx",
+          "sha256": "1b23749f06653f2841455f5637a048b25844d16f881b9251de1828a00fef77f6",
+          "bytes": 146917,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/Chapter02View.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/Chapter02View.tsx",
+          "sha256": "acd0ca5726b676e4a30d7adcd93ae6b7911834d1bfa3bceff15db449858ad5a2",
+          "bytes": 19562,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/chapter02/InheritedPassportBanner.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/chapter02/InheritedPassportBanner.tsx",
+          "sha256": "840b843efba34e0d7651bde6157f9e62f50a960db99277c79ac7117161b15269",
+          "bytes": 7498,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector00/Tomo02Sector00PassportModal.tsx",
+          "archivedPath": "archive/reserve/2026-12-14-tomo01-professional-baseline-v1/payload/src/components/tomo02/sector00/Tomo02Sector00PassportModal.tsx",
+          "sha256": "39e631ce2ccd22afc6c5e715975f87e0cb714f6a38c06b58204be28adbc5a2d2",
+          "bytes": 13419,
+          "classification": "BASELINE_FUNCIONAL_PARCIAL_CONSERVADO",
+          "reason": "Baseline previo a la unificación del Tomo 01 A–I, evidencia recomputable, Pasaporte V2 y progreso por competencias; se conserva para auditoría y recuperación no destructiva.",
+          "replacement": "src/education/tomo01/** + motor EVO Education V2 + Academy Tomo 01; los lectores clásicos útiles permanecen accesibles como consulta histórica.",
+          "activeConsumers": [
+            "Ver docs/education/TOMO01_PHASE0_AUDIT.md y docs/architecture/EVO_SYSTEM_INVENTORY.json"
+          ],
+          "activeDisposition": "SUPERSEDED_BASELINE_RETAINED",
+          "gitHistory": [
+            {
+              "commit": "9052e7b6b682b8ffcb60f174a3ab8e54005c979f",
+              "date": "2026-12-12",
+              "subject": "Checkpoint previo a Mandato Maestro Tomo 01"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs extract 2026-12-14-tomo01-professional-baseline-v1 /tmp/evo-tomo01-baseline --execute"
         }
       ]
     }

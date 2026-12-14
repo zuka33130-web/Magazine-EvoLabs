@@ -11,6 +11,7 @@ import { TOMO_09_EXAM_BANK } from './tomo09ExamData';
 import { TOMO_10_EXAM_BANK } from './tomo10ExamData';
 import { TOMO_11_EXAM_BANK } from './tomo11ExamData';
 import { TOMO_12_EXAM_BANK } from './tomo12ExamData';
+import { TOMO_01_LEGACY_EXAM_BANK } from './tomo01LegacyExamData';
 import { HARDWARE_CAUSAL_EXAM_BANK } from './hardwareCausalExamData';
 
 export const ALL_EXAM_BANKS: Record<string, ExamBank> = {
@@ -39,6 +40,10 @@ export const ALL_EXAM_BANKS: Record<string, ExamBank> = {
   'tomo-12': TOMO_12_EXAM_BANK,
   '12': TOMO_12_EXAM_BANK,
   'vertical-hw-causal': HARDWARE_CAUSAL_EXAM_BANK,
+};
+
+export const LEGACY_EXAM_BANKS: Record<string, ExamBank> = {
+  'tomo-01:1.0.0-legacy': TOMO_01_LEGACY_EXAM_BANK,
 };
 
 export function getExamBankForTomo(tomoId: string): ExamBank | null {

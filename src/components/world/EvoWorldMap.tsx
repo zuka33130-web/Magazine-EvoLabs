@@ -778,6 +778,8 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   // -------------------------------------------------------------
   // DETECCIÓN DE PROGRESO REAL GUARDADO
   // -------------------------------------------------------------
+  const learning = useOptionalEvoLearning();
+  const isTomo01V2Passed = Boolean(learning?.tomo01Progress.tomo02Unlocked);
   const realProgress = useMemo(() => {
     try {
       const isC01Done = isChapter01Complete();
@@ -788,7 +790,6 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       const isC06Done = isChapter06Complete();
       const isC07Done = isChapter07Complete();
       const isExamPassed = isTomo01ExamPassed();
-      const isTomo01FullyDone = isTomo01Complete();
 
       // Boot lab real progress
       const isBootLabDone = localStorage.getItem('evo_boot_lab_completed') === 'true';
@@ -808,17 +809,31 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         onContinue: () => void;
       } | null = null;
 
-      if (isTomo01FullyDone) {
+      if (isTomo01V2Passed) {
         lastActivity = {
           levelNumber: 2,
           levelTitle: 'NIVEL 2: ENTENDER WINDOWS Y EL ARRANQUE',
           tomoNumber: '02',
           title: 'Tomo 02 // La Biblia Negra de Windows',
-          detail: 'Completaste el Tomo 01 con examen aprobado. Tu próximo paso es explorar el kernel NT y arquitectura de Windows.',
-          tag: 'SIGUIENTE PASO RECOMENDADO',
+          detail: 'Academy Tomo 01 V2 cerrado con SIMULATION_VALIDATED y los seis gates verificados. El alcance físico depende de evidencias REAL independientes.',
+          tag: 'HANDOFF ACADEMY VERIFICADO',
           onContinue: () => {
-            if (onOpenCompletionScreen) onOpenCompletionScreen();
-            else if (onOpenTomo) onOpenTomo('02');
+            if (onOpenTomo) onOpenTomo('02');
+            else if (onOpenCompletionScreen) onOpenCompletionScreen();
+            else if (onNavigateTomo01) onNavigateTomo01();
+          },
+        };
+      } else if (isExamPassed) {
+        lastActivity = {
+          levelNumber: 1,
+          levelTitle: 'ACADEMY TOMO 01 V2',
+          tomoNumber: '01',
+          title: 'Academy V2 // Gates de cierre pendientes',
+          detail: 'Examen V2 aprobado como COMPREHENSION_ONLY. Completá checks, 9 labs, Pasaporte V2, capstone y 12 competencias antes del handoff.',
+          tag: 'ACADEMY EN CURSO',
+          onContinue: () => {
+            if (onOpenLearning) onOpenLearning();
+            else if (onOpenCompletionScreen) onOpenCompletionScreen();
             else if (onNavigateTomo01) onNavigateTomo01();
           },
         };
@@ -959,7 +974,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         isC06Done,
         isC07Done,
         isExamPassed,
-        isTomo01FullyDone,
+        isTomo01V2Passed,
         isBootLabDone,
         resolvedCasesCount,
         totalCasesCount: savedCases.length,
@@ -977,16 +992,14 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         isC06Done: false,
         isC07Done: false,
         isExamPassed: false,
-        isTomo01FullyDone: false,
+        isTomo01V2Passed: false,
         isBootLabDone: false,
         resolvedCasesCount: 0,
         totalCasesCount: 0,
         savedCases: [],
       };
     }
-  }, [passport, onOpenTomo, onNavigateMagazine, onNavigateBootLab, onOpenCaseHistory]);
-
-  const learning = useOptionalEvoLearning();
+  }, [passport, isTomo01V2Passed, onOpenLearning, onOpenCompletionScreen, onStartFinalExam, onGoToChapter, onNavigateTomo01, onOpenTomo, onNavigateMagazine, onNavigateBootLab, onOpenCaseHistory]);
   const schoolLevelsProgress = useMemo<Record<number, SchoolLevelEditorialProgress>>(() => {
     const legacyStudiedUnitIds = new Set<string>();
     const tomo01Units = EVO_CURRICULUM.modules.find(module => module.tomeId === '01')?.unitIds
@@ -1502,28 +1515,32 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       {(activeIntention === 'escuela' || activeIntention === 'biblioteca') && (() => {
         const isC07Done = isChapter07Complete();
         const isExamPassed = isTomo01ExamPassed();
-        const isTomo01FullyDone = isTomo01Complete();
-        const hasProgress = realProgress.hasProgress;
+          const hasProgress = realProgress.hasProgress;
 
         // Determine Tomo 01 active study state
         let tomo01State = 'NO INICIADO';
-        let tomo01StateColor = 'text-zinc-400 border-zinc-800 bg-zinc-900/30';
         let tomo01CTALabel = 'COMENZAR TOMO 01 →';
         let tomo01CTAAction = () => {
           if (onNavigateTomo01) onNavigateTomo01();
           else if (onOpenTomo) onOpenTomo('01');
         };
 
-        if (isTomo01FullyDone) {
-          tomo01State = 'APROBADO';
-          tomo01StateColor = 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10';
-          tomo01CTALabel = 'VER ACREDITACIÓN →';
+        if (isTomo01V2Passed) {
+          tomo01State = 'ACADEMY V2 · SIMULATION_VALIDATED';
+          tomo01CTALabel = 'VER CIERRE ACADEMY →';
           tomo01CTAAction = () => {
-            setActiveIntention('progreso');
+            if (onOpenLearning) onOpenLearning();
+            else setActiveIntention('progreso');
+          };
+        } else if (isExamPassed) {
+          tomo01State = 'EXAMEN V2 APROBADO · ACADEMY EN CURSO';
+          tomo01CTALabel = 'COMPLETAR GATES ACADEMY →';
+          tomo01CTAAction = () => {
+            if (onOpenLearning) onOpenLearning();
+            else if (onOpenCompletionScreen) onOpenCompletionScreen();
           };
         } else if (isC07Done && !isExamPassed) {
           tomo01State = 'LISTO PARA EXAMEN';
-          tomo01StateColor = 'text-orange-400 border-orange-500/30 bg-orange-500/10';
           tomo01CTALabel = 'RENDIR EXAMEN →';
           tomo01CTAAction = () => {
             if (onStartFinalExam) onStartFinalExam();
@@ -1531,7 +1548,6 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           };
         } else if (hasProgress) {
           tomo01State = 'EN CURSO';
-          tomo01StateColor = 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10';
           tomo01CTALabel = 'CONTINUAR TOMO 01 →';
           tomo01CTAAction = () => {
             if (realProgress.lastActivity?.onContinue) {
@@ -1603,6 +1619,9 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                     isActiveStudy={isTomo01}
                     studyProgressPercentage={progressPct}
                     studyProgressText={progressTxt}
+                    studyCtaLabel={isTomo01 ? tomo01CTALabel : undefined}
+                    onStudyCta={isTomo01 ? tomo01CTAAction : undefined}
+                    studyCtaComplete={isTomo01 && isTomo01V2Passed}
                     onOpenTomo={(tomoNum) => {
                       if (tomoNum === '01') {
                         if (onNavigateTomo01) onNavigateTomo01();
@@ -2783,20 +2802,20 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-[#090c13] border border-zinc-900 flex items-center justify-between">
                   <div>
-                    <span className="font-bold text-white block">Evaluación Teórica Tomo 01</span>
-                    <span className="text-[11px] text-zinc-400">15 preguntas ponderadas de arquitectura y descarte</span>
+                    <span className="font-bold text-white block">Examen Integral Tomo 01 V2</span>
+                    <span className="text-[11px] text-zinc-400">18 de 45 ítems · ≥80% · replay · COMPREHENSION_ONLY</span>
                   </div>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-mono-tech font-bold ${realProgress.isExamPassed ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-zinc-900 text-zinc-500 border border-zinc-800'}`}>
-                    {realProgress.isExamPassed ? 'APROBADO' : 'PENDIENTE'}
+                    {realProgress.isExamPassed ? 'COMPROBADO' : 'PENDIENTE'}
                   </span>
                 </div>
                 <div className="p-3 rounded-xl bg-[#090c13] border border-zinc-900 flex items-center justify-between">
                   <div>
-                    <span className="font-bold text-white block">Certificación Oficial EVO</span>
-                    <span className="text-[11px] text-zinc-400">Diploma metrológico imprimible y verificable</span>
+                    <span className="font-bold text-white block">Cierre Academy Tomo 01 V2</span>
+                    <span className="text-[11px] text-zinc-400">6 gates · constancia local · no certifica dominio físico</span>
                   </div>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono-tech font-bold ${realProgress.isTomo01FullyDone ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-zinc-900 text-zinc-500 border border-zinc-800'}`}>
-                    {realProgress.isTomo01FullyDone ? 'EMITIDO' : 'BLOQUEADO'}
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono-tech font-bold ${realProgress.isTomo01V2Passed ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-zinc-900 text-zinc-500 border border-zinc-800'}`}>
+                    {realProgress.isTomo01V2Passed ? 'SIMULATION_VALIDATED' : 'PENDIENTE'}
                   </span>
                 </div>
               </div>
@@ -2812,18 +2831,9 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                 <span className="text-[10px] text-cyan-400 font-mono-tech font-bold">HABILIDADES PRÁCTICAS</span>
               </div>
               <ul className="space-y-2 text-xs font-sans-editorial text-zinc-300">
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
-                  <span>Capturar frametimes y percentiles 1% low para evaluar fluidez real.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
-                  <span>Auditar servicios en segundo plano y medir latencias DPC en Windows.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
-                  <span>Diagnosticar fallas de arranque POST paso a paso con multímetro.</span>
-                </li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /><span>Interpretar arquitectura, buses y memoria en ítems de comprensión con replay.</span></li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /><span>{realProgress.isTomo01V2Passed ? 'Ejecutar los 9 labs A–I y el capstone con SIMULATION_VALIDATED.' : 'Practicar en labs SIMULATED; todavía no consta el cierre completo A–I.'}</span></li>
+                <li className="flex items-start gap-2"><CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" /><span>Frametimes, DPC y mediciones con multímetro requieren instrumentos/evidencia física aparte: no se acreditan aquí.</span></li>
               </ul>
             </div>
 
@@ -2837,13 +2847,13 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                 <span className="text-[10px] text-purple-400 font-mono-tech font-bold">PRÓXIMOS DESAFÍOS</span>
               </div>
               <div className="space-y-2 text-xs font-sans-editorial">
-                {!realProgress.isExamPassed ? (
+                {!realProgress.isTomo01V2Passed ? (
                   <div className="p-2.5 rounded-lg bg-amber-950/20 border border-amber-500/30 text-amber-200">
-                    <strong>Examen Tomo 01:</strong> Completá los capítulos restantes y rendí la prueba técnica.
+                    <strong>Academy Tomo 01 V2:</strong> {realProgress.isExamPassed ? 'Examen comprobado; completá los gates restantes antes del handoff.' : 'Completá el recorrido y el examen V2 con replay.'}
                   </div>
                 ) : (
                   <div className="p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-500/30 text-emerald-200">
-                    <strong>Tomo 02:</strong> Avanzá a "La Biblia Negra de Windows" para explorar el kernel NT.
+                    <strong>Tomo 02 habilitado:</strong> handoff V2 verificado; continuá con kernel NT y Sector 00.
                   </div>
                 )}
                 <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400">

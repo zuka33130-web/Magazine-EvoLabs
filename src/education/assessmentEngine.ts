@@ -1,7 +1,7 @@
 import type {
   CategoryBreakdown, ExamAttemptRecord, ExamBank, ExamQuestion, ExamResultTier, UserExamAnswer,
 } from '../components/exam/types';
-import { ALL_EXAM_BANKS } from '../components/exam/data';
+import { ALL_EXAM_BANKS, LEGACY_EXAM_BANKS } from '../components/exam/data';
 import { getExamHistory } from '../components/exam/utils/examStorage';
 import { createSeededRandom } from '../evoLab/seededRandom';
 import type { CurriculumProject, EvoCurriculum, LearningEvidence } from './contracts';
@@ -35,8 +35,22 @@ export function prepareExamAttempt(bank: ExamBank, attemptSeed: string): {
   questions: ExamQuestion[];
   initialAnswers: Record<string, UserExamAnswer>;
 } {
-  const questions = seededShuffle(bank.questions, `${attemptSeed}|questions`)
-    .slice(0, Math.min(bank.questionsPerAttempt || 15, bank.questions.length));
+  const perModule = bank.tomoId === 'tomo-01' && bank.version?.startsWith('2.');
+  let questions: ExamQuestion[];
+  if (perModule) {
+    const groups = new Map<string, ExamQuestion[]>();
+    for (const question of bank.questions) {
+      const key = question.relatedModuleId || question.category;
+      groups.set(key, [...(groups.get(key) || []), question]);
+    }
+    const groupKeys = [...groups.keys()].sort();
+    const perGroup = Math.max(1, Math.floor((bank.questionsPerAttempt || 18) / Math.max(1, groupKeys.length)));
+    const selected = groupKeys.flatMap(key => seededShuffle(groups.get(key)!, `${attemptSeed}|module|${key}`).slice(0, perGroup));
+    questions = seededShuffle(selected, `${attemptSeed}|questions`);
+  } else {
+    questions = seededShuffle(bank.questions, `${attemptSeed}|questions`)
+      .slice(0, Math.min(bank.questionsPerAttempt || 15, bank.questions.length));
+  }
   const initialAnswers: Record<string, UserExamAnswer> = {};
   questions.forEach((question, index) => {
     if (question.type === 'SEQUENCE' && question.sequenceSteps) {
@@ -117,9 +131,12 @@ export function collectExamEvidence(curriculum: EvoCurriculum): LearningEvidence
 
 export function examAttemptEvidence(attempt: ExamAttemptRecord, curriculum: EvoCurriculum): LearningEvidence {
   const assessments = curriculum.assessments.filter(item => item.examBankId === attempt.tomoId);
-  const bank = ALL_EXAM_BANKS[attempt.tomoId];
-  const bankThreshold = bank && Number.isFinite(bank.passingScorePercent) && bank.passingScorePercent > 0 && bank.passingScorePercent <= 100
-    ? bank.passingScorePercent : null;
+  const activeBank = ALL_EXAM_BANKS[attempt.tomoId];
+  const isTomo01 = attempt.tomoId === 'tomo-01' || attempt.tomoId === '01';
+  const historicalOnly = isTomo01 && attempt.bankVersion !== activeBank?.version;
+  const bank = historicalOnly ? LEGACY_EXAM_BANKS['tomo-01:1.0.0-legacy'] : activeBank;
+  const bankThreshold = activeBank && Number.isFinite(activeBank.passingScorePercent) && activeBank.passingScorePercent > 0 && activeBank.passingScorePercent <= 100
+    ? activeBank.passingScorePercent : null;
   const computedPct = Number.isInteger(attempt.score) && Number.isInteger(attempt.totalQuestions) && attempt.totalQuestions > 0
     && attempt.score >= 0 && attempt.score <= attempt.totalQuestions
     ? Math.round((attempt.score / attempt.totalQuestions) * 100) : null;
@@ -155,7 +172,8 @@ export function examAttemptEvidence(attempt: ExamAttemptRecord, curriculum: EvoC
       }
     }
   }
-  const validScore = basicValid && !replayError;
+  const replayValid = basicValid && !replayError;
+  const validScore = replayValid && !historicalOnly;
   const passed = validScore && bankThreshold !== null && attempt.percentage >= bankThreshold;
   return {
     id: `exam:${attempt.tomoId}:${attempt.id}`,
@@ -174,11 +192,12 @@ export function examAttemptEvidence(attempt: ExamAttemptRecord, curriculum: EvoC
       attemptId: attempt.id, bankVersion: attempt.bankVersion || 'LEGACY_UNKNOWN',
       attemptSeed: attempt.attemptSeed || null, questionIds: attempt.questionIds || null,
       answerCount: attempt.userAnswers?.length ?? null,
-      replayVerified: hasReplayMetadata ? validScore : null,
+      replayVerified: hasReplayMetadata ? replayValid : null,
       replayError,
+      historicalOnly,
       note: 'COMPREHENSION_ONLY: este intento no acredita por sí solo dominio ni validación física.',
     },
-    error: validScore ? null : replayError || (bankThreshold === null ? 'EXAM_BANK_OR_THRESHOLD_INVALID' : 'INVALID_OR_EMPTY_EXAM_ATTEMPT'),
+    error: validScore ? null : historicalOnly ? 'LEGACY_TOMO01_BANK_HISTORICAL_ONLY' : replayError || (bankThreshold === null ? 'EXAM_BANK_OR_THRESHOLD_INVALID' : 'INVALID_OR_EMPTY_EXAM_ATTEMPT'),
   };
 }
 

@@ -19,6 +19,9 @@ interface EvoTomeCardExpandedProps {
   isActiveStudy?: boolean;
   studyProgressPercentage?: number;
   studyProgressText?: string;
+  studyCtaLabel?: string;
+  onStudyCta?: () => void;
+  studyCtaComplete?: boolean;
   onOpenTomo?: (tomoNumber: string) => void;
   onOpenLab?: (actionKey?: string, tomoNumber?: string) => void;
   onOpenDossier?: (tomoNumber: string) => void;
@@ -30,6 +33,9 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
   isActiveStudy = false,
   studyProgressPercentage = 0,
   studyProgressText,
+  studyCtaLabel,
+  onStudyCta,
+  studyCtaComplete = false,
   onOpenTomo,
   onOpenLab,
   onOpenDossier,
@@ -119,6 +125,16 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
   };
 
   const getPrimaryCta = () => {
+    if (studyCtaLabel && onStudyCta) {
+      return {
+        label: studyCtaLabel,
+        action: onStudyCta,
+        className: studyCtaComplete
+          ? 'bg-emerald-400 hover:bg-emerald-300 text-black shadow-[0_0_15px_rgba(52,211,153,0.2)]'
+          : 'bg-amber-400 hover:bg-amber-300 text-black shadow-[0_0_15px_rgba(245,158,11,0.25)]',
+        disabled: false,
+      };
+    }
     if (ownerCanPreviewTomo03) {
       return {
         label: 'ABRIR TOMO 03 EN DESARROLLO →',

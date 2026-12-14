@@ -1357,7 +1357,7 @@ function AppContent({
 
   const handleStartFinalExam = () => {
     if (isFreeUser) {
-      openUpgradeModal('Examen Final y Certificación Oficial // Tomo 01');
+      openUpgradeModal('Examen Integral V2 y constancia local de comprensión // Tomo 01');
       return;
     }
     setCurrentView('tomo01-quiz');
@@ -1371,10 +1371,9 @@ function AppContent({
 
   const handleCompleteExam = (score: number, total: number) => {
     setChaptersList(computeChaptersList());
-    const passed = total > 0 ? score / total >= 0.7 : false;
+    const passed = total > 0 ? score / total >= 0.8 : false;
     if (passed) {
       try {
-        localStorage.setItem('evo_tomo01_completed', 'true');
         localStorage.setItem('evo_labs_tomo_theory_verified_tomo-01', 'true');
         localStorage.setItem('evo_theory_verified_01', 'true');
       } catch {
@@ -1382,12 +1381,12 @@ function AppContent({
       }
       setCelebrationData({
         completedNumber: 'TOMO 01',
-        completedTitle: 'CONOCÉ TU PC // CERTIFICACIÓN EVO',
-        unlockedNumber: 'LAB',
-        unlockedTitle: 'BANCO DE SILICIO & TELEMETRÍA (HOT-SWAP LAB)',
+        completedTitle: 'TOMO 01 // COMPRENSIÓN INTEGRAL V2',
+        unlockedNumber: 'ACADEMY',
+        unlockedTitle: 'LABS, PASAPORTE V2 Y CAPSTONE (SUJETOS A GATES)',
       });
       setActiveNotice(
-        `¡Prueba Final superada con ${score}/${total} (${Math.round((score / total) * 100)}%)! Tomo 01 acreditado con éxito. Habilitado el entorno práctico de laboratorio.`
+        `Examen integral superado con ${score}/${total} (${Math.round((score / total) * 100)}%) · COMPREHENSION_ONLY. El cierre Academy exige además 18 checks, 9 labs, Pasaporte V2, capstone y 12 competencias.`
       );
     }
   };
@@ -2391,6 +2390,15 @@ function AppContent({
                 onGoToCampusFormation={() => handleNavigateCampusSection('escuela')}
                 onGoToProgress={() => handleNavigateCampusSection('progreso')}
                 onReviewExam={handleStartFinalExam}
+                onGoToAcademy={() => {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('view', 'learning');
+                  url.searchParams.set('tab', 'academy');
+                  ['node', 'competency', 'module', 'activity'].forEach(key => url.searchParams.delete(key));
+                  window.history.pushState({}, '', url);
+                  setCurrentView('learning');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
               />
             </div>
           )}

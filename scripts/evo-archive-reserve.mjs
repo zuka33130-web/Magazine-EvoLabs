@@ -67,9 +67,50 @@ function restore(id) {
   if (!execute) console.log('DRY_RUN_ONLY — append --execute after reviewing the plan. Run evo:inventory and tests after restoration.');
 }
 
+function extract(id, destination) {
+  const batch = manifest.batches.find(item => item.batchId === id);
+  if (!batch || !destination) {
+    console.error('Usage: extract <batchId> <destinationDirectory> [--execute]');
+    process.exit(1);
+  }
+  const targetRoot = path.resolve(destination);
+  if (targetRoot === root || targetRoot.startsWith(`${root}${path.sep}archive${path.sep}`)) {
+    console.error('EXTRACT_REFUSED_UNSAFE_DESTINATION');
+    process.exit(1);
+  }
+  for (const entry of batch.entries) {
+    const archived = path.join(root, entry.archivedPath);
+    if (!existsSync(archived) || digest(archived) !== entry.sha256) {
+      console.error(`ARCHIVE_SOURCE_INVALID ${entry.archivedPath}`);
+      process.exit(1);
+    }
+    const relative = path.normalize(entry.originalPath);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      console.error(`ARCHIVE_PATH_TRAVERSAL_REJECTED ${entry.originalPath}`);
+      process.exit(1);
+    }
+    const target = path.join(targetRoot, relative);
+    if (!target.startsWith(`${targetRoot}${path.sep}`)) {
+      console.error(`EXTRACT_PATH_ESCAPE_REJECTED ${entry.originalPath}`);
+      process.exit(1);
+    }
+    if (existsSync(target) && digest(target) !== entry.sha256) {
+      console.error(`EXTRACT_REFUSED_TARGET_DIFFERS ${target}`);
+      process.exit(1);
+    }
+    if (execute && !existsSync(target)) {
+      mkdirSync(path.dirname(target), { recursive: true });
+      copyFileSync(archived, target);
+    }
+    console.log(`${existsSync(target) ? 'UNCHANGED' : execute ? 'EXTRACTED' : 'WOULD_EXTRACT'} ${target}`);
+  }
+  if (!execute) console.log('DRY_RUN_ONLY — extraction never overwrites a different active file.');
+}
+
 if (command === 'verify') verify();
 else if (command === 'restore' && batchId) restore(batchId);
+else if (command === 'extract' && batchId) extract(batchId, flags.find(flag => !flag.startsWith('--')));
 else {
-  console.error('Usage: node scripts/evo-archive-reserve.mjs verify | restore <batchId> [--execute]');
+  console.error('Usage: node scripts/evo-archive-reserve.mjs verify | restore <batchId> [--execute] | extract <batchId> <destinationDirectory> [--execute]');
   process.exit(1);
 }

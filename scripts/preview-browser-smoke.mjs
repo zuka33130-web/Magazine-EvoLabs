@@ -30,6 +30,34 @@ const report = {
   screenshots: [],
 };
 
+const writeEarlyReport = () => {
+  report.finishedAtUtc = new Date().toISOString();
+  report.summary = { total: report.checks.length, passed: report.checks.filter(item => item.status === 'PASS').length, failed: report.failures.length };
+  fs.writeFileSync(path.join(outDir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+};
+
+// A public edge 403 is infrastructure rejection, not an application regression. Fail before spending
+// 17 browser/API checks and emit the same machine-readable report consumed by GitHub Checks.
+if (base.protocol === 'https:') {
+  try {
+    const preflight = await fetch(`${baseText}/api/health`, { signal: AbortSignal.timeout(15000), headers: { accept: 'application/json' } });
+    if (preflight.status === 403) {
+      const detail = `EDGE_HTTP_403: el edge público rechazó /api/health antes de llegar a la app (host=${base.host}, server=${preflight.headers.get('server') || 'UNKNOWN'}, content-type=${preflight.headers.get('content-type') || 'UNKNOWN'}). Verificá acceso público del sandbox/túnel; no se relajan CORS ni allowedHosts.`;
+      report.edgePreflight = { code: 'EDGE_HTTP_403', status: 403, host: base.host, reachedApplication: false };
+      report.checks.push({ name: 'EDGE_HTTP_403 · preflight HTTPS /api/health', status: 'FAIL', durationMs: 0, detail });
+      report.failures.push({ name: 'EDGE_HTTP_403', detail });
+      writeEarlyReport();
+      console.error(`PREVIEW_BROWSER_SMOKE_FAIL 0/1 ${detail} report=${path.join(outDir, 'report.json')}`);
+      process.exit(1);
+    }
+    report.edgePreflight = { code: 'EDGE_REACHED_APPLICATION', status: preflight.status, host: base.host };
+  } catch (error) {
+    if (error?.cause?.code === 'EDGE_HTTP_403') throw error;
+    // DNS/TLS/timeouts are reported by the normal health check with its sanitized stack.
+    report.edgePreflight = { code: 'EDGE_PREFLIGHT_TRANSPORT_ERROR', host: base.host };
+  }
+}
+
 const sanitize = value => String(value)
   .replace(/([?&](?:key|token|access_token|auth|signature)=)[^&\s]+/gi, '$1[REDACTED]')
   .slice(0, 600);

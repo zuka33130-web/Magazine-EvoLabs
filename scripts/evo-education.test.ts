@@ -37,6 +37,8 @@ import { resolveEditorialChapterIndex, resolveEditorialModulePage, type Editoria
 import { TOMO_02_MODULES } from '../src/data/tomo02Data.ts';
 import { TOMO_03_MODULES } from '../src/data/tomo03Data.ts';
 import { TOMO_04_MODULES } from '../src/data/tomo04Data.ts';
+import { createDefaultTomo01Journey } from '../src/education/tomo01/journeyEngine.ts';
+import { TOMO01_COMPETENCIES, TOMO01_PRACTICES } from '../src/education/tomo01/tomo01Pack.ts';
 import { TOMO_05_CHAPTERS } from '../src/data/tomo05Data.ts';
 import { TOMO_06_CHAPTERS } from '../src/data/tomo06Data.ts';
 import { TOMO_07_CHAPTERS } from '../src/data/tomo07Data.ts';
@@ -54,7 +56,7 @@ const NOW_MS = Date.parse(NOW);
 const CTX = { nowUtc: NOW, workspaceSessionId: 'WS-TEST' };
 
 function emptyProfile(learnerId = 'learner-test'): LearnerProfile {
-  return { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId, activeSpecializationIds: ['spec-hardware-engineering'], evidence: [], updatedAtUtc: NOW };
+  return { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId, activeSpecializationIds: ['spec-hardware-engineering'], evidence: [], updatedAtUtc: NOW, journey: { tomo01: createDefaultTomo01Journey(NOW) } };
 }
 function lessonEvidence(id: string): LearningEvidence {
   const lesson = EVO_CURRICULUM.lessons.find(item => item.id === id)!;
@@ -103,7 +105,11 @@ test('Curriculum V1: auditoría íntegra, DAG acíclico y trazabilidad cruzada',
   assert.equal(audit.counts.specializations, 16);
   assert.equal(audit.counts.availableModules, 12);
   assert.equal(audit.counts.plannedModules, 5);
-  assert.equal(audit.counts.competencies, 24);
+  assert.equal(EVO_CURRICULUM.version, '2.0.0');
+  assert.equal(audit.counts.competencies, 31);
+  assert.equal(TOMO01_COMPETENCIES.length, 7);
+  assert.ok(TOMO01_COMPETENCIES.every(item => item.id.startsWith('comp-t01-') && item.availability === 'AVAILABLE'));
+  assert.ok(TOMO01_COMPETENCIES.every(item => EVO_CURRICULUM.competencies.some(candidate => candidate.id === item.id)));
   assert.deepEqual(findPrerequisiteCycles(engine.graph), []);
   for (const edge of engine.graph.edges) {
     assert.ok(engine.graph.adjacency[edge.from]);
@@ -154,27 +160,37 @@ test('Assessment Engine: misma seed reproduce preguntas/secuencias y el grading 
   assert.equal(changedSeed.status, 'INCONCLUSIVE');
   assert.match(changedSeed.error || '', /EXAM_QUESTION_REPLAY_MISMATCH/);
 
-  // Published tomo exams use 70%; the integrative causal bank uses 75%.
-  const tomoPrepared = prepareExamAttempt(TOMO_01_EXAM_BANK, 'THRESHOLD-70');
-  const elevenCorrect = perfectAnswers(tomoPrepared.questions);
-  tomoPrepared.questions.slice(11).forEach(question => { delete elevenCorrect[question.id]; });
-  const tomoGrade = gradeExamQuestions(TOMO_01_EXAM_BANK, tomoPrepared.questions, elevenCorrect);
-  assert.equal(tomoGrade.correctCount, 11);
-  assert.equal(tomoGrade.percentage, 73);
-  assert.equal(tomoGrade.passed, true);
-  const tomoAttempt: ExamAttemptRecord = {
-    id: 'attempt-tomo01-73', tomoId: TOMO_01_EXAM_BANK.tomoId, tomoNumber: '01', timestamp: NOW, formattedDate: NOW,
-    attemptNumber: 1, score: tomoGrade.correctCount, totalQuestions: tomoGrade.total, percentage: tomoGrade.percentage!, tier: tomoGrade.tier,
-    passed: tomoGrade.passed, categoryBreakdown: tomoGrade.categoryBreakdown, incorrectQuestionIds: tomoGrade.incorrectQuestionIds,
-    attemptSeed: 'THRESHOLD-70', bankVersion: TOMO_01_EXAM_BANK.version || '1.0.0-legacy',
-    questionIds: tomoPrepared.questions.map(question => question.id), userAnswers: tomoPrepared.questions.map(question => elevenCorrect[question.id] || { questionId: question.id }),
-    assessmentScope: 'COMPREHENSION_ONLY',
+  // Tomos 02–12 usan 70%; Tomo 01 V2 exige 80% sobre 18 ítems y el banco causal 75%.
+  assert.equal(ALL_EXAM_BANKS['tomo-02'].passingScorePercent, 70);
+  const attemptWithCorrectCount = (correctCount: number, id: string): ExamAttemptRecord => {
+    const seed = `THRESHOLD-80-${correctCount}`;
+    const prepared = prepareExamAttempt(TOMO_01_EXAM_BANK, seed);
+    const answers = perfectAnswers(prepared.questions);
+    prepared.questions.slice(correctCount).forEach(question => { delete answers[question.id]; });
+    const grade = gradeExamQuestions(TOMO_01_EXAM_BANK, prepared.questions, answers);
+    return {
+      id, tomoId: TOMO_01_EXAM_BANK.tomoId, tomoNumber: '01', timestamp: NOW, formattedDate: NOW,
+      attemptNumber: 1, score: grade.correctCount, totalQuestions: grade.total, percentage: grade.percentage!, tier: grade.tier,
+      passed: grade.passed, categoryBreakdown: grade.categoryBreakdown, incorrectQuestionIds: grade.incorrectQuestionIds,
+      attemptSeed: seed, bankVersion: TOMO_01_EXAM_BANK.version,
+      questionIds: prepared.questions.map(question => question.id), userAnswers: prepared.questions.map(question => answers[question.id] || { questionId: question.id }),
+      assessmentScope: 'COMPREHENSION_ONLY',
+    };
   };
+  const belowAttempt = attemptWithCorrectCount(13, 'attempt-tomo01-72');
+  assert.equal(belowAttempt.totalQuestions, 18); assert.equal(belowAttempt.percentage, 72); assert.equal(belowAttempt.passed, false);
+  const belowEvidence = examAttemptEvidence(belowAttempt, EVO_CURRICULUM);
+  assert.equal(belowEvidence.status, 'FAILED', belowEvidence.error || '');
+  assert.equal(belowEvidence.artifact?.replayVerified, true);
+  assert.equal(new EvoLearningEngine().evaluateCompetency('comp-t01-representation', [belowEvidence]).counts.comprehensionPassed, 0);
+
+  const tomoAttempt = attemptWithCorrectCount(15, 'attempt-tomo01-83');
+  assert.equal(tomoAttempt.percentage, 83); assert.equal(tomoAttempt.passed, true);
   const tomoEvidence = examAttemptEvidence(tomoAttempt, EVO_CURRICULUM);
   assert.equal(tomoEvidence.status, 'PASSED', tomoEvidence.error || '');
   assert.equal(tomoEvidence.verificationMethod, 'SEEDED_BANK_REPLAY_VERIFIED_V1');
-  assert.equal(new EvoLearningEngine().evaluateCompetency('comp-hardware-topology', [tomoEvidence]).counts.comprehensionPassed, 1);
-  assert.equal(EVO_CURRICULUM.assessments.find(item => item.examBankId === 'tomo-01')?.passingScorePercent, 70);
+  assert.equal(new EvoLearningEngine().evaluateCompetency('comp-t01-representation', [tomoEvidence]).counts.comprehensionPassed, 1);
+  assert.equal(EVO_CURRICULUM.assessments.find(item => item.examBankId === 'tomo-01')?.passingScorePercent, 80);
   assert.equal(EVO_CURRICULUM.assessments.find(item => item.examBankId === 'vertical-hw-causal')?.passingScorePercent, 75);
 });
 
@@ -343,11 +359,15 @@ test('Migración Tomo 01: idempotente, conserva flags y nunca acredita dominio',
   assert.equal(reads, 14);
 });
 
-test('Reserva técnica: 42 SHA-256 verificados, sin mutación web y paths confinados', () => {
+test('Reserva técnica: 69 SHA-256 en dos lotes, sin mutación web y paths confinados', () => {
   const report = inspectArchiveReserve(path.resolve(process.cwd()));
   assert.equal(report.status, 'VERIFIED');
-  assert.equal(report.entryCount, 42);
-  assert.equal(report.verifiedCount, 42);
+  assert.equal(report.entryCount, 69);
+  assert.equal(report.verifiedCount, 69);
+  assert.deepEqual(report.batches.map(batch => [batch.batchId, batch.entryCount, batch.verifiedCount]), [
+    ['2026-12-12-foundational-cleanup-v1', 42, 42],
+    ['2026-12-14-tomo01-professional-baseline-v1', 27, 27],
+  ]);
   assert.equal(report.browserMutationsEnabled, false);
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'evo-archive-test-'));
   try {
@@ -363,7 +383,16 @@ test('Authoring v2: proyección canónica íntegra, Tomo 04/07 correctos y MEASU
   const report = ContentValidator.validateRegistry(registry);
   assert.equal(report.isValid, true, report.errors.map(item => `${item.entityId}:${item.field}:${item.message}`).join('\n'));
   assert.deepEqual(report.warnings, []);
-  assert.deepEqual(report.stats, { tomosCount: 12, chaptersCount: 158, labsCount: 73, casesCount: 0, skillsCount: 24, checksCount: 13, evidencesCount: 73 });
+  assert.deepEqual(report.stats, { tomosCount: 12, chaptersCount: 160, labsCount: 70, casesCount: 0, skillsCount: 31, checksCount: 13, evidencesCount: 70 });
+  const tomo01 = registry.tomos.find(item => item.id === 'tomo-01')!;
+  assert.equal(tomo01.chapters.length, 9, 'A–I reemplaza las 7 unidades genéricas; Tomos 02–12 conservan 151');
+  assert.equal(registry.chapters.length - tomo01.chapters.length, 151);
+  assert.deepEqual(tomo01.labs.filter(lab => lab.id.startsWith('practice:tomo-01:')).map(lab => lab.id), TOMO01_PRACTICES.map(practice => practice.id));
+  assert.equal(tomo01.labs.filter(lab => lab.id.startsWith('practice:lab:')).length, 0, '12 adjuntos genéricos retirados del currículo activo Tomo 01');
+  assert.equal(tomo01.labs.length, 13, '9 labs A–I + 4 prácticas del ciclo causal curado');
+  assert.equal(registry.labs.length - tomo01.labs.length, 57, 'prácticas de Tomos 02–12 intactas');
+  assert.equal(registry.evidences.length, registry.labs.length, 'una definición de evidencia por práctica, cero logros de estudiante');
+  assert.equal(registry.skills.filter(skill => skill.id.startsWith('comp-t01-')).length, 7);
   const tomo04 = registry.tomos.find(item => item.id === 'tomo-04')!;
   const tomo07 = registry.tomos.find(item => item.id === 'tomo-07')!;
   assert.equal(tomo04.title, CANONICAL_TOMES.find(item => item.id === '04')!.title);
@@ -373,7 +402,13 @@ test('Authoring v2: proyección canónica íntegra, Tomo 04/07 correctos y MEASU
   assert.ok(tomo07.targetSkills.includes('comp-frametime-metrology'));
   assert.ok(registry.evidences.every(item => item.provenance !== 'MEASURED' && item.provenance !== 'SYSTEM_REPORTED'));
   assert.ok(registry.checks.every(item => item.checkType === 'EXTERNAL_ASSESSMENT' && item.externalAssessment));
-  assert.ok(registry.tomos.some(item => item.estimatedHours === null), 'horas incompletas deben conservar null');
+  const tomo01Minutes = EVO_CURRICULUM.units.filter(unit => unit.moduleId === 'module:tomo-01').map(unit => unit.estimatedMinutes);
+  assert.ok(tomo01Minutes.length === 9 && tomo01Minutes.every((minutes): minutes is number => typeof minutes === 'number' && minutes > 0));
+  assert.equal(tomo01.estimatedHours, Math.round(tomo01Minutes.reduce((sum, minutes) => sum + minutes, 0) / 6) / 10);
+  assert.equal(tomo01.estimatedHours, 17.4);
+  assert.ok(registry.tomos.every(item => item.estimatedHours !== null && Number.isFinite(item.estimatedHours) && item.estimatedHours > 0));
+  const withUnknownHours = structuredClone(registry); withUnknownHours.tomos[0].estimatedHours = null;
+  assert.equal(ContentValidator.validateRegistry(withUnknownHours).isValid, true, 'UNKNOWN sigue representado como null, nunca como cero');
 
   const examples = AUTHORING_TEMPLATE_EXAMPLES;
   const tomos = structuredClone(registry.tomos);
@@ -402,7 +437,7 @@ test('Authoring v2: proyección canónica íntegra, Tomo 04/07 correctos y MEASU
   assert.equal(ContentValidator.validateRegistry(fakeExample).isValid, false);
 });
 
-test('Education navigation: los 13 bancos y sus 231 preguntas resuelven unidad, práctica y competencia reales', () => {
+test('Education navigation: los 13 bancos y sus 246 preguntas resuelven unidad, práctica y competencia reales', () => {
   const banks = [...new Map(Object.values(ALL_EXAM_BANKS).map(bank => [bank.tomoId, bank])).values()];
   assert.equal(banks.length, 13);
   let reviewed = 0;
@@ -423,8 +458,10 @@ test('Education navigation: los 13 bancos y sus 231 preguntas resuelven unidad, 
       reviewed += 1;
     }
   }
-  assert.equal(reviewed, 231);
-  assert.deepEqual(resolveExamContinueTarget('tomo-01'), { kind: 'CYCLE_STEP', nodeId: 'practice:ram-latency-ab' });
+  assert.equal(reviewed, 246);
+  assert.equal(TOMO_01_EXAM_BANK.questions.length, 45, '30 ítems legacy → 45 V2 (+15); 18 por intento');
+  assert.equal(reviewed - TOMO_01_EXAM_BANK.questions.length, 201, 'otros 12 bancos únicos permanecen intactos');
+  assert.deepEqual(resolveExamContinueTarget('tomo-01'), { kind: 'PRACTICE', practiceId: 'practice:tomo-01:system-units-evidence' });
   for (const id of ['practice:lab:07a-frametime', 'practice:lab:07b-pacing']) {
     const practice = EVO_CURRICULUM.practices.find(item => item.id === id)!;
     assert.ok(practice.competencyIds.includes('comp-frametime-metrology'));
@@ -618,7 +655,9 @@ test('School levels 0–8: disponibilidad editorial, estudio, teoría y dominio 
     assert.equal(state.availableUnits, state.totalUnits);
     totalUnits += state.totalUnits;
   }
-  assert.equal(totalUnits, 158);
+  assert.equal(evaluate(1).totalUnits, 9, 'Nivel 1 adopta las nueve unidades A–I');
+  assert.equal(totalUnits, 160);
+  assert.equal(totalUnits - evaluate(1).totalUnits, 151, 'unidades de niveles 2–8 sin drift');
 
   const bootOnly = evaluate(2, { hasLegacyActivity: true });
   assert.equal(bootOnly.statusLabel, 'EN CURSO');

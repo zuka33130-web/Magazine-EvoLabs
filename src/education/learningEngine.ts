@@ -4,6 +4,9 @@ import type {
   CompetencyEvaluation, CompetencyStatus, EvoCurriculum, IntegratedLearningCycle,
   LearnerProfile, LearningEvidence,
 } from './contracts';
+import type { TechnicalPassportV2 } from '../services/technicalPassportV2';
+import { isTomo01EvidenceValid } from './tomo01/evidenceReplay';
+import { evaluateTomo01Progress, type Tomo01Progress } from './tomo01/journeyEngine';
 
 const passing = (item: LearningEvidence) => item.status === 'PASSED' || item.status === 'VERIFIED';
 
@@ -34,7 +37,7 @@ export class EvoLearningEngine {
       ?? competency.criteria.minimumComprehensionScorePct;
     const exams = bestAttempts(relevant, item => item.kind === 'EXAM_COMPREHENSION' && passing(item) && item.scorePct !== null && item.scorePct >= assessmentMinimum(item.activityId));
     const practices = bestAttempts(relevant, item => item.kind === 'PRACTICE_RESULT' && passing(item));
-    const diagnostics = bestAttempts(relevant, item => item.kind === 'DIAGNOSTIC_RESULT' && passing(item));
+    const diagnostics = bestAttempts(relevant, item => (item.kind === 'DIAGNOSTIC_RESULT' || (item.kind === 'PRACTICE_RESULT' && item.artifact?.includesDiagnostic === true)) && passing(item));
     const verifiedProjects = bestAttempts(relevant, item => item.kind === 'PROJECT_RESULT' && item.status === 'VERIFIED');
     const submittedProjects = bestAttempts(relevant, item => item.kind === 'PROJECT_RESULT' && item.status === 'SUBMITTED');
     const lessons = relevant.some(item => item.kind === 'LESSON_COMPLETION' && ['COMPLETED', 'PASSED', 'VERIFIED'].includes(item.status));
@@ -81,8 +84,16 @@ export class EvoLearningEngine {
   }
 
   evaluateAll(profile: LearnerProfile, examEvidence: LearningEvidence[]): Record<string, CompetencyEvaluation> {
-    const allEvidence = [...profile.evidence, ...examEvidence];
+    const rawEvidence = [...profile.evidence, ...examEvidence];
+    const allEvidence = rawEvidence.filter(item => isTomo01EvidenceValid(item, this.curriculum, rawEvidence));
     return Object.fromEntries(this.curriculum.competencies.map(competency => [competency.id, this.evaluateCompetency(competency.id, allEvidence)]));
+  }
+
+  evaluateTomo01Journey(profile: LearnerProfile, passport: TechnicalPassportV2, examEvidence: LearningEvidence[] = [], nowMs?: number): Tomo01Progress {
+    const rawEvidence = [...profile.evidence, ...examEvidence];
+    const validEvidence = rawEvidence.filter(item => isTomo01EvidenceValid(item, this.curriculum, rawEvidence));
+    const evaluations = this.evaluateAll(profile, examEvidence);
+    return evaluateTomo01Progress({ profile, curriculum: this.curriculum, allEvidence: validEvidence, evaluations, passport, nowMs });
   }
 
   evaluateSpecialization(specializationId: string, evaluations: Record<string, CompetencyEvaluation>) {
@@ -102,6 +113,7 @@ export class EvoLearningEngine {
   }
 
   evaluateCycle(cycle: IntegratedLearningCycle = HARDWARE_CAUSAL_CYCLE, allEvidence: LearningEvidence[] = []) {
+    allEvidence = allEvidence.filter(item => isTomo01EvidenceValid(item, this.curriculum, allEvidence));
     const steps = cycle.steps.map(step => {
       const matches = allEvidence.filter(item => item.activityId === step.completionEvidenceActivityId);
       const complete = matches.some(item => {
