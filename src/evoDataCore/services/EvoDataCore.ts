@@ -39,7 +39,9 @@ import {
   type CacheableCategory,
 } from '../storage/telemetryStore';
 import { SnapshotStore } from '../storage/snapshotStore';
+import { canonicalizeDataProvenance } from '../types/provenance.types';
 import type {
+  CanonicalDataProvenance,
   DataCategory,
   DataProvenance,
   UniversalDataField,
@@ -80,9 +82,10 @@ export interface EvoDataCoreTransport
 
 export const defaultEvoDataCoreTransport: EvoDataCoreTransport = {
   pingAgent: (timeoutMs) => EvoAgentClient.pingAgent(timeoutMs),
+  getConnectionDiagnostic: () => EvoAgentClient.getLastConnectionDiagnostic(),
   fetchMachineRaw: (timeoutMs) => EvoAgentClient.fetchMachineRaw(timeoutMs),
   fetchTelemetryStrict: (signal) => EvoAgentClient.fetchTelemetryStrict(signal),
-  fetchWindowsServices: () => EvoAgentClient.fetchWindowsServices(),
+  fetchWindowsServices: () => EvoAgentClient.fetchWindowsServicesStrict(),
   pair: (code) => EvoAgentClient.pair(code),
   disconnect: () => EvoAgentClient.disconnect(),
   startTelemetrySampling: () => EvoAgentClient.startTelemetrySampling(),
@@ -371,34 +374,17 @@ export class EvoDataCoreService {
     return this.inFlightHardware;
   }
 
-  public ingestHardwarePayload(
-    rawPayload: any,
-    health?: AgentHealth | null
-  ): HardwareCategorySnapshot {
-    const nowMs = this.now();
-    const sequence = this.store.nextSequence('hardware');
-    const snapshot = normalizeHardwarePayload(rawPayload, {
-      sessionId: this.sessionId,
-      sequence,
-      nowMs,
+  /**
+   * Pure USER_RECORD normalization for pasted CIM/JSON. It never mutates the
+   * authenticated host store, agent connection state, or EVO_HARDWARE_UPDATED.
+   */
+  public normalizeImportedHardwarePayload(rawPayload: any): HardwareCategorySnapshot {
+    return normalizeHardwarePayload(rawPayload, {
+      sessionId: `USER_RECORD_${this.sessionId}`,
+      sequence: 0,
+      nowMs: this.now(),
+      origin: 'USER_RECORD',
     });
-    if (health !== undefined) {
-      this.updateAgentConnectionState(health, snapshot.error);
-    }
-    this.store.setCategoryData('hardware', snapshot, {
-      error: snapshot.error,
-      sampleIncrement: Object.keys(snapshot.fields).length,
-      nowMs,
-    });
-    this.eventBus.emit('EVO_HARDWARE_UPDATED', snapshot);
-    if (snapshot.error) {
-      this.eventBus.emit('EVO_DATA_UNAVAILABLE', {
-        category: 'hardware',
-        error: snapshot.error,
-        timestampUtc: snapshot.capturedAtUtc,
-      });
-    }
-    return snapshot;
   }
 
   public async startTelemetrySampling(): Promise<boolean> {
@@ -429,14 +415,14 @@ export class EvoDataCoreService {
       const bundle = await this.telemetryCollector.collectBundle({
         sessionId: this.sessionId,
         sequence,
+        processSequence: procSeq,
+        networkSequence: netSeq,
         expectedIntervalMs: this.config.autoRefreshIntervalMs,
         nowMs,
         hardwareSnapshot: hwEntry.data,
         signal: options?.signal,
       });
 
-      bundle.processes.sequence = procSeq;
-      bundle.network.sequence = netSeq;
 
       this.updateAgentConnectionState(bundle.health, bundle.error);
 
@@ -502,7 +488,6 @@ export class EvoDataCoreService {
 
     const result = await this.processCollector.collect({
       sessionId: this.sessionId,
-      sequence: this.store.nextSequence('processes'),
       nowMs,
       sharedBundlePromise: this.collectTelemetryBundleShared(),
     });
@@ -521,7 +506,6 @@ export class EvoDataCoreService {
     const hwEntry = this.store.getEntry('hardware', nowMs);
     const result = await this.networkCollector.collect({
       sessionId: this.sessionId,
-      sequence: this.store.nextSequence('network'),
       nowMs,
       hardwareSnapshot: hwEntry.data,
       sharedBundlePromise: this.collectTelemetryBundleShared(),
@@ -738,6 +722,7 @@ export class EvoDataCoreService {
       unknownFields: fields.filter((f) => f.provenance === 'UNKNOWN' || f.value === null),
       allFields: fields,
       provenanceBreakdown: stats.provenanceBreakdown,
+      canonicalProvenanceBreakdown: stats.canonicalProvenanceBreakdown,
       errors: {
         hardware: cacheEntries.hardware.lastError,
         telemetry: cacheEntries.telemetry.lastError,
@@ -848,12 +833,21 @@ export class EvoDataCoreService {
   private computeStatistics(fields: UniversalDataField[]): SnapshotStatistics {
     const provenanceBreakdown: Record<DataProvenance, number> = {
       MEASURED: 0,
+      AGENT_REPORTED: 0,
+      DETECTED: 0,
+      DERIVED: 0,
       SYSTEM_REPORTED: 0,
       BROWSER_REPORTED: 0,
+      USER_ENTERED: 0,
       CALCULATED: 0,
       ESTIMATED: 0,
       SIMULATED: 0,
       UNKNOWN: 0,
+    };
+
+    const canonicalProvenanceBreakdown: Record<CanonicalDataProvenance, number> = {
+      SIMULATED: 0, AGENT_REPORTED: 0, MEASURED: 0, BROWSER_REPORTED: 0,
+      USER_ENTERED: 0, DERIVED: 0, ESTIMATED: 0, UNKNOWN: 0,
     };
 
     let validFields = 0;
@@ -862,6 +856,8 @@ export class EvoDataCoreService {
 
     for (const f of fields) {
       provenanceBreakdown[f.provenance] = (provenanceBreakdown[f.provenance] ?? 0) + 1;
+      const canonical = f.canonicalProvenance || canonicalizeDataProvenance(f.provenance);
+      canonicalProvenanceBreakdown[canonical] += 1;
       if (f.validity === 'VALID' && f.value !== null) {
         validFields += 1;
       }
@@ -880,6 +876,7 @@ export class EvoDataCoreService {
       errorFields,
       totalSamplesCaptured: this.store.getTotalSamplesCaptured(),
       provenanceBreakdown,
+      canonicalProvenanceBreakdown,
     };
   }
 }

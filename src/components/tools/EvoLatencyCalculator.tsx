@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Cpu,
   Zap,
@@ -18,6 +18,7 @@ import {
   calculateRamLatency,
   COMMON_RAM_PRESETS,
 } from '../../utils/ramLatencyUtils';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 
 interface EvoLatencyCalculatorProps {
   onClose?: () => void;
@@ -35,6 +36,10 @@ export const EvoLatencyCalculator: React.FC<EvoLatencyCalculatorProps> = ({
   const [tras, setTras] = useState<number>(96);
   const [topology, setTopology] = useState<'single' | 'dual' | 'quad'>('dual');
   const [copied, setCopied] = useState<boolean>(false);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isModal, () => onClose?.(), dialogRef, closeButtonRef);
 
   // Single source of truth calculation
   const metrics = useMemo(() => {
@@ -57,16 +62,16 @@ export const EvoLatencyCalculator: React.FC<EvoLatencyCalculatorProps> = ({
   };
 
   const handleCopyReport = () => {
-    const reportText = `[EVO LABS // HERRAMIENTA PERICIAL DE LATENCIA RAM]
+    const reportText = `[EVO LABS // CÁLCULO TEÓRICO tCL · NO PERICIAL]
 --------------------------------------------------
-Frecuencia Memoria: ${freq} MT/s (MHz)
+Tasa de transferencia RAM: ${freq} MT/s
 Timings: CL${cl}-${trcd}-${trp}-${tras}
 Topología: ${topology.toUpperCase()} CHANNEL
-Latencia Real Absoluta: ${metrics.absoluteLatencyNs} ns
-Tiempo de Ciclo tCK: ${metrics.tCkNs} ns
-Ancho de Banda Teórico: ${metrics.bandwidthGBs} GB/s
-Evaluación Metrológica: ${metrics.evaluationText}
-Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
+tCL teórico (no latencia total): ${metrics.absoluteLatencyNs ?? 'UNKNOWN'} ns
+Tiempo de Ciclo tCK: ${metrics.tCkNs ?? 'UNKNOWN'} ns
+Ancho PHY Teórico: ${metrics.bandwidthGBs ?? 'UNKNOWN'} GB/s
+Banda didáctica tCL: ${metrics.evaluationText}
+Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
 
     navigator.clipboard.writeText(reportText);
     setCopied(true);
@@ -81,19 +86,20 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
           <div className="flex items-center gap-2">
             <Cpu className="w-5 h-5 text-emerald-400" />
             <span className="text-xs font-bold tracking-widest text-emerald-400 uppercase">
-              HERRAMIENTA INDEPENDIENTES // METROLOGÍA DE SILICIO
+              HERRAMIENTA TEÓRICA // tCL Y ANCHO PHY
             </span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-display font-black text-white uppercase tracking-tight">
             CALCULADOR DE LATENCIA RAM
           </h2>
           <p className="text-xs sm:text-sm text-zinc-400 font-sans-editorial max-w-2xl">
-            Calcula la latencia real absoluta en nanosegundos (ns) para cualquier combinación de frecuencia (MT/s) y timing CAS Latency (CL).
+            Calcula tCL teórico (CL × 2000 / MT/s) y ancho PHY decimal. No mide latencia total, cachés, IMC, timings secundarios ni rendimiento del equipo.
           </p>
         </div>
 
         {onClose && (
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
@@ -109,38 +115,38 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
         {/* LATENCIA PRINCIPAL */}
         <div
           className={`p-5 rounded-2xl border flex flex-col justify-between ${
-            metrics.evaluation === 'OPTIMAL'
-              ? 'bg-emerald-950/40 border-emerald-500/40'
-              : metrics.evaluation === 'ACCEPTABLE'
+            metrics.evaluation === 'LOW_TCL_REFERENCE'
+              ? 'bg-cyan-950/40 border-cyan-500/40'
+              : metrics.evaluation === 'MID_TCL_REFERENCE' || metrics.evaluation === 'UNKNOWN'
               ? 'bg-sky-950/40 border-sky-500/40'
               : 'bg-rose-950/40 border-rose-500/40'
           }`}
         >
           <div className="flex items-center justify-between">
             <span className="text-[10px] uppercase font-bold text-zinc-400">
-              LATENCIA REAL ABSOLUTA
+              tCL TEÓRICO (SÓLO CAS)
             </span>
             <Activity className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="my-2">
             <span className="text-4xl sm:text-5xl font-display font-black text-white tracking-tight">
-              {metrics.absoluteLatencyNs}
+              {metrics.absoluteLatencyNs ?? 'UNKNOWN'}
             </span>
-            <span className="text-lg font-bold text-zinc-400 ml-1.5">ns</span>
+            {metrics.absoluteLatencyNs !== null && <span className="text-lg font-bold text-zinc-400 ml-1.5">ns</span>}
           </div>
           <div className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-            {metrics.evaluation === 'OPTIMAL' ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            ) : metrics.evaluation === 'ACCEPTABLE' ? (
+            {metrics.evaluation === 'LOW_TCL_REFERENCE' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+            ) : metrics.evaluation === 'MID_TCL_REFERENCE' || metrics.evaluation === 'UNKNOWN' ? (
               <Info className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             ) : (
               <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
             )}
             <span
               className={
-                metrics.evaluation === 'OPTIMAL'
-                  ? 'text-emerald-400'
-                  : metrics.evaluation === 'ACCEPTABLE'
+                metrics.evaluation === 'LOW_TCL_REFERENCE'
+                  ? 'text-cyan-300'
+                  : metrics.evaluation === 'MID_TCL_REFERENCE' || metrics.evaluation === 'UNKNOWN'
                   ? 'text-sky-400'
                   : 'text-rose-400'
               }
@@ -160,9 +166,9 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
           </div>
           <div className="my-2">
             <span className="text-3xl sm:text-4xl font-display font-black text-white tracking-tight">
-              {metrics.tCkNs}
+              {metrics.tCkNs ?? 'UNKNOWN'}
             </span>
-            <span className="text-base font-bold text-zinc-400 ml-1.5">ns / ciclo</span>
+            {metrics.tCkNs !== null && <span className="text-base font-bold text-zinc-400 ml-1.5">ns / ciclo</span>}
           </div>
           <p className="text-[10px] text-zinc-500 font-sans-editorial">
             Duración exacta de un pulso de reloj en el bus de memoria.
@@ -179,9 +185,9 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
           </div>
           <div className="my-2">
             <span className="text-3xl sm:text-4xl font-display font-black text-white tracking-tight">
-              {metrics.bandwidthGBs}
+              {metrics.bandwidthGBs ?? 'UNKNOWN'}
             </span>
-            <span className="text-base font-bold text-zinc-400 ml-1.5">GB/s</span>
+            {metrics.bandwidthGBs !== null && <span className="text-base font-bold text-zinc-400 ml-1.5">GB/s</span>}
           </div>
           <div className="text-[10px] text-zinc-400 uppercase font-bold">
             TOPOLOGÍA: <span className="text-emerald-400">{topology.toUpperCase()} CHANNEL</span>
@@ -202,20 +208,21 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
           </div>
 
           <div className="space-y-4">
-            {/* Frecuencia MHz */}
+            {/* Tasa de transferencia DDR; no equivale al reloj de E/S en MHz */}
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
-                <span className="text-zinc-300 font-bold">FRECUENCIA (MT/s / MHz)</span>
+                <span className="text-zinc-300 font-bold">TASA DDR (MT/s)</span>
                 <strong className="text-emerald-400">{freq} MT/s</strong>
               </div>
               <input
                 type="range"
+                aria-label="Frecuencia RAM de cálculo (MT/s)"
                 min="2133"
                 max="8400"
-                step="100"
+                step="1"
                 value={freq}
                 onChange={(e) => setFreq(Number(e.target.value))}
-                className="w-full accent-emerald-400 cursor-pointer"
+                className="w-full h-8 accent-emerald-400 cursor-pointer"
               />
               <div className="flex justify-between text-[9px] text-zinc-500">
                 <span>2133 (DDR4)</span>
@@ -232,12 +239,13 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
               </div>
               <input
                 type="range"
+                aria-label="CAS latency tCL de cálculo"
                 min="10"
                 max="48"
                 step="1"
                 value={cl}
                 onChange={(e) => setCl(Number(e.target.value))}
-                className="w-full accent-emerald-400 cursor-pointer"
+                className="w-full h-8 accent-emerald-400 cursor-pointer"
               />
               <div className="flex justify-between text-[9px] text-zinc-500">
                 <span>CL 10</span>
@@ -252,6 +260,8 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
                 <label className="block text-[10px] text-zinc-400 font-bold mb-1">tRCD</label>
                 <input
                   type="number"
+                  min={1}
+                  step={1}
                   value={trcd}
                   onChange={(e) => setTrcd(Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"
@@ -261,6 +271,8 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
                 <label className="block text-[10px] text-zinc-400 font-bold mb-1">tRP</label>
                 <input
                   type="number"
+                  min={1}
+                  step={1}
                   value={trp}
                   onChange={(e) => setTrp(Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"
@@ -270,6 +282,8 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
                 <label className="block text-[10px] text-zinc-400 font-bold mb-1">tRAS</label>
                 <input
                   type="number"
+                  min={1}
+                  step={1}
                   value={tras}
                   onChange={(e) => setTras(Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"
@@ -302,7 +316,7 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
           </div>
         </div>
 
-        {/* PRESETS Y EXPLICACIÓN PERICIAL */}
+        {/* PRESETS Y ALCANCE DEL CÁLCULO */}
         <div className="p-5 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-4 flex flex-col justify-between">
           <div className="space-y-3">
             <h3 className="text-sm font-bold text-white uppercase flex items-center gap-2 border-b border-zinc-900 pb-2">
@@ -334,9 +348,9 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
               FÓRMULA FÍSICA APLICADA
             </div>
             <p className="text-[11px] text-zinc-300 leading-relaxed font-sans-editorial">
-              <strong className="font-mono text-emerald-300">Latencia Real (ns) = (CL × 2000) / Frecuencia (MT/s)</strong>
+              <strong className="font-mono text-emerald-300">tCL teórico (ns) = (CL × 2000) / MT/s</strong>
               <br />
-              Una memoria DDR5 a 6000 MT/s CL30 tiene exactamente 10.0 ns de latencia, igual que una DDR4 a 3200 MT/s CL16.
+              DDR5-6000 CL30 y DDR4-3200 CL16 tienen el mismo tCL teórico de 10 ns. Eso no implica igual latencia total, ancho efectivo ni FPS; tRCD/tRP/tRAS se documentan pero no entran en esta fórmula tCL.
             </p>
           </div>
 
@@ -348,12 +362,12 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
             {copied ? (
               <>
                 <Check className="w-4 h-4 text-emerald-400" />
-                <span className="text-emerald-400">INFORME COPIADO AL PORTAPAPELES</span>
+                <span className="text-emerald-400">CÁLCULO COPIADO AL PORTAPAPELES</span>
               </>
             ) : (
               <>
                 <Copy className="w-4 h-4 text-zinc-400" />
-                <span>COPIAR RESULTADO PERICIAL</span>
+                <span>COPIAR CÁLCULO TEÓRICO</span>
               </>
             )}
           </button>
@@ -364,7 +378,7 @@ Fórmula: Latencia (ns) = (CL * 2000) / Frecuencia(MT/s)`;
 
   if (isModal) {
     return (
-      <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+      <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 overflow-y-auto" ref={dialogRef} role="dialog" aria-modal="true" aria-label="Calculador teórico de latencia RAM" tabIndex={-1}>
         <div className="max-w-4xl w-full bg-zinc-950 border border-zinc-800 rounded-3xl p-6 shadow-2xl my-auto">
           {content}
         </div>

@@ -10,7 +10,7 @@ import type {
   DataValidity,
   UniversalDataField,
 } from '../types/provenance.types';
-import { createDataField, createUnknownField } from '../types/provenance.types';
+import { canonicalizeDataProvenance, createDataField, createDerivedDataField, createUnknownField, downgradeFieldToUserEntered } from '../types/provenance.types';
 import type {
   HardwareCategorySnapshot,
   HardwareGpuAdapter,
@@ -22,10 +22,18 @@ export interface HardwareNormalizationContext {
   sessionId: string;
   sequence: number;
   nowMs?: number;
+  /** USER_RECORD is clipboard/manual evidence, never an authenticated host capture. */
+  origin?: 'LOCAL_AGENT' | 'USER_RECORD';
+  /** Inventory captures older than five minutes remain visible but become STALE. */
+  maxAgeMs?: number;
 }
 
 function mapProvenance(raw: unknown): DataProvenance {
   switch (raw) {
+    case 'AGENT_REPORTED':
+      return 'AGENT_REPORTED';
+    case 'DERIVED':
+      return 'DERIVED';
     case 'MEASURED':
       return 'MEASURED';
     case 'SYSTEM_REPORTED':
@@ -33,9 +41,10 @@ function mapProvenance(raw: unknown): DataProvenance {
       return 'SYSTEM_REPORTED';
     case 'BROWSER_REPORTED':
       return 'BROWSER_REPORTED';
+    case 'USER_ENTERED':
+      return 'USER_ENTERED';
     case 'CALCULATED':
-    case 'DERIVED':
-      return 'CALCULATED';
+      return 'DERIVED';
     case 'ESTIMATED':
       return 'ESTIMATED';
     case 'SIMULATED':
@@ -47,6 +56,10 @@ function mapProvenance(raw: unknown): DataProvenance {
 
 function finitePositiveNumber(val: unknown): number | null {
   return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : null;
+}
+
+function finiteNonNegativeInteger(val: unknown): number | null {
+  return typeof val === 'number' && Number.isSafeInteger(val) && val >= 0 ? val : null;
 }
 
 function finiteNonNegativeNumber(val: unknown): number | null {
@@ -193,7 +206,21 @@ export function normalizeHardwarePayload(
     return createUnavailableHardwareSnapshot(err, ctx, 'UNAVAILABLE');
   }
 
+  let isUserRecord = ctx.origin === 'USER_RECORD' || raw?.source === 'WINDOWS_CIM_WMI_CLIPBOARD' || raw?.overallProvenance === 'USER_ENTERED';
+  if (isUserRecord) {
+    raw = {
+      ...raw,
+      source: 'WINDOWS_CIM_WMI_CLIPBOARD',
+      overallProvenance: 'USER_ENTERED',
+      machineId: undefined,
+      machineIdentity: undefined,
+    };
+  }
   raw = MachineAdapter.normalizeAgentPayload(raw);
+  isUserRecord = isUserRecord || raw?.source === 'WINDOWS_CIM_WMI_CLIPBOARD' || raw?.overallProvenance === 'USER_ENTERED';
+  if (isUserRecord) {
+    raw = { ...raw, source: 'WINDOWS_CIM_WMI_CLIPBOARD', overallProvenance: 'USER_ENTERED', machineId: undefined, machineIdentity: undefined };
+  }
   const hasIdentifiableHardware = Boolean(
     validText(raw?.cpu?.name ?? raw?.cpu?.model) ||
     finitePositiveNumber(raw?.ram?.totalCapacityGB ?? raw?.ram?.sizeGb) !== null ||
@@ -209,23 +236,55 @@ export function normalizeHardwarePayload(
     );
   }
 
-  const capturedAtUtc =
-    typeof raw.timestamp === 'string' && Number.isFinite(Date.parse(raw.timestamp))
-      ? new Date(raw.timestamp).toISOString()
-      : new Date(ctx.nowMs ?? Date.now()).toISOString();
-
+  const nowMs = ctx.nowMs ?? Date.now();
+  const hasSourceTimestamp = typeof raw.timestamp === 'string' && Number.isFinite(Date.parse(raw.timestamp));
+  if (!isUserRecord && !hasSourceTimestamp) {
+    return createUnavailableHardwareSnapshot('INVALID_HARDWARE_TIMESTAMP: no se sustituye por la hora de recepción.', ctx, 'ERROR');
+  }
+  const capturedMs = hasSourceTimestamp ? Date.parse(raw.timestamp) : nowMs;
+  if (!isUserRecord && capturedMs - nowMs > 120_000) {
+    return createUnavailableHardwareSnapshot('INVALID_HARDWARE_TIMESTAMP_CLOCK_SKEW', ctx, 'ERROR');
+  }
+  const capturedAtUtc = new Date(capturedMs).toISOString();
+  const stale = !isUserRecord && nowMs - capturedMs > (ctx.maxAgeMs ?? 300_000);
+  const timestampKind = !hasSourceTimestamp ? 'IMPORTED_AT' as const : 'SOURCE_CAPTURE' as const;
   const meta = {
     capturedAtUtc,
+    timestampKind,
+    expiresAtUtc: new Date(capturedMs + (ctx.maxAgeMs ?? 300_000)).toISOString(),
+    timingStatus: stale ? 'STALE' as const : 'ON_TIME' as const,
+    validity: stale ? 'STALE' as const : 'VALID' as const,
+    errorMessage: stale ? 'STALE_CAPTURE' : null,
     category: 'hardware' as const,
     sequence: ctx.sequence,
     sessionId: ctx.sessionId,
   };
 
-  const payloadProv = mapProvenance(raw.overallProvenance);
-  const defaultReportedProv: DataProvenance =
-    payloadProv === 'BROWSER_REPORTED' ? 'BROWSER_REPORTED' : 'SYSTEM_REPORTED';
-  const reportedProvenance = (value: unknown): DataProvenance =>
-    value === undefined || value === null ? defaultReportedProv : mapProvenance(value);
+  const hasEnvelopeDeclaration = raw.provenance !== undefined || raw.overallProvenance !== undefined;
+  const payloadProv: DataProvenance = isUserRecord ? 'USER_ENTERED' : mapProvenance(raw.provenance ?? raw.overallProvenance);
+  const envelopeExplicitlyUnknown = !isUserRecord && hasEnvelopeDeclaration && canonicalizeDataProvenance(payloadProv) === 'UNKNOWN';
+  const defaultReportedProv: DataProvenance = isUserRecord ? 'USER_ENTERED'
+    : ['AGENT_REPORTED', 'SYSTEM_REPORTED', 'MEASURED', 'DETECTED', 'BROWSER_REPORTED', 'SIMULATED', 'ESTIMATED'].includes(payloadProv)
+      ? payloadProv : 'UNKNOWN';
+  const provenanceError = !isUserRecord && defaultReportedProv === 'UNKNOWN'
+    ? 'PROVENANCE_UNKNOWN: el payload identificable no acredita origen AGENT_REPORTED; valores no elegibles como evidencia física.'
+    : null;
+  const reportedProvenance = (value: unknown): DataProvenance => {
+    const mapped = value === undefined || value === null ? defaultReportedProv : mapProvenance(value);
+    if (isUserRecord) return value !== undefined && value !== null && canonicalizeDataProvenance(mapped) === 'UNKNOWN' ? 'UNKNOWN' : 'USER_ENTERED';
+    // A nested claim can retain or reduce envelope trust, never elevate it.
+    if (envelopeExplicitlyUnknown) return 'UNKNOWN';
+    const physicalClaims: DataProvenance[] = ['AGENT_REPORTED', 'SYSTEM_REPORTED', 'DETECTED', 'MEASURED', 'DERIVED', 'CALCULATED'];
+    if (defaultReportedProv === 'SIMULATED' && physicalClaims.includes(mapped)) return 'SIMULATED';
+    if (defaultReportedProv === 'BROWSER_REPORTED' && physicalClaims.includes(mapped)) return 'BROWSER_REPORTED';
+    return mapped;
+  };
+
+  const classificationMeta = (provenance: DataProvenance, derivedFrom: string[], derivationMethod: string) => ({
+    derivedFrom,
+    derivationMethod,
+    lineageProvenances: [canonicalizeDataProvenance(provenance)],
+  });
 
   // 1. CPU
   const rawCpu = raw.cpu || {};
@@ -300,7 +359,7 @@ export function normalizeHardwarePayload(
         ? createDataField({ id: `hardware.gpu.adapters.${idx}.vramGb`, value: gVram, unit: 'GB', source: 'cim:Win32_VideoController.AdapterRAM', provenance: gpuItemProv, ...meta })
         : createUnknownField(`hardware.gpu.adapters.${idx}.vramGb`, 'GB', 'VRAM_UNAVAILABLE_OR_SHARED_IGPU', { source: 'cim:Win32_VideoController', ...meta }),
       isDedicated: gDedicated !== null
-        ? createDataField({ id: `hardware.gpu.adapters.${idx}.isDedicated`, value: gDedicated, unit: 'boolean', source: 'cim:Win32_VideoController', provenance: 'CALCULATED', ...meta })
+        ? createDataField({ id: `hardware.gpu.adapters.${idx}.isDedicated`, value: gDedicated, unit: 'boolean', source: 'cim:Win32_VideoController', provenance: 'CALCULATED', ...classificationMeta(gpuItemProv, [`hardware.gpu.adapters.${idx}.name`], 'AGENT_GPU_NAME_HEURISTIC_V1'), ...meta })
         : createUnknownField(`hardware.gpu.adapters.${idx}.isDedicated`, 'boolean', 'GPU_DEDICATION_UNKNOWN', { source: 'cim:Win32_VideoController', ...meta }),
       resolution: resStr
         ? createDataField({ id: `hardware.gpu.adapters.${idx}.resolution`, value: resStr, unit: 'px', source: 'cim:Win32_VideoController.Resolution', provenance: gpuItemProv, ...meta })
@@ -319,7 +378,7 @@ export function normalizeHardwarePayload(
       ? createDataField({ id: 'hardware.gpu.vramGb', value: primaryVram, unit: 'GB', source: 'cim:Win32_VideoController.AdapterRAM', provenance: primaryGpuProv, ...meta })
       : createUnknownField<number>('hardware.gpu.vramGb', 'GB', 'VRAM_UNAVAILABLE_OR_IGPU', { source: 'cim:Win32_VideoController', ...meta }),
     isDedicated: primaryDedicated !== null
-      ? createDataField({ id: 'hardware.gpu.isDedicated', value: primaryDedicated, unit: 'boolean', source: 'cim:Win32_VideoController', provenance: 'CALCULATED', ...meta })
+      ? createDataField({ id: 'hardware.gpu.isDedicated', value: primaryDedicated, unit: 'boolean', source: 'cim:Win32_VideoController', provenance: 'CALCULATED', ...classificationMeta(primaryGpuProv, ['hardware.gpu.primaryModel'], 'AGENT_GPU_NAME_HEURISTIC_V1'), ...meta })
       : createUnknownField<boolean>('hardware.gpu.isDedicated', 'boolean', 'GPU_TYPE_UNKNOWN', { source: 'cim:Win32_VideoController', ...meta }),
     driverVersion: primaryDriver
       ? createDataField({ id: 'hardware.gpu.driverVersion', value: primaryDriver, unit: 'text', source: 'cim:Win32_VideoController.DriverVersion', provenance: primaryGpuProv, ...meta })
@@ -330,9 +389,9 @@ export function normalizeHardwarePayload(
   // 3. RAM
   const rawRam = raw.ram || {};
   const ramProv = reportedProvenance(rawRam.provenance);
-  const ramTotalGb = finitePositiveNumber(rawRam.totalCapacityGB ?? rawRam.sizeGb);
-  const ramTotalBytes = finitePositiveNumber(rawRam.totalCapacityBytes);
-  const ramModulesCount = finiteNonNegativeNumber(
+  const declaredRamTotalGb = finitePositiveNumber(rawRam.totalCapacityGB ?? rawRam.sizeGb);
+  const declaredRamTotalBytes = finitePositiveNumber(rawRam.totalCapacityBytes);
+  const ramModulesCount = finiteNonNegativeInteger(
     rawRam.modulesCount ?? (Array.isArray(rawRam.modules) ? rawRam.modules.length : null)
   );
   const ramCfgSpeed = finitePositiveNumber(rawRam.configuredSpeedMhz ?? rawRam.configuredSpeedMts);
@@ -342,6 +401,7 @@ export function normalizeHardwarePayload(
 
   const rawModules: any[] = Array.isArray(rawRam.modules) ? rawRam.modules : [];
   const modules: HardwareRamModule[] = rawModules.map((m, idx) => {
+    const moduleProv = reportedProvenance(m?.provenance);
     const capGb = finitePositiveNumber(m?.capacityGB ?? m?.capacityGb);
     const mfr = validText(m?.manufacturer);
     const part = validText(m?.partNumber);
@@ -353,39 +413,63 @@ export function normalizeHardwarePayload(
 
     return {
       capacityGb: capGb !== null
-        ? createDataField({ id: `hardware.ram.modules.${idx}.capacityGb`, value: capGb, unit: 'GB', source: 'cim:Win32_PhysicalMemory.Capacity', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.capacityGb`, value: capGb, unit: 'GB', source: 'cim:Win32_PhysicalMemory.Capacity', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.capacityGb`, 'GB', 'DIMM_CAPACITY_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       manufacturer: mfr
-        ? createDataField({ id: `hardware.ram.modules.${idx}.manufacturer`, value: mfr, unit: 'text', source: 'cim:Win32_PhysicalMemory.Manufacturer', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.manufacturer`, value: mfr, unit: 'text', source: 'cim:Win32_PhysicalMemory.Manufacturer', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.manufacturer`, 'text', 'DIMM_MANUFACTURER_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       partNumber: part
-        ? createDataField({ id: `hardware.ram.modules.${idx}.partNumber`, value: part, unit: 'text', source: 'cim:Win32_PhysicalMemory.PartNumber', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.partNumber`, value: part, unit: 'text', source: 'cim:Win32_PhysicalMemory.PartNumber', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.partNumber`, 'text', 'DIMM_PART_NUMBER_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       configuredClockMhz: cfgMhz !== null
-        ? createDataField({ id: `hardware.ram.modules.${idx}.configuredClockMhz`, value: cfgMhz, unit: 'MT/s', source: 'cim:Win32_PhysicalMemory.ConfiguredClockSpeed', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.configuredClockMhz`, value: cfgMhz, unit: 'MT/s', source: 'cim:Win32_PhysicalMemory.ConfiguredClockSpeed', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.configuredClockMhz`, 'MT/s', 'DIMM_CLOCK_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       speedMhz: spdMhz !== null
-        ? createDataField({ id: `hardware.ram.modules.${idx}.speedMhz`, value: spdMhz, unit: 'MT/s', source: 'cim:Win32_PhysicalMemory.Speed', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.speedMhz`, value: spdMhz, unit: 'MT/s', source: 'cim:Win32_PhysicalMemory.Speed', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.speedMhz`, 'MT/s', 'DIMM_SPD_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       deviceLocator: locator
-        ? createDataField({ id: `hardware.ram.modules.${idx}.deviceLocator`, value: locator, unit: 'text', source: 'cim:Win32_PhysicalMemory.DeviceLocator', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.deviceLocator`, value: locator, unit: 'text', source: 'cim:Win32_PhysicalMemory.DeviceLocator', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.deviceLocator`, 'text', 'DIMM_LOCATOR_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       bankLabel: bank
-        ? createDataField({ id: `hardware.ram.modules.${idx}.bankLabel`, value: bank, unit: 'text', source: 'cim:Win32_PhysicalMemory.BankLabel', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.bankLabel`, value: bank, unit: 'text', source: 'cim:Win32_PhysicalMemory.BankLabel', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.bankLabel`, 'text', 'DIMM_BANK_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
       memoryType: mType
-        ? createDataField({ id: `hardware.ram.modules.${idx}.memoryType`, value: mType, unit: 'text', source: 'cim:Win32_PhysicalMemory.SMBIOSMemoryType', provenance: ramProv, ...meta })
+        ? createDataField({ id: `hardware.ram.modules.${idx}.memoryType`, value: mType, unit: 'text', source: 'cim:Win32_PhysicalMemory.SMBIOSMemoryType', provenance: moduleProv, ...meta })
         : createUnknownField(`hardware.ram.modules.${idx}.memoryType`, 'text', 'SMBIOS_MEMORY_TYPE_UNKNOWN', { source: 'cim:Win32_PhysicalMemory', ...meta }),
     };
   });
 
+  const hasRamModuleInventory = Array.isArray(rawRam.modules);
+  const allRamModulesKnown = hasRamModuleInventory && rawModules.length > 0 && rawModules.every(
+    (m) => finitePositiveNumber(m?.capacityGB ?? m?.capacityGb) !== null
+  );
+  const modulesRamGb = allRamModulesKnown
+    ? rawModules.reduce((sum, m) => sum + finitePositiveNumber(m?.capacityGB ?? m?.capacityGb)!, 0)
+    : null;
+  const ramContradiction = modulesRamGb !== null && declaredRamTotalGb !== null && Math.abs(modulesRamGb - declaredRamTotalGb) > 0.01;
+  const incompleteRamInventory = hasRamModuleInventory && !allRamModulesKnown;
+  const ramTotalError = ramContradiction ? 'RAM_TOTAL_CONTRADICTS_MODULES' : incompleteRamInventory ? 'INCOMPLETE_RAM_MODULE_INVENTORY' : null;
+  const ramCapacityInputs = modules.map(module => module.capacityGb);
+  const ramTotalGbField: UniversalDataField<number> = ramTotalError
+    ? createDataField<number>({ id: 'hardware.ram.totalGb', value: null, unit: 'GB', source: 'cim:Win32_PhysicalMemory', provenance: 'UNKNOWN', ...meta, validity: 'ERROR', errorMessage: ramTotalError })
+    : modulesRamGb !== null && !stale
+      ? createDerivedDataField<number>({ id: 'hardware.ram.totalGb', value: Number(modulesRamGb.toFixed(2)), unit: 'GB', source: 'cim:Win32_PhysicalMemory.Capacity', inputs: ramCapacityInputs, formula: 'round(sum(module.capacityBytes)/2^30, 2)', ...meta })
+      : declaredRamTotalGb !== null
+        ? createDataField<number>({ id: 'hardware.ram.totalGb', value: declaredRamTotalGb, unit: 'GB', source: 'cim:Win32_PhysicalMemory.Capacity', provenance: ramProv, ...meta })
+        : modulesRamGb !== null
+          ? createDerivedDataField<number>({ id: 'hardware.ram.totalGb', value: Number(modulesRamGb.toFixed(2)), unit: 'GB', source: 'cim:Win32_PhysicalMemory.Capacity', inputs: ramCapacityInputs, formula: 'round(sum(module.capacityBytes)/2^30, 2)', ...meta })
+          : createUnknownField<number>('hardware.ram.totalGb', 'GB', 'RAM_CAPACITY_NOT_REPORTED', { source: 'cim:Win32_PhysicalMemory', ...meta });
+  const ramTotalBytesField: UniversalDataField<number> = ramTotalError
+    ? createDataField<number>({ id: 'hardware.ram.totalBytes', value: null, unit: 'bytes', source: 'cim:Win32_PhysicalMemory', provenance: 'UNKNOWN', ...meta, validity: 'ERROR', errorMessage: ramTotalError })
+    : declaredRamTotalBytes !== null && ramTotalGbField.value !== null
+      ? createDataField<number>({ id: 'hardware.ram.totalBytes', value: declaredRamTotalBytes, unit: 'bytes', source: 'cim:Win32_PhysicalMemory.Capacity', provenance: ramProv, ...meta })
+      : ramTotalGbField.value !== null
+        ? createDerivedDataField<number>({ id: 'hardware.ram.totalBytes', value: Math.round(ramTotalGbField.value * 1024 ** 3), unit: 'bytes', source: 'cim:Win32_PhysicalMemory.Capacity', inputs: [ramTotalGbField], formula: 'totalGb*2^30', ...meta })
+        : createUnknownField<number>('hardware.ram.totalBytes', 'bytes', ramTotalGbField.errorMessage || 'RAM_BYTES_NOT_REPORTED', { source: 'cim:Win32_PhysicalMemory', ...meta });
+
   const ram = {
-    totalGb: ramTotalGb !== null
-      ? createDataField({ id: 'hardware.ram.totalGb', value: ramTotalGb, unit: 'GB', source: 'cim:Win32_PhysicalMemory.Capacity', provenance: ramProv === 'BROWSER_REPORTED' ? 'BROWSER_REPORTED' : 'CALCULATED', ...meta })
-      : createUnknownField<number>('hardware.ram.totalGb', 'GB', 'RAM_CAPACITY_NOT_REPORTED', { source: 'cim:Win32_PhysicalMemory', ...meta }),
-    totalBytes: ramTotalBytes !== null
-      ? createDataField({ id: 'hardware.ram.totalBytes', value: ramTotalBytes, unit: 'bytes', source: 'cim:Win32_PhysicalMemory.Capacity', provenance: ramProv === 'BROWSER_REPORTED' ? 'BROWSER_REPORTED' : 'CALCULATED', ...meta })
-      : createUnknownField<number>('hardware.ram.totalBytes', 'bytes', 'RAM_BYTES_NOT_REPORTED', { source: 'cim:Win32_PhysicalMemory', ...meta }),
+    totalGb: ramTotalGbField,
+    totalBytes: ramTotalBytesField,
     modulesCount: ramModulesCount !== null
       ? createDataField({ id: 'hardware.ram.modulesCount', value: ramModulesCount, unit: 'count', source: 'cim:Win32_PhysicalMemory', provenance: ramProv, ...meta })
       : createUnknownField<number>('hardware.ram.modulesCount', 'count', 'RAM_MODULES_COUNT_UNAVAILABLE', { source: 'cim:Win32_PhysicalMemory', ...meta }),
@@ -426,7 +510,7 @@ export function normalizeHardwarePayload(
         ? createDataField({ id: `hardware.storage.drives.${idx}.mediaType`, value: dMedia, unit: 'text', source: 'cim:Win32_DiskDrive.MediaType', provenance: diskProv, ...meta })
         : createUnknownField(`hardware.storage.drives.${idx}.mediaType`, 'text', 'DISK_MEDIA_TYPE_UNAVAILABLE', { source: 'cim:Win32_DiskDrive', ...meta }),
       storageType: dType
-        ? createDataField({ id: `hardware.storage.drives.${idx}.storageType`, value: dType, unit: 'text', source: 'cim:Win32_DiskDrive', provenance: 'CALCULATED', ...meta })
+        ? createDataField({ id: `hardware.storage.drives.${idx}.storageType`, value: dType, unit: 'text', source: 'cim:Win32_DiskDrive', provenance: 'CALCULATED', ...classificationMeta(diskProv, [`hardware.storage.drives.${idx}.model`, `hardware.storage.drives.${idx}.interfaceType`, `hardware.storage.drives.${idx}.mediaType`], 'AGENT_DISK_MEDIA_CLASSIFICATION_V1'), ...meta })
         : createUnknownField(`hardware.storage.drives.${idx}.storageType`, 'text', 'DISK_CLASSIFICATION_UNKNOWN', { source: 'cim:Win32_DiskDrive', ...meta }),
       sizeGb: dSize !== null
         ? createDataField({ id: `hardware.storage.drives.${idx}.sizeGb`, value: dSize, unit: 'GB', source: 'cim:Win32_DiskDrive.Size', provenance: diskProv, ...meta })
@@ -441,9 +525,20 @@ export function normalizeHardwarePayload(
   const allDiskSizesKnown = rawDisks.length > 0 && rawDisks.every(
     (d) => finitePositiveNumber(d?.sizeGB ?? d?.capacityGb) !== null
   );
-  const totalStorageSize = allDiskSizesKnown
+  const declaredStorageGb = finitePositiveNumber(raw.totalStorageCapacityGB);
+  const hasDiskInventory = Array.isArray(raw.storage);
+  const diskSumGb = allDiskSizesKnown
     ? rawDisks.reduce((acc, d) => acc + finitePositiveNumber(d?.sizeGB ?? d?.capacityGb)!, 0)
     : null;
+  const storageContradiction = diskSumGb !== null && declaredStorageGb !== null && Math.abs(diskSumGb - declaredStorageGb) > 0.1;
+  const totalStorageSize = hasDiskInventory && !allDiskSizesKnown || storageContradiction ? null : (diskSumGb ?? declaredStorageGb);
+  const totalStorageField: UniversalDataField<number> = storageContradiction
+    ? createDataField<number>({ id: 'hardware.storage.totalCapacityGb', value: null, unit: 'GB', source: 'cim:Win32_DiskDrive', provenance: 'UNKNOWN', ...meta, validity: 'ERROR', errorMessage: 'STORAGE_TOTAL_CONTRADICTS_DRIVES' })
+    : diskSumGb !== null
+      ? createDerivedDataField<number>({ id: 'hardware.storage.totalCapacityGb', value: Number(diskSumGb.toFixed(1)), unit: 'GB', source: 'cim:Win32_DiskDrive.Size', inputs: drives.map(drive => drive.sizeGb), formula: 'round(sum(drive.sizeBytes)/2^30, 1)', ...meta })
+      : declaredStorageGb !== null
+        ? createDataField<number>({ id: 'hardware.storage.totalCapacityGb', value: declaredStorageGb, unit: 'GB', source: 'cim:Win32_DiskDrive.Size', provenance: primaryDiskProv, ...meta })
+        : createUnknownField<number>('hardware.storage.totalCapacityGb', 'GB', hasDiskInventory && !allDiskSizesKnown ? 'INCOMPLETE_DISK_INVENTORY' : 'TOTAL_STORAGE_UNAVAILABLE', { source: 'cim:Win32_DiskDrive', ...meta });
 
   const storage = {
     primaryModel: primaryDiskModel
@@ -453,11 +548,9 @@ export function normalizeHardwarePayload(
       ? createDataField({ id: 'hardware.storage.primaryCapacityGb', value: primaryDiskSize, unit: 'GB', source: 'cim:Win32_DiskDrive.Size', provenance: primaryDiskProv, ...meta })
       : createUnknownField<number>('hardware.storage.primaryCapacityGb', 'GB', 'PRIMARY_DISK_SIZE_UNAVAILABLE', { source: 'cim:Win32_DiskDrive', ...meta }),
     primaryType: primaryDiskType
-      ? createDataField({ id: 'hardware.storage.primaryType', value: primaryDiskType, unit: 'text', source: 'cim:Win32_DiskDrive', provenance: 'CALCULATED', ...meta })
+      ? createDataField({ id: 'hardware.storage.primaryType', value: primaryDiskType, unit: 'text', source: 'cim:Win32_DiskDrive', provenance: 'CALCULATED', ...classificationMeta(primaryDiskProv, ['cim:Win32_DiskDrive.Model', 'cim:Win32_DiskDrive.InterfaceType', 'cim:Win32_DiskDrive.MediaType'], 'AGENT_DISK_MEDIA_CLASSIFICATION_V1'), ...meta })
       : createUnknownField<string>('hardware.storage.primaryType', 'text', 'PRIMARY_DISK_TYPE_UNKNOWN', { source: 'cim:Win32_DiskDrive', ...meta }),
-    totalCapacityGb: totalStorageSize !== null && totalStorageSize > 0
-      ? createDataField({ id: 'hardware.storage.totalCapacityGb', value: Number(totalStorageSize.toFixed(1)), unit: 'GB', source: 'cim:Win32_DiskDrive.Size', provenance: 'CALCULATED', ...meta })
-      : createUnknownField<number>('hardware.storage.totalCapacityGb', 'GB', 'TOTAL_STORAGE_UNAVAILABLE', { source: 'cim:Win32_DiskDrive', ...meta }),
+    totalCapacityGb: totalStorageField,
     drives,
   };
 
@@ -531,7 +624,7 @@ export function normalizeHardwarePayload(
     const name = validText(n?.name ?? n?.Name);
     const type = validText(n?.adapterType ?? n?.AdapterType);
     const connection = validText(n?.netConnectionID ?? n?.ConnectionID);
-    const speed = finiteNonNegativeNumber(n?.speedBps ?? n?.SpeedBps);
+    const speed = finitePositiveNumber(n?.speedBps ?? n?.SpeedBps);
     return {
       name: name
         ? createDataField({ id: `hardware.network.adapters.${idx}.name`, value: name, unit: 'text', source: 'cim:Win32_NetworkAdapter.Name', provenance: itemProv, ...meta })
@@ -554,39 +647,70 @@ export function normalizeHardwarePayload(
     adapters: networkAdapters,
   };
 
-  // 7. Temperatures (strictly UNKNOWN unless explicitly provided by real sensor telemetry)
-  const rawTemps = raw.temperatures || {};
-  const cpuTemp = finiteNonNegativeNumber(rawTemps.cpuPackageCelsius);
-  const gpuTemp = finiteNonNegativeNumber(rawTemps.gpuCoreCelsius);
-  const sysTemp = finiteNonNegativeNumber(rawTemps.systemAmbientCelsius);
+  // Bare numbers are not sensor evidence. A structured sample must declare
+  // value, unit, UTC, provider, VALID and MEASURED (or USER_ENTERED on import).
+  let thermalRejected = false;
+  const thermalField = (id: string, rawValue: unknown, missingError: string): UniversalDataField<number> => {
+    if (rawValue === null || rawValue === undefined) {
+      return createUnknownField<number>(id, '°C', missingError, { source: 'evo-agent:/v1/machine', ...meta });
+    }
+    const sample = rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue) ? rawValue as any : null;
+    const value = typeof sample?.value === 'number' && Number.isFinite(sample.value) && sample.value >= -80 && sample.value <= 150 ? sample.value : null;
+    const sampleMs = typeof sample?.timestampUtc === 'string' ? Date.parse(sample.timestampUtc) : Number.NaN;
+    const source = validText(sample?.source);
+    const expectedProvenance = isUserRecord ? 'USER_ENTERED' : 'MEASURED';
+    if (envelopeExplicitlyUnknown) {
+      thermalRejected = true;
+      return createUnknownField<number>(id, '°C', 'PROVENANCE_UNKNOWN', { source: 'UNKNOWN', ...meta, validity: 'ERROR' });
+    }
+    const sampleStale = Number.isFinite(sampleMs) && !isUserRecord && nowMs - sampleMs > (ctx.maxAgeMs ?? 300_000);
+    const acceptable = Boolean(sample && value !== null && sample.unit === '°C' && source
+      && Number.isFinite(sampleMs) && sampleMs - nowMs <= 120_000
+      && sample.validity === 'VALID' && sample.provenance === expectedProvenance);
+    if (!acceptable) {
+      thermalRejected = true;
+      return createUnknownField<number>(id, '°C', 'THERMAL_PAYLOAD_REJECTED_WITHOUT_SENSOR_EVIDENCE', {
+        source: 'UNKNOWN', ...meta, validity: 'ERROR',
+      });
+    }
+    return createDataField<number>({
+      id, value: value!, unit: '°C', source: isUserRecord ? `user-record:${source}` : source!,
+      provenance: expectedProvenance, capturedAtUtc: new Date(sampleMs).toISOString(), timestampKind: 'SOURCE_CAPTURE',
+      validity: sampleStale ? 'STALE' : 'VALID', errorMessage: sampleStale ? 'STALE_CAPTURE' : null,
+      category: 'hardware', sequence: ctx.sequence, sessionId: ctx.sessionId, physicallyEligible: !isUserRecord,
+      expiresAtUtc: new Date(sampleMs + (ctx.maxAgeMs ?? 300_000)).toISOString(), timingStatus: sampleStale ? 'STALE' : 'ON_TIME',
+    });
+  };
   const temperatures = {
-    cpuPackageCelsius: cpuTemp !== null
-      ? createDataField({ id: 'hardware.temperatures.cpuPackageCelsius', value: cpuTemp, unit: '°C', source: 'evo-agent:thermal-sensor', provenance: 'MEASURED', ...meta })
-      : createUnknownField<number>('hardware.temperatures.cpuPackageCelsius', '°C', 'THERMAL_SENSOR_UNAVAILABLE_WITHOUT_RING0_DRIVER', { source: 'evo-agent:/v1/machine', ...meta }),
-    gpuCoreCelsius: gpuTemp !== null
-      ? createDataField({ id: 'hardware.temperatures.gpuCoreCelsius', value: gpuTemp, unit: '°C', source: 'evo-agent:thermal-sensor', provenance: 'MEASURED', ...meta })
-      : createUnknownField<number>('hardware.temperatures.gpuCoreCelsius', '°C', 'GPU_THERMAL_SENSOR_UNAVAILABLE', { source: 'evo-agent:/v1/machine', ...meta }),
-    systemAmbientCelsius: sysTemp !== null
-      ? createDataField({ id: 'hardware.temperatures.systemAmbientCelsius', value: sysTemp, unit: '°C', source: 'evo-agent:thermal-sensor', provenance: 'MEASURED', ...meta })
-      : createUnknownField<number>('hardware.temperatures.systemAmbientCelsius', '°C', 'SYSTEM_THERMAL_SENSOR_UNAVAILABLE', { source: 'evo-agent:/v1/machine', ...meta }),
+    cpuPackageCelsius: thermalField('hardware.temperatures.cpuPackageCelsius', raw.temperatures?.cpuPackageCelsius, 'THERMAL_SENSOR_UNAVAILABLE_WITHOUT_RING0_DRIVER'),
+    gpuCoreCelsius: thermalField('hardware.temperatures.gpuCoreCelsius', raw.temperatures?.gpuCoreCelsius, 'GPU_THERMAL_SENSOR_UNAVAILABLE'),
+    systemAmbientCelsius: thermalField('hardware.temperatures.systemAmbientCelsius', raw.temperatures?.systemAmbientCelsius, 'SYSTEM_THERMAL_SENSOR_UNAVAILABLE'),
   };
 
   let canonicalMachine = null;
-  try {
-    canonicalMachine = MachineAdapter.fromAgentPayload(raw);
-  } catch {
-    canonicalMachine = null;
+  let adaptationError: string | null = null;
+  const canonicalOriginAllowed = isUserRecord || ['AGENT_REPORTED', 'SYSTEM_REPORTED', 'MEASURED', 'DETECTED'].includes(payloadProv);
+  if (canonicalOriginAllowed) {
+    try { canonicalMachine = MachineAdapter.fromAgentPayload(raw, { nowMs, maxAgeMs: ctx.maxAgeMs }); }
+    catch (error) { adaptationError = `MACHINE_ADAPTER_FAILED: ${error instanceof Error ? error.message : String(error)}`; }
   }
 
   const fields = collectFieldsMap(cpu, gpu, ram, storage, motherboard, bios, os, network, temperatures);
+  const envelopePhysicallyAccredited = !isUserRecord && ['AGENT_REPORTED', 'MEASURED'].includes(canonicalizeDataProvenance(payloadProv));
+  if (!envelopePhysicallyAccredited) {
+    for (const field of Object.values(fields)) field.physicallyEligible = false;
+  }
+  if (isUserRecord) {
+    for (const field of Object.values(fields)) downgradeFieldToUserEntered(field);
+  }
 
   return {
     category: 'hardware',
     capturedAtUtc,
     sessionId: ctx.sessionId,
     sequence: ctx.sequence,
-    agentConnected: true,
-    error: null,
+    agentConnected: !isUserRecord && ['AGENT_REPORTED', 'SYSTEM_REPORTED', 'MEASURED', 'DETECTED'].includes(payloadProv),
+    error: [provenanceError, stale ? 'STALE_CAPTURE' : null, adaptationError, thermalRejected ? 'THERMAL_PAYLOAD_REJECTED_WITHOUT_SENSOR_EVIDENCE' : null].filter(Boolean).join(' · ') || null,
     cpu,
     gpu,
     ram,

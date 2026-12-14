@@ -9,14 +9,19 @@ import http from 'node:http';
 import { AgentSecurityManager } from '../evo-agent/src/security';
 import { AgentTelemetryManager } from '../evo-agent/src/telemetry';
 import { averageTimerMs } from '../evo-agent/src/windowsTelemetry';
-import { EOE_LIMITS, METRICS, safeInterval, type ObservabilityFrame } from '../evo-agent/src/observabilityProtocol';
+import { EOE_AGENT_VERSION, EOE_LIMITS, METRICS, safeInterval, type ObservabilityFrame } from '../evo-agent/src/observabilityProtocol';
 import { BoundedSeries, normalizeFrame, missingFrame, statistics, exportCsv } from '../src/observability/series';
 import { ObservabilityEngine } from '../src/observability/engine';
+import { syntheticDerivationEvidence, syntheticMetricValue, syntheticSampleProvenance } from './observabilityEvidenceFixture';
 const turn = () => new Promise<void>(r => setImmediate(r));
 function fixture(at = Date.now(), sequence = 1): { observability: ObservabilityFrame } {
   const timestampUtc = new Date(at).toISOString();
-  return { observability: { sessionId: 'TEST-AGENT', schemaVersion: '1.0', agentVersion: '1.1.0', sequence, timestampUtc, platform: 'win32', processes: [], processError: 'TEST_NO_PROCESSES',
-    samples: Object.entries(METRICS).map(([metricId, d]) => ({ ...(metricId.includes('Latency') ? { counterEvidence: { startTicks: '1000000', endTicks: '1500000', startBase: '2', endBase: '22', frequencyHz: '1000000' } } : {}), sessionId: 'TEST-AGENT', metricId, timestampUtc, value: 25, unit: d.unit, source: d.source, sampleIntervalMs: 2000, validity: 'VALID', captureError: null, lost: false, late: false, agentVersion: '1.1.0', schemaVersion: '1.0' })) } };
+  return { observability: { sessionId: 'TEST-AGENT', schemaVersion: '1.0', agentVersion: EOE_AGENT_VERSION, sequence, timestampUtc, platform: 'win32', processes: [], processError: 'TEST_NO_PROCESSES',
+    samples: Object.entries(METRICS).map(([metricId, d]) => {
+      const value = syntheticMetricValue(metricId, 25);
+      const derivationEvidence = syntheticDerivationEvidence(metricId, value);
+      return { ...(metricId.includes('Latency') ? { counterEvidence: { startTicks: '1000000', endTicks: '1500000', startBase: '2', endBase: '22', frequencyHz: '1000000' } } : {}), ...(derivationEvidence ? { derivationEvidence } : {}), sessionId: 'TEST-AGENT', metricId, timestampUtc, value, unit: d.unit, source: d.source, sampleIntervalMs: 2000, validity: 'VALID' as const, provenance: syntheticSampleProvenance(metricId), captureError: null, lost: false, late: false, agentVersion: EOE_AGENT_VERSION, schemaVersion: '1.0' as const };
+    }) } };
 }
 const request = (origin: string | undefined, token: string) => ({ headers: { ...(origin ? { origin } : {}), 'x-evo-agent-token': token } }) as any;
 test('secure pairing: origin-bound, one use, expiry, bounded attempts, Unicode-safe comparison', () => {
@@ -185,6 +190,7 @@ test('shared client: coalesced legacy/EOE readers, independent cancellation and 
   const originalFetch = globalThis.fetch;
   let calls = 0, aborted = false, respond: (value: Response) => void = () => {};
   globalThis.fetch = (async (input: any, init: any) => {
+    if (String(input).endsWith('/health')) return new Response(JSON.stringify({ status: 'OK', agent: 'EVO_LOCAL_AGENT', version: '1.3.0', protocol: 'EVO_LOCAL_AGENT_V1', platform: 'win32', isWindows: true, pid: 1, uptimeSeconds: 1, address: '127.0.0.1', port: 43921, pairingRequired: true, serviceJournal: 'EVO_AGENT_SERVICE_JOURNAL_V2', timestamp: new Date().toISOString() }));
     if (String(input).endsWith('/v1/pair')) return new Response(JSON.stringify({ sessionToken: 'b'.repeat(64), expiresAt: new Date(Date.now() + 10000).toISOString() }));
     calls++;
     return new Promise<Response>((resolve, reject) => {

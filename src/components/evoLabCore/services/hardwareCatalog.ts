@@ -14,8 +14,7 @@ import {
   DataVerificationStatus,
   SubsystemReplaceability,
 } from '../types';
-import { VERIFIED_HARDWARE_DATASET } from './hardwareCatalogData';
-import { HardwareOfficialSourceRegistry } from './ingestion/hardwareOfficialSourceRegistry';
+import { LOCAL_HARDWARE_SNAPSHOT } from './hardwareCatalogData';
 
 export interface HardwareComponent {
   id: string;
@@ -35,8 +34,8 @@ export interface HardwareComponent {
   sources: string[];
   officialUrl?: string;
   retrievedAt: string;
-  confidence: number;
-  status: 'VERIFIED' | 'COMMUNITY' | 'ESTIMATED';
+  confidence?: number | null;
+  status?: 'VERIFIED' | 'LOCAL_SNAPSHOT' | 'COMMUNITY' | 'ESTIMATED';
   verificationStatus?: DataVerificationStatus;
   replaceability?: SubsystemReplaceability;
   conflictingSources?: { source: string; claim: string }[];
@@ -71,23 +70,7 @@ export class HardwareNormalizer {
     // Handle "12th Gen Intel Core i3-1220P" -> "Intel Core i3-1220P"
     cleaned = cleaned.replace(/^\d+(?:st|nd|rd|th)\s+Gen\s+/i, '');
 
-    // Standardize GPU names
-    if (/5090/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/5090/i, 'GeForce RTX 5090');
-    else if (/5080/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/5080/i, 'GeForce RTX 5080');
-    else if (/5070/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/5070/i, 'GeForce RTX 5070');
-    else if (/4090/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/4090/i, 'GeForce RTX 4090');
-    else if (/4080/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/4080/i, 'GeForce RTX 4080');
-    else if (/4070/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/4070/i, 'GeForce RTX 4070');
-    else if (/4060/i.test(cleaned) && !/RTX/i.test(cleaned)) cleaned = cleaned.replace(/4060/i, 'GeForce RTX 4060');
-    else if (/7800\s*xt/i.test(cleaned) && !/RX/i.test(cleaned)) cleaned = cleaned.replace(/7800\s*xt/i, 'Radeon RX 7800 XT');
-    else if (/7600/i.test(cleaned) && !/RX/i.test(cleaned)) cleaned = cleaned.replace(/7600/i, 'Radeon RX 7600');
-
-    // Standardize CPU names
-    if (/7800x3d/i.test(cleaned) && !/Ryzen/i.test(cleaned)) cleaned = cleaned.replace(/7800x3d/i, 'AMD Ryzen 7 7800X3D');
-    else if (/9800x3d/i.test(cleaned) && !/Ryzen/i.test(cleaned)) cleaned = cleaned.replace(/9800x3d/i, 'AMD Ryzen 7 9800X3D');
-    else if (/14900k/i.test(cleaned) && !/Core/i.test(cleaned)) cleaned = cleaned.replace(/14900k/i, 'Intel Core i9-14900K');
-    else if (/13400f/i.test(cleaned) && !/Core/i.test(cleaned)) cleaned = cleaned.replace(/13400f/i, 'Intel Core i5-13400F');
-    else if (/1220p/i.test(cleaned) && !/Core/i.test(cleaned)) cleaned = cleaned.replace(/1220p/i, 'Intel Core i3-1220P');
+    // Do not insert a brand/product family from numeric substrings (e.g. Ryzen 5 7600 is not Radeon RX 7600).
 
     return cleaned;
   }
@@ -99,13 +82,13 @@ export class HardwareNormalizer {
     const cleanMfr = (mfr || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const cleanModel = (model || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const cleanPart = (partNumber || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const cleanRev = (revision || 'rev1').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const cleanRev = (revision?.trim() ? revision : 'unknown-revision').toLowerCase().replace(/[^a-z0-9]/g, '');
     return `${cleanMfr}:${cleanPart || cleanModel}:${cleanRev}`;
   }
 }
 
 export class HardwareCatalogProvider {
-  private static localComponents: HardwareComponent[] = [...VERIFIED_HARDWARE_DATASET];
+  private static localComponents: HardwareComponent[] = [...LOCAL_HARDWARE_SNAPSHOT];
 
   private static STORAGE_KEY = 'evo_discovered_components_v1';
 
@@ -115,10 +98,35 @@ export class HardwareCatalogProvider {
   private static loadDiscovered(): HardwareComponent[] {
     if (typeof window === 'undefined' || !window.localStorage) return [];
     try {
-      const raw = localStorage.getItem(this.STORAGE_KEY);
+      const raw = window.localStorage.getItem(this.STORAGE_KEY);
       if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const validCategories = new Set<SubsystemType>(['cpu', 'ram', 'gpu', 'storage', 'motherboard', 'psu', 'cooling', 'case', 'fans', 'expansion', 'peripherals', 'kernel', 'network', 'display']);
+      return parsed.flatMap((entry: unknown): HardwareComponent[] => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+        const c = entry as Partial<HardwareComponent>;
+        if (c.isDiscovered !== true || typeof c.id !== 'string' || typeof c.manufacturer !== 'string' || typeof c.model !== 'string' || !c.category || !validCategories.has(c.category) || typeof c.specsSummary !== 'string') return [];
+        // Browser persistence is user-controlled, never proof of manufacturer verification.
+        return [{
+          ...c,
+          id: c.id,
+          manufacturer: c.manufacturer,
+          model: c.model,
+          category: c.category,
+          specsSummary: c.specsSummary,
+          specifications: c.specifications && typeof c.specifications === 'object' && !Array.isArray(c.specifications) ? c.specifications : {},
+          aliases: Array.isArray(c.aliases) ? c.aliases.filter((a): a is string => typeof a === 'string') : [],
+          sources: Array.isArray(c.sources) ? c.sources.filter((a): a is string => typeof a === 'string') : ['Registro local del usuario'],
+          retrievedAt: typeof c.retrievedAt === 'string' ? c.retrievedAt : '',
+          confidence: 0,
+          status: 'COMMUNITY',
+          lifecycle: c.lifecycle || 'UNKNOWN',
+          replaceability: c.replaceability || 'UNKNOWN',
+          verificationStatus: c.verificationStatus === 'USER_ENTERED' ? 'USER_ENTERED' : c.conflictingSources?.length ? 'CONFLICTING_DATA' : 'UNVERIFIED',
+          isDiscovered: true,
+        }];
+      });
     } catch {
       return [];
     }
@@ -140,6 +148,20 @@ export class HardwareCatalogProvider {
 
   static findComponentById(id: string): HardwareComponent | undefined {
     return this.getAllComponents().find((c) => c.id === id);
+  }
+
+  /** Exact model/alias/part-number identity; never a substring or fuzzy auto-selection. */
+  static findExactBuildItem(category: SubsystemType, value: unknown): BuildComponentItem | undefined {
+    if (typeof value !== 'string' || !value.trim() || /^(UNKNOWN|null|undefined)$/i.test(value.trim())) return undefined;
+    const normalize = (input: string) => input.toLowerCase()
+      .replace(/\(r\)|\(tm\)/gi, '').replace(/@\s*[\d.]+\s*(ghz|mhz)/gi, '').replace(/\s+/g, ' ').trim();
+    const target = normalize(value);
+    const found = this.getAllComponents().find(component => component.category === category && (
+      normalize(component.model) === target
+      || Boolean(component.partNumber && normalize(component.partNumber) === target)
+      || component.aliases.some(alias => normalize(alias) === target)
+    ));
+    return found ? this.toBuildItem(found) : undefined;
   }
 
   /**
@@ -191,8 +213,8 @@ export class HardwareCatalogProvider {
   /**
    * Incorporate a new verified component into the catalog with duplicate checking and persistence
    */
-  static addComponent(component: HardwareComponent): HardwareComponent {
-    const duplicate = this.checkDuplicate(component);
+  static addComponent(component: HardwareComponent, options?: { allowDistinctUserRecord?: boolean }): HardwareComponent {
+    const duplicate = options?.allowDistinctUserRecord ? undefined : this.checkDuplicate(component);
     if (duplicate) {
       // Return existing entry to avoid duplicating
       return duplicate;
@@ -205,10 +227,11 @@ export class HardwareCatalogProvider {
       ...component,
       isDiscovered: true,
       kind: component.kind || (component.partNumber ? 'EXACT_SKU' : 'BASE_MODEL'),
-      lifecycle: component.lifecycle || 'CURRENT',
-      verificationStatus: component.verificationStatus || 'MANUFACTURER_VERIFIED',
+      lifecycle: component.lifecycle || 'UNKNOWN',
       retrievedAt: component.retrievedAt || new Date().toISOString(),
-      status: component.status || 'VERIFIED',
+      status: 'COMMUNITY',
+      confidence: 0,
+      verificationStatus: component.verificationStatus === 'USER_ENTERED' ? 'USER_ENTERED' : component.conflictingSources?.length ? 'CONFLICTING_DATA' : 'UNVERIFIED',
     };
 
     if (existingIndex >= 0) {
@@ -218,7 +241,7 @@ export class HardwareCatalogProvider {
     }
 
     try {
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(discovered));
+      window.localStorage.setItem(this.STORAGE_KEY, JSON.stringify(discovered));
     } catch (e) {
       console.warn('[EVO CATALOG] Failed to save discovered hardware to localStorage:', e);
     }
@@ -249,17 +272,22 @@ export class HardwareCatalogProvider {
       sku: c.partNumber || c.id,
       revision: c.revision,
       kind: c.kind || (c.partNumber ? 'EXACT_SKU' : 'BASE_MODEL'),
-      lifecycle: c.lifecycle || 'CURRENT',
+      lifecycle: c.lifecycle || 'UNKNOWN',
       specsSummary: c.specsSummary,
-      specifications: c.specifications,
-      estimatedPriceUsd: c.estimatedPriceUsd !== undefined ? c.estimatedPriceUsd : 120,
+      specifications: { ...c.specifications },
+      estimatedPriceUsd: c.estimatedPriceUsd,
       ownershipState,
-      verificationStatus: c.verificationStatus || (c.status === 'VERIFIED' ? 'MANUFACTURER_VERIFIED' : 'SECONDARY_VERIFIED'),
-      replaceability: c.replaceability || 'REPLACEABLE',
-      valueRating: 'BALANCED',
-      valueRationale: `Componente verificado oficial (${c.sources[0] || c.manufacturer}). Incorporado al laboratorio.`,
+      verificationStatus: c.verificationStatus === 'MANUFACTURER_VERIFIED' && c.status === 'VERIFIED' && /^https:\/\//i.test(c.officialUrl || '')
+        ? 'MANUFACTURER_VERIFIED'
+        : c.verificationStatus === 'USER_ENTERED' ? 'USER_ENTERED' : c.conflictingSources?.length ? 'CONFLICTING_DATA' : 'UNVERIFIED',
+      replaceability: c.replaceability || 'UNKNOWN',
+      valueRating: 'UNKNOWN',
+      valueRationale: c.estimatedPriceUsd === undefined
+        ? 'Precio UNKNOWN: no se emite una valoración costo-rendimiento ni se asigna un default.'
+        : 'Precio ingresado en un registro local; no es cotización actual. La relación costo-rendimiento requiere objetivo, carga, fecha y fuente comercial.',
       sources: c.sources,
-      lastVerifiedAt: c.retrievedAt,
+      lastVerifiedAt: c.verificationStatus === 'MANUFACTURER_VERIFIED' && c.status === 'VERIFIED' ? c.retrievedAt : undefined,
+      catalogSnapshotAt: c.retrievedAt || undefined,
       variantRequiredForPhysicalCompatibility: c.kind === 'BASE_MODEL',
       conflictingSources: c.conflictingSources,
     };
@@ -280,7 +308,9 @@ export class HardwareCatalogProvider {
       manufacturersCovered: manufacturers,
       categoriesCovered: categories,
       modelsIndexed: all.length,
-      lastUpdate: new Date().toISOString().split('T')[0],
+      lastUpdate: all.map(c => Date.parse(c.retrievedAt)).filter(Number.isFinite).sort((a, b) => b - a)[0]
+        ? new Date(Math.max(...all.map(c => Date.parse(c.retrievedAt)).filter(Number.isFinite))).toISOString().slice(0, 10)
+        : 'UNKNOWN',
       missingFields: ['GPU Clearance in mm for Cases', 'Exact BIOS Release Version per Board Unit'],
       knownGaps: ['Laptop Motherboards and proprietary OEM chassis dimensions require manual measurement'],
     };

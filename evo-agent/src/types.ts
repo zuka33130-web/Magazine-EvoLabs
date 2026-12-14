@@ -28,6 +28,11 @@ export interface AgentHealthResponse {
   address: string;
   port: number;
   pairingRequired: boolean;
+  serviceJournal?: 'EVO_AGENT_SERVICE_JOURNAL_V1' | 'EVO_AGENT_SERVICE_JOURNAL_V2' | 'UNVERIFIED';
+  serviceJournalError?: string | null;
+  recoveryState?: 'RECOVERING' | 'READY' | 'DEGRADED' | 'BLOCKED' | 'SHUTTING_DOWN';
+  tokenStatus?: 'VALID' | 'INVALID' | 'ABSENT';
+  apiVersion?: 1;
   timestamp: string;
 }
 
@@ -43,6 +48,7 @@ export interface AgentCapabilitiesResponse {
     telemetryStreaming: boolean;
     windowsServicesAudit: boolean;
     reversibleServiceExperiments: boolean;
+    durableServiceJournal: boolean;
     secureSessionToken: boolean;
     originValidation: boolean;
     shellExecutionDisabled: boolean;
@@ -157,8 +163,11 @@ export interface AgentMachineInventoryResponse {
   protocol: 'EVO_LOCAL_AGENT_V1';
   source: 'WINDOWS_CIM_WMI_DIRECT';
   overallProvenance: 'SYSTEM_REPORTED';
+  /** Canonical DataCore category; overallProvenance remains as a V1 wire alias. */
+  provenance?: 'AGENT_REPORTED';
   timestamp: string;
   machineId: string;
+  machineIdentity?: { kind: string; stable: boolean; provenance: 'SYSTEM_REPORTED' };
   alias: string;
 
   // Real detected hardware subsystems (SYSTEM_REPORTED)
@@ -199,7 +208,7 @@ export interface AgentTelemetryMetrics {
     totalBytes: number;
     usedBytes: number;
     freeBytes: number;
-    utilizationPercent: number;
+    utilizationPercent: number | null;
     provenance: EpistemicProvenance;
   };
   process: {

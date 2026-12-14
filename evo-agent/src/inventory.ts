@@ -6,6 +6,7 @@
 // ============================================================================
 
 import { execFile } from 'child_process';
+import { createHash } from 'node:crypto';
 import {
   AgentMachineInventoryResponse,
   WindowsProcessorInventory,
@@ -29,6 +30,7 @@ $ErrorActionPreference = 'Stop'
 $proc = Get-CimInstance Win32_Processor | Select-Object -First 1
 $board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
 $bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
+$csProduct = Get-CimInstance Win32_ComputerSystemProduct | Select-Object -First 1
 $memModules = Get-CimInstance Win32_PhysicalMemory
 $gpus = Get-CimInstance Win32_VideoController
 $disks = Get-CimInstance Win32_DiskDrive
@@ -62,7 +64,12 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       Manufacturer = $bios.Manufacturer
       SMBIOSBIOSVersion = $bios.SMBIOSBIOSVersion
       ReleaseDate = $bios.ReleaseDate
+      SerialNumber = $bios.SerialNumber
     }
+  } else { $null }
+
+  ComputerSystemProduct = if ($csProduct) {
+    [PSCustomObject]@{ UUID = $csProduct.UUID }
   } else { $null }
 
   PhysicalMemory = @($memModules | ForEach-Object {
@@ -116,6 +123,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       LastBootUpTime = $os.LastBootUpTime
       TotalVisibleMemorySize = $os.TotalVisibleMemorySize
       FreePhysicalMemory = $os.FreePhysicalMemory
+      CSName = $os.CSName
     }
   } else { $null }
 } | ConvertTo-Json -Depth 5 -Compress
@@ -190,7 +198,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
   /**
    * Transforms raw WMI/CIM objects into the strictly typed AgentMachineInventoryResponse.
    * Adheres to all EPISTEMIC INTEGRITY RULES:
-   * - No PSU derivation (remains UNKNOWN 0W)
+   * - No PSU derivation (remains UNKNOWN (sin vatiaje))
    * - No Case derivation (remains UNKNOWN)
    * - No Cooler derivation (remains UNKNOWN)
    * - No Fans derivation (remains UNKNOWN)
@@ -214,9 +222,35 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
     return clean && clean !== 'Default string' && clean.toUpperCase() !== 'UNKNOWN' ? clean : null;
   }
 
+  private static usableHostSecret(value: unknown): value is string {
+    if (typeof value !== 'string') return false;
+    const clean = value.trim();
+    if (!clean) return false;
+    const compact = clean.replace(/[^0-9a-z]/gi, '');
+    return !/^(0+|f+)$/i.test(compact)
+      && !/^03000200040005000006000700080009$/i.test(compact)
+      && !/default|string|filled|oem|unknown|none|systemserial|chassis/i.test(clean);
+  }
+
   private transformRawWmiToMachine(raw: any): AgentMachineInventoryResponse {
     const timestamp = new Date().toISOString();
-    const machineId = `MCH-WIN-AGENT-${Date.now()}`;
+    const uuid = raw.ComputerSystemProduct?.UUID;
+    const biosSerial = raw.BIOS?.SerialNumber;
+    const boardSerial = raw.BaseBoard?.SerialNumber;
+    const identitySource = WindowsInventoryCollector.usableHostSecret(uuid)
+      ? { kind: 'CIM_PRODUCT_UUID', value: String(uuid).trim().toUpperCase(), stable: true }
+      : WindowsInventoryCollector.usableHostSecret(biosSerial)
+      ? { kind: 'CIM_BIOS_SERIAL', value: String(biosSerial).trim().toUpperCase(), stable: true }
+      : WindowsInventoryCollector.usableHostSecret(boardSerial)
+      ? { kind: 'CIM_BASEBOARD_SERIAL', value: String(boardSerial).trim().toUpperCase(), stable: true }
+      : {
+          kind: 'CIM_PLATFORM_FALLBACK',
+          value: [raw.BaseBoard?.Manufacturer, raw.BaseBoard?.Product, raw.Processor?.Name, raw.OperatingSystem?.CSName]
+            .map(value => String(value || 'UNKNOWN').trim().toUpperCase()).join('|'),
+          stable: false,
+        };
+    // Never expose UUID/serial in URLs, DOM IDs or persistence keys.
+    const machineId = `MCH-WIN-${createHash('sha256').update(identitySource.value).digest('hex').slice(0, 16)}`;
 
     // 1. CPU (Win32_Processor)
     const rawCpu = raw.Processor || {};
@@ -413,7 +447,7 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       name: WindowsInventoryCollector.textOrNull(n.Name),
       adapterType: (n.AdapterType || '').trim() || undefined,
       netConnectionID: (n.NetConnectionID || '').trim() || undefined,
-      speedBps: WindowsInventoryCollector.nonNegativeNumberOrNull(n.Speed),
+      speedBps: WindowsInventoryCollector.positiveNumberOrNull(n.Speed),
       provenance: WindowsInventoryCollector.textOrNull(n.Name) ? 'SYSTEM_REPORTED' : 'UNKNOWN',
     }));
 
@@ -444,8 +478,10 @@ $os = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
       protocol: 'EVO_LOCAL_AGENT_V1',
       source: 'WINDOWS_CIM_WMI_DIRECT',
       overallProvenance: 'SYSTEM_REPORTED',
+      provenance: 'AGENT_REPORTED',
       timestamp,
       machineId,
+      machineIdentity: { kind: identitySource.kind, stable: identitySource.stable, provenance: 'SYSTEM_REPORTED' },
       alias,
 
       cpu: cpuInventory,

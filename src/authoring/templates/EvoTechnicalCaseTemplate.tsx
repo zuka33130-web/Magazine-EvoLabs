@@ -13,6 +13,7 @@ import { CaseSchema } from '../schema';
 import { EvoEvidenceResultTemplate } from './EvoEvidenceResultTemplate';
 
 interface EvoTechnicalCaseTemplateProps {
+  onOpenEvidenceWorkspace?: () => void;
   caseObj: CaseSchema;
   onResolveCase?: () => void;
 }
@@ -20,11 +21,13 @@ interface EvoTechnicalCaseTemplateProps {
 export const EvoTechnicalCaseTemplate: React.FC<EvoTechnicalCaseTemplateProps> = ({
   caseObj,
   onResolveCase,
+  onOpenEvidenceWorkspace,
 }) => {
   const [unlockedEvidenceIds, setUnlockedEvidenceIds] = useState<Set<string>>(new Set());
   const [selectedHypothesisId, setSelectedHypothesisId] = useState<string | null>(null);
   const [isEvaluated, setIsEvaluated] = useState<boolean>(false);
 
+  const isExample = caseObj.origin === 'TEMPLATE_EXAMPLE';
   const selectedHypothesis = caseObj.hypotheses.find((h) => h.id === selectedHypothesisId);
   const isCorrect = selectedHypothesis?.isCorrectCause ?? false;
 
@@ -54,6 +57,7 @@ export const EvoTechnicalCaseTemplate: React.FC<EvoTechnicalCaseTemplateProps> =
           <span className="text-[10px] font-mono text-zinc-500">v{caseObj.version}</span>
         </div>
 
+        {isExample && <div className="w-fit rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold text-amber-300">EXPEDIENTE FICTICIO · DATOS SIMULATED</div>}
         <h2 className="text-2xl font-black text-white font-mono">{caseObj.title}</h2>
         <p className="text-xs text-zinc-300 italic">{caseObj.scenario}</p>
 
@@ -100,7 +104,7 @@ export const EvoTechnicalCaseTemplate: React.FC<EvoTechnicalCaseTemplateProps> =
                       onClick={() => handleExecuteAction(act.id, act.unlockedEvidenceId)}
                       className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-cyan-300 font-mono text-xs font-bold transition-colors cursor-pointer"
                     >
-                      Ejecutar Prueba
+                      {isExample ? 'Revelar dato simulado' : 'Ejecutar prueba'}
                     </button>
                   )}
                 </div>
@@ -183,7 +187,7 @@ export const EvoTechnicalCaseTemplate: React.FC<EvoTechnicalCaseTemplateProps> =
           >
             <div className="flex items-center gap-2 font-bold uppercase font-mono">
               {isCorrect ? <ShieldCheck className="w-4 h-4 text-emerald-400" /> : <AlertTriangle className="w-4 h-4 text-amber-400" />}
-              {isCorrect ? 'Causa Raíz Verificada con Evidencia' : 'Hipótesis Refutada'}
+              {isCorrect ? (isExample ? 'Hipótesis compatible con el escenario simulado' : 'Hipótesis sustentada por la evidencia disponible') : 'Hipótesis Refutada'}
             </div>
             <p className="font-sans leading-relaxed text-zinc-200">
               {isCorrect ? caseObj.resolutionDiagnosis.technicalJustification : selectedHypothesis.refutationExplanation}
@@ -212,10 +216,10 @@ export const EvoTechnicalCaseTemplate: React.FC<EvoTechnicalCaseTemplateProps> =
       {isEvaluated && isCorrect && caseObj.evidenceGenerated.length > 0 && (
         <div className="pt-4 border-t border-zinc-800">
           <h3 className="text-sm font-bold text-emerald-400 font-mono uppercase tracking-wider">
-            Evidencia Pericial Generada
+            {isExample ? 'Artefacto didáctico simulado · no pericial' : 'Resultado de la resolución'}
           </h3>
           {caseObj.evidenceGenerated.map((ev) => (
-            <EvoEvidenceResultTemplate key={ev.id} evidence={ev} />
+            <EvoEvidenceResultTemplate key={ev.id} evidence={ev} onOpenEvidenceWorkspace={onOpenEvidenceWorkspace} />
           ))}
         </div>
       )}

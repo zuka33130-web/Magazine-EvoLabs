@@ -3,7 +3,7 @@
 // Rule: "MODELO NO ENCONTRADO // NO SE ADIVINA. SE INVESTIGA."
 // ============================================================================
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Search,
@@ -36,6 +36,7 @@ import {
   StructuredExtractionResult,
   DisambiguationOption,
 } from '../services/hardwareDiscovery';
+import { useEvoDialogA11y } from '../../system/useEvoDialogA11y';
 
 interface EvoHardwareDiscoveryModalProps {
   isOpen: boolean;
@@ -52,9 +53,9 @@ const EXAMPLE_QUERIES = [
   { label: 'GV-N5070GAMING OC-12GD (RTX 5070)', query: 'GV-N5070GAMING OC-12GD', category: 'gpu' },
   { label: 'DeepCool AK620 Digital', query: 'DeepCool AK620 Digital', category: 'cooling' },
   { label: 'AMD Ryzen 7 9800X3D', query: 'AMD Ryzen 7 9800X3D', category: 'cpu' },
-  { label: 'Crucial T700 CT2000T700SSD3', query: 'Crucial T700 CT2000T700SSD3', category: 'storage' },
+  { label: 'Crucial T700 CT1000T700SSD3', query: 'Crucial T700 CT1000T700SSD3', category: 'storage' },
   { label: 'B760M ASUS (Múltiples modelos)', query: 'B760M ASUS', category: 'motherboard' },
-  { label: 'RTX 5070 (Familia con variantes)', query: 'RTX 5070', category: 'gpu' },
+  { label: 'RTX 5070 (Snapshot local)', query: 'RTX 5070', category: 'gpu' },
 ];
 
 export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps> = ({
@@ -80,6 +81,10 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
       setQuery(initialQuery);
     }
   }, [initialQuery]);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isOpen, onClose, dialogRef, closeButtonRef);
 
   if (!isOpen) return null;
 
@@ -143,21 +148,21 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
   const extracted = result?.extractedResult;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in select-none font-mono-tech">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Investigación de componente de hardware" tabIndex={-1} className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in select-none font-mono-tech">
       <div className="w-full max-w-4xl max-h-[92vh] rounded-3xl border border-zinc-700 bg-[#0a0d14] shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-800 bg-[#07090f] flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.25)]">
-              <Globe className="w-5 h-5 animate-spin-slow" />
+              <Database className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-widest block">
-                  HARDWARE DISCOVERY ENGINE // EXTRACTOR DE ESPECIFICACIONES OFICIALES
+                  HARDWARE CATALOG LOOKUP // SNAPSHOT LOCAL + FICHAS USER_ENTERED
                 </span>
                 <span className="px-2 py-0.2 rounded text-[9px] font-black bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  TIER 1 PRIMARY
+                  SIN RASTREO WEB
                 </span>
               </div>
               <h2 className="font-display font-black text-white text-base sm:text-lg tracking-tight uppercase">
@@ -167,7 +172,9 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
+            aria-label="Cerrar"
             onClick={onClose}
             className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer transition-colors"
           >
@@ -189,6 +196,19 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
               />
               <Search className="w-5 h-5 text-zinc-400 absolute left-3.5 top-3.5" />
             </div>
+            <label className="sr-only" htmlFor="discovery-category">Categoría de búsqueda</label>
+            <select
+              id="discovery-category"
+              aria-label="Categoría de búsqueda"
+              value={selectedCategory}
+              onChange={(event) => setSelectedCategory(event.target.value as SubsystemType | 'all')}
+              className="px-3 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs font-bold outline-none focus:border-cyan-400"
+            >
+              <option value="all">TODAS LAS CATEGORÍAS</option>
+              {(['motherboard', 'cpu', 'ram', 'gpu', 'storage', 'psu', 'cooling', 'case', 'fans', 'expansion', 'peripherals'] as SubsystemType[]).map(category => (
+                <option key={category} value={category}>{category.toUpperCase()}</option>
+              ))}
+            </select>
 
             <button
               type="button"
@@ -199,12 +219,12 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
               {isSearching ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>BUSCANDO EN TIERS OFICIALES...</span>
+                  <span>CONSULTANDO CATÁLOGO LOCAL...</span>
                 </>
               ) : (
                 <>
                   <Globe className="w-4 h-4" />
-                  <span>BUSCAR MODELO EN INTERNET</span>
+                  <span>BUSCAR EN CATÁLOGO LOCAL</span>
                 </>
               )}
             </button>
@@ -246,7 +266,7 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                   EL CATÁLOGO EVO NUNCA DEBE SER UN LÍMITE
                 </h3>
                 <p className="text-xs text-zinc-400 font-sans-editorial leading-relaxed">
-                  Cualquier placa base, procesador, placa de video, memoria RAM, SSD o disipador del mundo real puede incorporarse al laboratorio. EVO rastrea el sitio oficial del fabricante, extrae los parámetros físicos reales y te los presenta para verificación.
+                  EVO busca identidades completas en su snapshot local. No ejecuta scraping ni verificación web en vivo. Si no hay coincidencia, podés crear una ficha manual USER_ENTERED y completar sólo datos respaldados por tu manual o etiqueta.
                 </p>
               </div>
               <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] text-amber-400 text-left space-y-1">
@@ -255,7 +275,7 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                   REGLA EPISTÉMICA FUNDACIONAL:
                 </div>
                 <div className="text-zinc-400">
-                  Prohibido inventar o estimar datos por similitud. Si el fabricante no publica un dato específico, EVO lo marca explícitamente como <strong className="text-amber-300">UNKNOWN</strong> para que vos lo confirmes con el manual o la caja física.
+                  Prohibido inventar o estimar datos por similitud. Si el snapshot o tu documentación no acredita un dato, EVO lo mantiene como <strong className="text-amber-300">UNKNOWN</strong> para que vos lo confirmes con el manual o la caja física.
                 </div>
               </div>
             </div>
@@ -321,6 +341,33 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
             </div>
           )}
 
+          {result && !result.success && !result.needsDisambiguation && (
+            <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/40 space-y-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-2">
+                  <h3 className="font-bold text-amber-300 text-sm uppercase">SIN COINCIDENCIA COMPLETA · VERIFICACIÓN WEB NO EJECUTADA</h3>
+                  {result.validationWarnings.map((warning, index) => <p key={index} className="text-xs text-zinc-300">{warning}</p>)}
+                  <p className="text-xs text-zinc-400">No se creó una ficha con datos inferidos. Para incorporarla manualmente, elegí una categoría específica y cargá sólo valores documentados.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={selectedCategory === 'all'}
+                onClick={() => {
+                  if (selectedCategory === 'all') return;
+                  const draft = HardwareDiscoveryProvider.createManualDraft({ rawInput: query, categoryHint: selectedCategory }, selectedCategory);
+                  setResult({ ...result, success: true, extractedResult: draft });
+                  setEditedSpecs({ ...draft.specifications });
+                  setActiveTab('review');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-black text-xs uppercase cursor-pointer disabled:cursor-not-allowed"
+              >
+                {selectedCategory === 'all' ? 'SELECCIONÁ UNA CATEGORÍA PARA FICHA MANUAL' : `CREAR FICHA MANUAL USER_ENTERED (${selectedCategory.toUpperCase()})`}
+              </button>
+            </div>
+          )}
+
           {/* STRUCTURED REVIEW STEP */}
           {extracted && (
             <div className="space-y-6 animate-in fade-in duration-200">
@@ -331,10 +378,10 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                     <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
                     <div>
                       <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">
-                        INCORPORACIÓN EXITOSA AL CATÁLOGO
+                        {committedComponent.id === extracted.sourceComponentId ? 'MODELO EXISTENTE REUTILIZADO · SIN DUPLICAR' : 'REGISTRO USER_ENTERED GUARDADO · NO VERIFICADO EN VIVO'}
                       </span>
                       <h3 className="font-bold text-white text-sm">
-                        {committedComponent.model} ha sido indexado permanentemente.
+                        {committedComponent.id === extracted.sourceComponentId ? `${committedComponent.model} ya existía en el snapshot local.` : `${committedComponent.model} quedó guardado como COMMUNITY / USER_ENTERED; no reemplaza la ficha base.`}
                       </h3>
                     </div>
                   </div>
@@ -359,10 +406,10 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-[10px] font-black text-cyan-400 uppercase tracking-wider">
-                          EXTRACCIÓN COMPLETADA // REVISIÓN DEL TÉCNICO
+                          {extracted.recordOrigin === 'USER_ENTERED_MANUAL_DRAFT' ? 'BORRADOR MANUAL USER_ENTERED // SIN FUENTE WEB' : 'SNAPSHOT LOCAL // REVALIDACIÓN EN VIVO NO EJECUTADA'}
                         </span>
-                        <span className="px-2 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                          CONFIANZA {extracted.confidencePct}%
+                        <span className="px-2 py-0.5 rounded text-[9px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                          {extracted.recordOrigin === 'USER_ENTERED_MANUAL_DRAFT' ? 'CONFIANZA UNKNOWN · MANUAL' : `SNAPSHOT ${extracted.catalogConfidencePct ?? 'UNKNOWN'}% · NO ES CERTEZA ACTUAL`}
                         </span>
                       </div>
                       <h3 className="font-bold text-white text-sm">
@@ -377,7 +424,7 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                     className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all shrink-0"
                   >
                     <Check className="w-4 h-4" />
-                    <span>INCORPORAR AL CATÁLOGO EVO</span>
+                    <span>{extracted.sourceComponentId ? 'GUARDAR CAMBIOS COMO USER RECORD' : 'GUARDAR FICHA USER_ENTERED'}</span>
                   </button>
                 </div>
               )}
@@ -387,13 +434,16 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-zinc-300 flex items-center gap-1.5 uppercase">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    FUENTE OFICIAL VERIFICADA
+                    REFERENCIA DECLARADA EN SNAPSHOT · NO REVALIDADA EN VIVO
                   </span>
                   <span className="text-[10px] text-zinc-500 font-mono">
-                    FECHA: {extracted.verifiedSources[0]?.verifiedAt || '2026-09-24'}
+                    SNAPSHOT: {extracted.verifiedSources[0]?.catalogRetrievedAt || extracted.catalogRetrievedAt || 'UNKNOWN'}
                   </span>
                 </div>
 
+                {extracted.verifiedSources.length === 0 && (
+                  <p className="text-xs text-amber-300">Sin URL primaria estructurada. Fetch en vivo: NO EJECUTADO. No se generó ninguna URL de búsqueda sustituta.</p>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   {extracted.verifiedSources.map((s, idx) => (
                     <a
@@ -431,7 +481,7 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
 
                 {extracted.partNumber && (
                   <div className="flex items-center gap-2 pt-1 text-xs">
-                    <span className="text-zinc-500">PART NUMBER CERTIFICADO:</span>
+                    <span className="text-zinc-500">PART NUMBER DECLARADO EN REGISTRO:</span>
                     <span className="font-mono font-bold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/30">
                       {extracted.partNumber}
                     </span>
@@ -487,7 +537,7 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                         <span className="px-1.5 py-0.2 bg-amber-500/20 text-amber-300 rounded font-bold">
                           UNKNOWN
                         </span>{' '}
-                        no pudieron certificarse en la ficha primaria. Podés editarlos manualmente haciendo clic en las casillas si tenés el manual o la caja física.
+                        no están acreditados en este registro. Podés editarlos manualmente haciendo clic en las casillas si tenés el manual o la caja física.
                       </div>
                     </div>
                   )}
@@ -515,15 +565,15 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
                                 UNKNOWN
                               </span>
                             ) : (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                                VERIFICADO
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
+                                {extracted.recordOrigin === 'USER_ENTERED_MANUAL_DRAFT' ? 'USER_ENTERED' : 'CATÁLOGO LOCAL'}
                               </span>
                             )}
                           </div>
 
                           <input
                             type="text"
-                            value={val || ''}
+                            value={val === null || val === undefined ? '' : typeof val === 'object' ? JSON.stringify(val) : String(val)}
                             onChange={(e) =>
                               setEditedSpecs({
                                 ...editedSpecs,
@@ -593,8 +643,8 @@ export const EvoHardwareDiscoveryModal: React.FC<EvoHardwareDiscoveryModalProps>
         {/* Footer */}
         <div className="p-4 border-t border-zinc-800 bg-[#07090f] flex items-center justify-between text-xs">
           <div className="flex items-center gap-2 text-zinc-500">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>DISCOVERY ENGINE OPERATIVO // NINGÚN HARDWARE REAL QUEDA FUERA</span>
+            <span className="w-2 h-2 rounded-full bg-cyan-400" />
+            <span>LOOKUP LOCAL OPERATIVO // SIN FETCH WEB // UNKNOWN NUNCA SE COMPLETA POR SIMILITUD</span>
           </div>
 
           <button

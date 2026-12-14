@@ -19,7 +19,7 @@ export interface TomeDetailCurriculumItem {
 export const TOME_DETAILED_CURRICULUM: Record<string, TomeDetailCurriculumItem> = {
   '01': {
     number: '01',
-    level: 'NIVEL 1: HARDWARE Y SILICIO',
+    level: 'NIVEL 1: CONOCER LA PC',
     targetAudience: 'Entusiastas, armadores y técnicos que quieren dejar de ver componentes aislados y empezar a entender el sistema completo desde sus límites físicos.',
     whatYouWillLearn: [
       'Topología de silicio: comunicación entre CPU, IMC, buses PCIe 5.0 y memoria.',
@@ -67,7 +67,7 @@ export const TOME_DETAILED_CURRICULUM: Record<string, TomeDetailCurriculumItem> 
   },
   '02': {
     number: '02',
-    level: 'NIVEL 2: WINDOWS Y KERNEL',
+    level: 'NIVEL 2: ENTENDER WINDOWS Y EL ARRANQUE',
     targetAudience: 'Diagnosticadores avanzados, administradores de sistemas y técnicos que necesitan auditar el sistema operativo a nivel Ring 0 sin scripts mágicos.',
     whatYouWillLearn: [
       'Arquitectura profunda del Kernel NT (ntoskrnl.exe, HAL.dll, ntdll.dll).',
@@ -313,7 +313,7 @@ export const TOME_DETAILED_CURRICULUM: Record<string, TomeDetailCurriculumItem> 
   },
   '08': {
     number: '08',
-    level: 'NIVEL 2: WINDOWS Y KERNEL',
+    level: 'NIVEL 2: ENTENDER WINDOWS Y EL ARRANQUE',
     targetAudience: 'Técnicos de reparación, soporte y diagnosticadores que quieren erradicar las horas perdidas intentando encender un equipo.',
     whatYouWillLearn: [
       'La secuencia cronológica de encendido: Power Good, POST, UEFI y Hand-off al SO.',
@@ -354,7 +354,7 @@ export const TOME_DETAILED_CURRICULUM: Record<string, TomeDetailCurriculumItem> 
   },
   '09': {
     number: '09',
-    level: 'NIVEL 6: SISTEMAS Y KERNEL',
+    level: 'NIVEL 6: CÓDIGO, DESARROLLO E INTELIGENCIA ARTIFICIAL',
     targetAudience: 'Técnicos y profesionales que quieren dar el salto hacia la automatización, desarrollo de scripts y creación de herramientas propias.',
     whatYouWillLearn: [
       'Lógica algorítmica estructurada y representación de datos en memoria.',
@@ -391,7 +391,7 @@ export const TOME_DETAILED_CURRICULUM: Record<string, TomeDetailCurriculumItem> 
   },
   '10': {
     number: '10',
-    level: 'NIVEL 6: SISTEMAS Y KERNEL',
+    level: 'NIVEL 6: CÓDIGO, DESARROLLO E INTELIGENCIA ARTIFICIAL',
     targetAudience: 'Técnicos, ingenieros y creadores que quieren usar modelos de lenguaje como herramientas de precisión sin alucinaciones.',
     whatYouWillLearn: [
       'Ingeniería de contexto: cómo los LLMs procesan instrucciones y tokens.',

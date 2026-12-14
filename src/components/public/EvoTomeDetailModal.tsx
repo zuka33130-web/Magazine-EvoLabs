@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   X,
   BookOpen,
@@ -16,10 +16,12 @@ import {
   Target,
   FileCheck,
 } from 'lucide-react';
+import { EvoTomeKeyArt } from '../system/EvoTomeKeyArt';
 import { EvoTomeExpandedItem } from '../../data/evoTomesExpandedData';
 import { TOME_DETAILED_CURRICULUM } from '../../data/tomeDetailedCurriculum';
 import { EVO_MASTER_TOOLS_CATALOG, EvoToolDefinition } from '../../data/evoToolsData';
 import { getTomeById } from '../../data/evoCatalog';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 
 interface EvoTomeDetailModalProps {
   tome: EvoTomeExpandedItem;
@@ -34,6 +36,9 @@ export const EvoTomeDetailModal: React.FC<EvoTomeDetailModalProps> = ({
   onOpenTomo,
   onOpenSample,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(true, onClose, dialogRef, closeButtonRef);
   const curriculum = TOME_DETAILED_CURRICULUM[tome.number];
   const canonical = getTomeById(tome.number);
 
@@ -59,7 +64,7 @@ export const EvoTomeDetailModal: React.FC<EvoTomeDetailModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Ficha pedagógica Tomo ${tome.number}`} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
       <div className="max-w-4xl w-full rounded-2xl bg-[#090b10] border border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] font-mono-tech">
         {/* 1. MODAL TOP HEADER */}
         <div className="flex items-center justify-between px-5 sm:px-6 py-3.5 border-b border-zinc-800/80 bg-zinc-950/80 shrink-0">
@@ -77,7 +82,9 @@ export const EvoTomeDetailModal: React.FC<EvoTomeDetailModalProps> = ({
             </span>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
+            aria-label="Cerrar ficha pedagógica"
             onClick={onClose}
             className="p-1.5 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer border border-zinc-800"
             title="Cerrar ficha"
@@ -122,16 +129,7 @@ export const EvoTomeDetailModal: React.FC<EvoTomeDetailModalProps> = ({
           <div className="flex flex-col sm:flex-row gap-5 items-start bg-zinc-950/60 p-4 sm:p-5 rounded-xl border border-zinc-850">
             {/* Thumbnail Portada Vertical */}
             <div className="w-24 sm:w-28 h-36 sm:h-40 rounded-xl overflow-hidden bg-black border border-zinc-800 shrink-0 relative shadow-lg mx-auto sm:mx-0">
-              <img
-                src={tome.coverImage}
-                alt={tome.title}
-                className="w-full h-full object-contain bg-zinc-950"
-              />
-              {tome.number !== '02' && (
-              <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/85 text-[9px] font-mono-tech font-black text-amber-400 border border-amber-400/30">
-                TOMO {tome.number}
-              </span>
-              )}
+              <EvoTomeKeyArt tomeNumber={tome.number} showTitle={false} className="h-full w-full rounded-none border-0 shadow-none" />
             </div>
 
             {/* Ficha Resumen */}

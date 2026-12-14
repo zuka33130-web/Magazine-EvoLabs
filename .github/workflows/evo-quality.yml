@@ -1,0 +1,102 @@
+name: EVO LABS · 14 controles de integridad
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evo-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  DISABLE_HMR: true
+
+jobs:
+  integrity:
+    name: Verificación reproducible (Linux / contratos y navegador)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout con historial (baseline inmutable de Tomo 03)
+        uses: actions/checkout@v4
+        with:
+          # evo-tomo03-professional.test.ts compara módulos intactos contra 11bc22b.
+          fetch-depth: 0
+
+      - name: Node.js 22 + dependencias bloqueadas
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar sin mutar package-lock.json
+        run: npm ci
+
+      - name: '[01/14] TypeScript de aplicación, API y currículo'
+        run: npm run lint
+
+      - name: '[02/14] TypeScript estricto de EVO Local Agent'
+        run: npm run evo:agent:typecheck
+
+      - name: '[03/14] Build portable Vite y espejo build/'
+        run: npm run build
+
+      - name: '[04/14] Smoke Express de producción y fallos cerrados sin secretos'
+        run: npm run evo:production:smoke
+
+      - name: '[05/14] Adaptador serverless: HTTP, SPA, Archivo y guards fail-closed'
+        run: npm run evo:serverless:smoke
+
+      - name: '[06/14] Integridad SHA-256 de Archivo y Reserva'
+        run: npm run evo:archive:verify
+
+      - name: '[07/14] Regresión estructural, sintaxis y Magazine'
+        run: npm run evo:regression
+
+      - name: '[08/14] Currículo, Authoring, exámenes y Tomo 03 profesional'
+        run: npm run evo:education
+
+      - name: '[09/14] DataCore, procedencia, replay, agente V2 y adaptadores (79 pruebas)'
+        run: npm run evo:data-core
+
+      - name: '[10/14] Evidencia temporal A–D, journal y state machines de servicios'
+        run: npm run evo:evidence
+
+      - name: '[11/14] Contratos de comercio y webhook sin credenciales reales'
+        run: npm run evo:payments
+
+      - name: '[12/14] Procesos HTTP reales: web fail-closed, pairing, auth y plataforma'
+        run: npm run evo:verify
+
+      - name: '[13/14] Chromium real: hardware, EOE/DataCore y micro-experimentos reversibles'
+        env:
+          EOE_BROWSER_OUTPUT: ${{ runner.temp }}/evo-eoe-browser
+          EVO_SERVICES_BROWSER_OUTPUT: ${{ runner.temp }}/evo-services-browser
+        run: |
+          npx playwright install --with-deps chromium
+          npm run evo:browser
+
+      - name: '[14/14] Inventario funcional, imports, bindings, duplicados y drift estable'
+        run: npm run evo:inventory:check
+
+      - name: Publicar artefactos TEST de navegador únicamente ante fallo
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evo-browser-failure-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/evo-eoe-browser/
+            ${{ runner.temp }}/evo-services-browser/
+          if-no-files-found: ignore
+          retention-days: 7
+
+# Alcance: ubuntu-latest verifica software, fixtures sintéticos y Chromium. No
+# acredita hardware físico Windows, sensores, ETW, PresentMon, CapFrameX ni LDAT.
+# Esa certificación requiere ejecutar `npm run evo:verify` y el protocolo físico
+# documentado en una PC Windows identificada; hasta entonces permanece false.

@@ -67,6 +67,7 @@ import {
 } from '../types';
 import { DeterministicCompatibilityEngine } from '../services/compatibilityEngine';
 import { HardwareCatalogProvider, HardwareComponent } from '../services/hardwareCatalog';
+import { assembleMachineFromBuilder, declaredRamModuleQuantity } from '../services/builderMachineFactory';
 import { MachineCompletenessEngine } from '../services/machineCompletenessEngine';
 import { PRESET_WORKLOAD_TARGETS, WorkloadEngine } from '../services/workloadEngine';
 import { EvoHardwareDiscoveryModal } from '../components/EvoHardwareDiscoveryModal';
@@ -77,6 +78,7 @@ import { EvoImpactAnalysisModal } from '../components/EvoImpactAnalysisModal';
 import { EvoCompatibilityGraphModal } from '../components/EvoCompatibilityGraphModal';
 import { EvoWorkloadTargetSelector } from '../components/EvoWorkloadTargetSelector';
 import { EvoBudgetProfileBar } from '../components/EvoBudgetProfileBar';
+import { isKnownBuildPrice, summarizeBuildCosts, type BuildCostSubtotal } from '../services/buildCostSummary';
 
 interface EvoLabCoreBuildViewProps {
   machine: Machine;
@@ -314,18 +316,11 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
     selectedPeripherals,
   ]);
 
-  // Cost calculations (Total vs Owned vs To Buy)
-  const totalBuildCostUsd = useMemo(() => {
-    return allSelectedList.reduce((sum, item) => sum + (item.estimatedPriceUsd || 0), 0);
-  }, [allSelectedList]);
-
-  const ownedCostUsd = useMemo(() => {
-    return allSelectedList
-      .filter((item) => item.ownershipState === 'OWNED')
-      .reduce((sum, item) => sum + (item.estimatedPriceUsd || 0), 0);
-  }, [allSelectedList]);
-
-  const toBuyCostUsd = Math.max(0, totalBuildCostUsd - ownedCostUsd);
+  // Procedencia financiera: precio ausente nunca se acumula como cero.
+  const buildCosts = useMemo(() => summarizeBuildCosts(allSelectedList), [allSelectedList]);
+  const formatUsdCost = (cost: BuildCostSubtotal) => cost.valueUsd === null
+    ? `UNKNOWN${cost.knownSubtotalUsd > 0 ? ` · subtotal conocido $${cost.knownSubtotalUsd} USD` : ''}`
+    : `$${cost.valueUsd} USD`;
 
   // Dynamic Candidate Compatibility
   const getCandidateCompatibility = (item: BuildComponentItem): { status: string; label: string } => {
@@ -336,10 +331,9 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
       if (mbSocket && cpuSocket && mbSocket.toUpperCase() !== cpuSocket.toUpperCase()) {
         return { status: 'INCOMPATIBLE', label: `Incompatible (${cpuSocket} ≠ ${mbSocket})` };
       }
-      if (/9800x3d|9950x|9900x/i.test(item.model) && /b650|x670/i.test(selectedMb.model)) {
-        return { status: 'COMPATIBLE_AFTER_BIOS_UPDATE', label: 'Requiere BIOS Update' };
-      }
-      return { status: 'COMPATIBLE', label: 'Socket Compatible' };
+      return mbSocket && cpuSocket
+        ? { status: 'UNKNOWN', label: 'Socket coincide · BIOS/CSL UNKNOWN' }
+        : { status: 'UNKNOWN', label: 'Socket UNKNOWN' };
     }
 
     // 2. CPU selected first -> check socket on Motherboard
@@ -349,7 +343,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
       if (cpuSocket && mbSocket && cpuSocket.toUpperCase() !== mbSocket.toUpperCase()) {
         return { status: 'INCOMPATIBLE', label: `Socket Incompatible (${mbSocket} ≠ ${cpuSocket})` };
       }
-      return { status: 'COMPATIBLE', label: 'Socket Compatible' };
+      return cpuSocket && mbSocket ? { status: 'UNKNOWN', label: 'Socket coincide · BIOS/CSL UNKNOWN' } : { status: 'UNKNOWN', label: 'Socket UNKNOWN' };
     }
 
     // 3. Motherboard selected -> check RAM generation
@@ -360,7 +354,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
       const ramIsDdr4 = item.specsSummary.includes('DDR4');
       if (mbIsDdr5 && ramIsDdr4) return { status: 'INCOMPATIBLE', label: 'Incompatible (Placa DDR5 ≠ Módulo DDR4)' };
       if (mbIsDdr4 && ramIsDdr5) return { status: 'INCOMPATIBLE', label: 'Incompatible (Placa DDR4 ≠ Módulo DDR5)' };
-      return { status: 'COMPATIBLE', label: 'DDR Compatible' };
+      return (mbIsDdr5 && ramIsDdr5) || (mbIsDdr4 && ramIsDdr4) ? { status: 'COMPATIBLE', label: 'DDR coincide · QVL pendiente' } : { status: 'UNKNOWN', label: 'Generación DDR UNKNOWN' };
     }
 
     // 4. Case selected first -> check GPU length clearance
@@ -389,7 +383,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
       }
     }
 
-    return { status: 'COMPATIBLE', label: 'Compatible' };
+    return { status: 'UNKNOWN', label: 'Auditoría global pendiente' };
   };
 
   // Filtered available items for active step
@@ -630,94 +624,42 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
 
   // Save assembled PC to canonical Machine entity with Completeness Enforcement
   const handleSaveToMachine = () => {
-    // Enforcement: Check if ignition is allowed
+    // Enforcement: minimum parts and explicit conflicts for entering a VIRTUAL lab
     if (!completenessReport.isIgnitionAllowed) {
       const blockersText = completenessReport.ignitionBlockers.join(' • ');
       setIgnitionErrorAlert(
-        `BLOQUEO TÉCNICO DE ENCENDIDO: ${blockersText || 'La máquina carece de componentes indispensables.'}`
+        `BLOQUEO PARA INICIAR LABORATORIO VIRTUAL: ${blockersText || 'La máquina carece de componentes indispensables.'}`
       );
       return;
     }
 
-    const updated: Machine = {
-      ...machine,
-      alias: selectedCpu && selectedGpu ? `${selectedCpu.model} • ${selectedGpu.model}` : machine.alias,
-      machineType: archetype,
-      source: 'MANUAL_BUILD',
-      updatedAt: new Date().toISOString(),
-      overallProvenance: 'ESTIMATED',
-      budget,
-      workloadTargets: selectedWorkloads,
-      motherboard: {
-        ...machine.motherboard,
-        model: selectedMb?.model || machine.motherboard.model,
-        socket: (selectedMb?.specsSummary.match(/Socket\s*:\s*([\w\d-]+)/i) || [])[1] || machine.motherboard.socket,
-        replaceability: selectedMb?.replaceability || 'REPLACEABLE',
-        provenance: 'ESTIMATED',
+    const machineId = machine.machineKind === 'PHYSICAL'
+      ? `MCH-SIM-${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)}`
+      : machine.id;
+    const updated: Machine = assembleMachineFromBuilder({
+      machineId,
+      alias: selectedCpu ? `${selectedCpu.model} PC virtual` : machine.alias,
+      changed: {
+        motherboard: true, cpu: true, ram: true, gpu: true, storage: true,
+        psu: true, cooling: true, case: true, fans: true, expansion: true, peripherals: true,
       },
-      cpu: {
-        ...machine.cpu,
-        model: selectedCpu?.model || machine.cpu.model,
-        socket: (selectedCpu?.specsSummary.match(/Socket\s*:\s*([\w\d-]+)/i) || [])[1] || machine.cpu.socket,
-        cores: parseInt((selectedCpu?.specsSummary.match(/(\d+)\s*Cores/i) || [])[1] || '8', 10),
-        threads: parseInt((selectedCpu?.specsSummary.match(/(\d+)\s*Threads/i) || [])[1] || '16', 10),
-        tdpW: parseInt((selectedCpu?.specsSummary.match(/(\d+)\s*W\s*TDP/i) || [])[1] || '120', 10),
-        hasIGPU: !!(selectedCpu?.specsSummary.toLowerCase().includes('igpu') || selectedCpu?.specsSummary.toLowerCase().includes('uhd')),
-        replaceability: archetype === 'LAPTOP' ? 'SOLDERED' : selectedCpu?.replaceability || 'REPLACEABLE',
-        provenance: 'ESTIMATED',
-      },
-      ram: {
-        ...machine.ram,
-        type: selectedRam?.specsSummary.includes('DDR5') ? 'DDR5' : selectedRam?.specsSummary.includes('DDR4') ? 'DDR4' : machine.ram.type,
-        sizeGb: parseInt((selectedRam?.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '32', 10),
-        configuredSpeedMts: parseInt((selectedRam?.specsSummary.match(/(\d+)\s*MT\/s/i) || [])[1] || '6000', 10),
-        provenance: 'ESTIMATED',
-      },
-      gpu: {
-        ...machine.gpu,
-        model: selectedGpu?.model || (selectedCpu?.specsSummary.includes('iGPU') ? 'Gráficos Integrados de CPU' : machine.gpu.model),
-        vramGb: parseInt((selectedGpu?.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '0', 10),
-        powerW: parseInt((selectedGpu?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '0', 10),
-        isDedicated: !!selectedGpu,
-        provenance: 'ESTIMATED',
-      },
-      storage: {
-        ...machine.storage,
-        model: selectedStorage?.model || machine.storage.model,
-        capacityGb: parseInt((selectedStorage?.specsSummary.match(/(\d+)\s*TB/i) || [])[1] || '1', 10) * 1000,
-        type: selectedStorage?.specsSummary.includes('NVMe') ? 'NVMe M.2' : 'SATA SSD',
-        provenance: 'ESTIMATED',
-      },
-      psu: {
-        ...machine.psu,
-        wattageW: parseInt((selectedPsu?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || (archetype === 'LAPTOP' ? '180' : '750'), 10),
-        rating: selectedPsu?.specsSummary.match(/80\+\s*[\w]+/i)?.[0] || '80+ Gold',
-        replaceability: archetype === 'OEM_DESKTOP' ? 'PROPRIETARY' : 'REPLACEABLE',
-        provenance: 'ESTIMATED',
-      },
-      cooling: {
-        ...machine.cooling,
-        type: selectedCooling?.specsSummary.includes('Líquida') ? 'AIO Liquid 360mm' : 'Air Tower',
-        tdpCapacityW: parseInt((selectedCooling?.specsSummary.match(/(\d+)\s*W\s*TDP/i) || [])[1] || '245', 10),
-        provenance: 'ESTIMATED',
-      },
-      chassis: selectedCase
-        ? {
-            model: selectedCase.model,
-            formFactor: selectedCase.specsSummary.includes('Micro-ATX') ? 'Micro-ATX' : 'ATX',
-            gpuClearanceMm: parseInt((selectedCase.specsSummary.match(/Max\s*GPU\s*:\s*(\d+)\s*mm/i) || [])[1] || '360', 10),
-            coolerClearanceMm: parseInt((selectedCase.specsSummary.match(/Max\s*Cooler\s*CPU\s*:\s*(\d+)\s*mm/i) || [])[1] || '170', 10),
-            provenance: 'ESTIMATED',
-          }
-        : machine.chassis,
-      peripherals: {
-        ...machine.peripherals,
-        ...Object.fromEntries(
-          (Object.values(selectedPeripherals) as BuildComponentItem[]).map((p) => [p.subsystem, p.model])
-        ),
-      },
-      displayDetailed: displayDetails || machine.displayDetailed,
-    };
+      motherboard: selectedMb,
+      cpu: selectedCpu,
+      gpus: selectedGpu ? [selectedGpu] : [],
+      ramModules: selectedRam ? [{ item: selectedRam, quantity: declaredRamModuleQuantity(selectedRam) }] : [],
+      storageDrives: selectedStorage ? [selectedStorage] : [],
+      psu: selectedPsu,
+      cooling: selectedCooling,
+      caseItem: selectedCase,
+      fanItem: selectedFans,
+      fanQuantity: null,
+      bios: { version: '', releaseDate: '', uefiMode: null },
+      ethernetModel: '', wifiModel: '', audioModel: '', monitors: [], peripherals: selectedPeripherals,
+    });
+    updated.machineType = archetype;
+    updated.budget = budget;
+    updated.workloadTargets = selectedWorkloads;
+    if (displayDetails) updated.displayDetailed = displayDetails;
 
     if (onSaveMachine) {
       onSaveMachine(updated);
@@ -809,9 +751,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
       <EvoBudgetProfileBar
         budget={budget}
         onChangeBudget={setBudget}
-        totalBuildCostUsd={totalBuildCostUsd}
-        ownedCostUsd={ownedCostUsd}
-        toBuyCostUsd={toBuyCostUsd}
+        costs={buildCosts}
       />
 
       {/* TOP VIEW MODE TOGGLE: [TALLER DE COMPONENTES] vs [¿PARA QUÉ LA QUERÉS? (WORKLOADS)] */}
@@ -847,7 +787,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
         {/* Machine Completeness Badge */}
         <div className="flex items-center gap-2">
           <span className="text-[10px] text-zinc-500 font-mono uppercase hidden sm:inline">
-            INTEGRIDAD DE SILICIO:
+            COMPLETITUD DEL ENSAMBLE VIRTUAL:
           </span>
           <span
             className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider border ${
@@ -869,7 +809,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
           <div className="flex items-start gap-2.5">
             <XCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold text-xs uppercase block">ENCENDIDO RECHAZADO POR SEGURIDAD FÍSICA</span>
+              <span className="font-bold text-xs uppercase block">INICIO DEL LABORATORIO VIRTUAL BLOQUEADO</span>
               <p className="text-xs text-red-300/90 font-sans-editorial">{ignitionErrorAlert}</p>
             </div>
           </div>
@@ -1157,12 +1097,12 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
                                 </div>
                               </div>
 
-                              <span className="font-mono text-emerald-400 font-bold text-xs shrink-0">
+                              <span className="font-mono text-zinc-300 font-bold text-xs shrink-0">
                                 {isOwned
-                                  ? 'YA POSEÍDO ($0)'
-                                  : item.estimatedPriceUsd === 0
-                                  ? 'Sin costo'
-                                  : `$${item.estimatedPriceUsd}`}
+                                  ? 'YA POSEÍDO · SIN PRECIO DE COMPRA'
+                                  : isKnownBuildPrice(item.estimatedPriceUsd)
+                                  ? item.estimatedPriceUsd === 0 ? '$0 declarado · ref. local' : `$${item.estimatedPriceUsd} · ref. local`
+                                  : 'Precio UNKNOWN'}
                               </span>
                             </div>
 
@@ -1175,11 +1115,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={`px-2 py-0.5 rounded font-bold ${
-                                  candidate.status === 'INCOMPATIBLE'
-                                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                                    : candidate.status === 'COMPATIBLE_AFTER_BIOS_UPDATE'
-                                    ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                    : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                  candidate.status === 'INCOMPATIBLE' ? 'bg-red-500/20 text-red-400 border border-red-500/30' : candidate.status === 'COMPATIBLE' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                                 }`}
                               >
                                 {candidate.label}
@@ -1268,28 +1204,28 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
                 <div className="p-3 rounded-xl bg-black/40 border border-zinc-800 space-y-1.5 text-xs">
                   <div className="flex justify-between text-zinc-400">
                     <span>Costo Total Máquina:</span>
-                    <span className="font-mono text-zinc-300">${totalBuildCostUsd} USD</span>
+                    <span className="font-mono text-zinc-300">{formatUsdCost(buildCosts.total)}</span>
                   </div>
-                  {ownedCostUsd > 0 && (
-                    <div className="flex justify-between text-emerald-400">
+                  {(buildCosts.owned.valueUsd === null ? buildCosts.owned.itemCount > 0 : buildCosts.owned.valueUsd > 0) && (
+                    <div className="flex justify-between gap-3 text-emerald-400">
                       <span>Piezas que ya tenés:</span>
-                      <span className="font-mono">-${ownedCostUsd} USD</span>
+                      <span className="font-mono text-right">{formatUsdCost(buildCosts.owned)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-white font-bold pt-1 border-t border-zinc-900">
                     <span>A Comprar Real:</span>
-                    <span className="text-purple-300 font-mono text-sm">${toBuyCostUsd} USD</span>
+                    <span className="text-purple-300 font-mono text-sm text-right">{formatUsdCost(buildCosts.toBuy)}</span>
                   </div>
                   <div className="flex justify-between text-zinc-400 pt-1 border-t border-zinc-900">
-                    <span>Consumo Pico Estimado:</span>
+                    <span>Suma Nominal Catálogo:</span>
                     <span className="font-bold text-amber-400 font-mono">
-                      ~{compatibility.totalPowerDrawW}W
+                      {compatibility.totalPowerDrawW === null ? 'UNKNOWN' : `~${compatibility.totalPowerDrawW}W · NO PICO`}
                     </span>
                   </div>
                   <div className="flex justify-between text-zinc-400">
-                    <span>Margen Fuente (PSU):</span>
+                    <span>Diferencia Nominal PSU:</span>
                     <span className="font-bold text-zinc-200 font-mono">
-                      {compatibility.psuMarginW > 0 ? `+${compatibility.psuMarginW}W` : `${compatibility.psuMarginW}W`}
+                      {compatibility.psuMarginW === null ? 'UNKNOWN' : `${compatibility.psuMarginW > 0 ? '+' : ''}${compatibility.psuMarginW}W · NO HEADROOM`}
                     </span>
                   </div>
                 </div>
@@ -1297,13 +1233,13 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
                 {/* Completeness Checklist Summary */}
                 <div className="space-y-1.5 text-xs">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400 font-bold uppercase">Estado de Encendido:</span>
+                    <span className="text-zinc-400 font-bold uppercase">Ingreso al Lab Virtual:</span>
                     <span
                       className={`font-mono font-bold uppercase ${
-                        completenessReport.isIgnitionAllowed ? 'text-emerald-400' : 'text-red-400'
+                        completenessReport.isIgnitionAllowed ? 'text-cyan-400' : 'text-red-400'
                       }`}
                     >
-                      {completenessReport.isIgnitionAllowed ? 'HABILITADO PARA ENCENDIDO' : 'BLOQUEADO'}
+                      {completenessReport.isIgnitionAllowed ? 'PERMITIDO · NO CERTIFICA ENCENDIDO FÍSICO' : 'BLOQUEADO'}
                     </span>
                   </div>
 
@@ -1326,7 +1262,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
                   className="w-full py-3.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-black font-black text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(168,85,247,0.3)] disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <Save className="w-4 h-4" />
-                  <span>GUARDAR & ENCENDER EN LABORATORIO</span>
+                  <span>GUARDAR E INICIAR LAB VIRTUAL</span>
                 </button>
               </div>
 
@@ -1341,11 +1277,7 @@ export const EvoLabCoreBuildView: React.FC<EvoLabCoreBuildViewProps> = ({
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                      compatibility.overallStatus === 'COMPATIBLE'
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        : compatibility.overallStatus === 'COMPATIBLE_AFTER_BIOS_UPDATE'
-                        ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                        : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      compatibility.overallStatus === 'COMPATIBLE' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : compatibility.overallStatus === 'INCOMPATIBLE' ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                     }`}
                   >
                     {compatibility.overallStatus}

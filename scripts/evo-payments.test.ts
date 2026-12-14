@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { readdirSync, readFileSync } from 'node:fs';
 import type { Firestore } from 'firebase-admin/firestore';
 import {
   MERCADO_PAGO_AMOUNT_TOLERANCE_MINOR_UNITS,
@@ -190,7 +193,24 @@ function entitlementsFor(fake: ReturnType<typeof createFakeFirestore>, now = NOW
   });
 }
 
-test('HMAC y configuración fallan cerrado; parámetros del navegador no conceden acceso', async () => {
+test('HMAC, configuración y frontera Firestore/gRPC fallan cerrado; parámetros del navegador no conceden acceso', async () => {
+  // GHSA-m9gg-hp2v-232j / GHSA-f596-whhp-79r4 affect gRPC server-side auth/error
+  // handlers. The commerce backend must stay on patched client gRPC and must never
+  // introduce the vulnerable server authentication surface without a new review.
+  const gaxRequire = createRequire(path.resolve('node_modules/google-gax/package.json'));
+  const grpcVersion = String(gaxRequire('@grpc/grpc-js/package.json').version);
+  const [grpcMajor, grpcMinor, grpcPatch] = grpcVersion.split('.').map(Number);
+  const grpcPatched = grpcMajor > 1 || (grpcMajor === 1 && (grpcMinor > 14 || (grpcMinor === 14 && grpcPatch >= 5) || (grpcMinor === 13 && grpcPatch >= 6)));
+  assert.equal(grpcPatched, true, `firebase-admin/google-gax must resolve patched @grpc/grpc-js (got ${grpcVersion})`);
+  const serverRoot = path.resolve('src/server');
+  const serverModules = readdirSync(serverRoot, { withFileTypes: true, recursive: true })
+    .filter(entry => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .map(entry => path.join(entry.parentPath, entry.name));
+  for (const absolute of [path.resolve('server.ts'), ...serverModules]) {
+    const file = path.relative(process.cwd(), absolute);
+    const source = readFileSync(absolute, 'utf8');
+    assert.doesNotMatch(source, /@grpc\/grpc-js|grpc-js-xds|\bServerCredentials\b|\bgetAuthContext\b|\brequireClientCertificate\b/, `${file} must not introduce the reviewed gRPC server surface`);
+  }
   const fake = createFakeFirestore({ orders: { 'order-1': makeOrder() } });
   const store = createFirestoreOrderStore(fake.db);
   let fetchCalled = false;

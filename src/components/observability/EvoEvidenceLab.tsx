@@ -11,6 +11,8 @@ import {
   type DiagnosticFinding, type EvidenceValue, type ExperimentPhase, type LiveMetricId,
   type LiveObservation, type ServiceExperimentReport,
 } from '../../observability/evidenceLab';
+import { getSharedServiceTransactionJournal, type ServiceTransactionAdapter } from '../../observability/serviceTransactionJournal';
+import ServiceTransactionRecoveryPanel from '../../observability/ServiceTransactionRecoveryPanel';
 import './observability.css';
 import './evidenceLab.css';
 
@@ -148,6 +150,18 @@ export default function EvoEvidenceLab({ onBack }: { onBack: () => void }) {
   const [experimentNote, setExperimentNote] = useState('');
   const [report, setReport] = useState<ServiceExperimentReport | null>(null);
   const [history, setHistory] = useState<ServiceExperimentReport[]>(loadReports);
+  const transactionJournal = useMemo(() => getSharedServiceTransactionJournal(), []);
+  const [journalPending, setJournalPending] = useState(() => {
+    try { return transactionJournal.getPending().length > 0; } catch { return true; }
+  });
+  const serviceAdapter = useMemo<ServiceTransactionAdapter>(() => ({
+    getServices: async () => {
+      const result = await data.getServices({ forceRefresh: true });
+      if (mountedRef.current) setServices(result);
+      return result;
+    },
+    apply: data.applyServiceExperiment,
+  }), [data.getServices, data.applyServiceExperiment]);
   const abortRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
   const inFlightRef = useRef(false);
@@ -192,11 +206,11 @@ export default function EvoEvidenceLab({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     const visibility = () => { if (document.hidden) setLiveRunning(false); };
-    const beforeUnload = (event: BeforeUnloadEvent) => { if (experimentActive) { event.preventDefault(); event.returnValue = ''; } };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (experimentActive || journalPending) { event.preventDefault(); event.returnValue = ''; } };
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('beforeunload', beforeUnload);
     return () => { document.removeEventListener('visibilitychange', visibility); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [experimentActive]);
+  }, [experimentActive, journalPending]);
 
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; generationRef.current += 1; abortRef.current?.abort(); }; }, []);
 
@@ -233,8 +247,10 @@ export default function EvoEvidenceLab({ onBack }: { onBack: () => void }) {
       const result = await runServiceABExperiment(
         { serviceName, durationMs: windowSeconds * 1000, intervalMs, workload, stableWorkloadDeclared: stableWorkload },
         {
-          getServices: async () => { const result = await data.getServices({ forceRefresh: true }); if (mountedRef.current) setServices(result); return result; },
-          apply: data.applyServiceExperiment,
+          getServices: serviceAdapter.getServices,
+          apply: serviceAdapter.apply,
+          transactionJournal,
+          onTransaction: record => { if (mountedRef.current) setJournalPending(record.phase !== 'RESTORED'); },
           captureWindow: async (phase, durationMs, signal) => {
             const started = performance.now(), samples: LiveObservation[] = [];
             while (!signal.aborted) {
@@ -256,6 +272,7 @@ export default function EvoEvidenceLab({ onBack }: { onBack: () => void }) {
       );
       if (mountedRef.current) {
         setReport(result);
+        setJournalPending(!['RESTORED', 'NOT_PREPARED'].includes(result.journal.phase));
         setHistory(previous => { const next = [result, ...previous].slice(0, 8); try { localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(next)); } catch { /* volatile fallback */ } return next; });
       }
       return result;
@@ -302,7 +319,8 @@ export default function EvoEvidenceLab({ onBack }: { onBack: () => void }) {
 
     {tab === 'D' && <div className="ev-stack">
       <div><h3>D · Experimento real A/B con rollback</h3><p className="eoe-muted">A = estado actual → captura BEFORE → acción fija → captura AFTER de igual duración → restauración del estado exacto → verificación CIM. No modifica StartupType.</p></div>
-      <div className="eoe-notice"><FlaskConical size={18} /><span>El agente permite un solo lease activo y programa rollback automático incluso si esta pestaña se cierra. Spooler interrumpe impresión durante B; WSearch pausa indexación; SysMain/DiagTrack pueden requerir permisos administrativos.</span></div>
+      <div className="eoe-notice"><FlaskConical size={18} /><span>El agente permite un solo lease activo y programa rollback automático incluso si esta pestaña se cierra. El journal PREPARED→RESTORED se guarda antes de cada mutación y se reconcilia por ID + CIM al recargar. Spooler interrumpe impresión durante B; WSearch pausa indexación; SysMain/DiagTrack pueden requerir permisos administrativos.</span></div>
+      <ServiceTransactionRecoveryPanel journal={transactionJournal} adapter={serviceAdapter} onPendingChange={setJournalPending} />
       {!services && <button disabled={busy} onClick={loadServices}><Database size={14} /> Cargar servicios reales desde DataCore</button>}
       {services?.error && <p className="eoe-error" role="alert">{services.error}</p>}
       {services && <div className="ev-experiment-form">
@@ -314,12 +332,12 @@ export default function EvoEvidenceLab({ onBack }: { onBack: () => void }) {
       <label className="ev-workload">Misma carga durante A y B<input aria-label="Carga experimento A/B" disabled={experimentActive} value={workload} maxLength={160} onChange={event => setWorkload(event.target.value)} placeholder="Describí la tarea que repetirás sin cambiar ajustes" /></label>
       <label className="ev-check"><input type="checkbox" disabled={experimentActive} checked={stableWorkload} onChange={event => setStableWorkload(event.target.checked)} /> Mantendré la misma carga y condiciones durante BEFORE y AFTER.</label>
       <label className="ev-check"><input type="checkbox" disabled={experimentActive} checked={riskAccepted} onChange={event => setRiskAccepted(event.target.checked)} /> Entiendo la pérdida temporal de función del servicio y no ejecutaré tareas que dependan de ella.</label>
-      <div className="eoe-actions"><button className="eoe-primary" disabled={!selectedService || experimentActive || !workload.trim() || !stableWorkload || !riskAccepted} onClick={() => { void startExperiment(); }}><Activity size={14} /> Ejecutar A/B real</button><button disabled={!experimentActive} onClick={() => abortRef.current?.abort()}>Cancelar y restaurar</button></div>
+      <div className="eoe-actions"><button className="eoe-primary" disabled={!selectedService || experimentActive || journalPending || !workload.trim() || !stableWorkload || !riskAccepted} onClick={() => { void startExperiment(); }}><Activity size={14} /> Ejecutar A/B real</button><button disabled={!experimentActive} onClick={() => abortRef.current?.abort()}>Cancelar y restaurar</button></div>
       {experimentPhase !== 'IDLE' && <div className="eoe-session" role="status"><strong>FASE: {experimentPhase}</strong><span>{experimentNote}</span>{experimentActive && <span>Rollback agente: ventana B + 90 s (máx. 180 s)</span>}</div>}
       {report && <ExperimentReport report={report} onExport={() => exportReport(report)} />}
       {history.length > 0 && <details className="ev-panel"><summary>Historial local de resúmenes ({history.length}/8, sin procesos ni credenciales)</summary><div className="ev-history">{history.map(item => <button key={`${item.startedAtUtc}-${item.experimentId}`} onClick={() => setReport(item)}>{item.serviceName} · {new Date(item.startedAtUtc).toLocaleString('es-AR')} · {item.status}</button>)}</div></details>}
     </div>}
-    <footer className="eoe-footer"><small>Datos LIVE volátiles en memoria. Sólo los últimos 8 resúmenes A/B se guardan localmente. Un delta B−A describe esta ejecución; no es un porcentaje universal de “optimización”.</small></footer>
+    <footer className="eoe-footer"><small>Datos LIVE volátiles en memoria. Se conservan los últimos 8 resúmenes A/B y un journal transaccional acotado para reconciliación; el agente mantiene su propio journal/lease autoritativo. Un delta B−A describe esta ejecución; no es un porcentaje universal de “optimización”.</small></footer>
   </section>;
 }
 
@@ -328,6 +346,7 @@ function ExperimentReport({ report, onExport }: { report: ServiceExperimentRepor
   return <article className="ev-panel ev-report"><div className="eoe-row"><div><span className="eoe-eyebrow">EVO_SERVICE_AB_V1 · {report.startedAtUtc}</span><h3>{report.serviceName}: {report.initialState} → {report.action === 'STOP' ? 'Stopped' : 'Running'} → {report.rollback.finalState}</h3></div><button onClick={onExport}><Download size={14} /> Exportar evidencia</button></div>
     <div className={`eoe-notice ${report.rollback.verified ? 'ev-ok' : 'ev-danger'}`}><strong>{report.rollback.verified ? 'ROLLBACK VERIFICADO' : 'ROLLBACK NO VERIFICADO'}</strong><span>Estado final CIM: {report.rollback.finalState}; StartMode: {report.rollback.finalStartMode}. Método: {report.rollback.method}. {report.autoRollbackAtUtc ? `Límite automático: ${report.autoRollbackAtUtc}.` : ''}</span></div>
     {report.errors.length > 0 && <p className="eoe-error" role="alert">{report.errors.join(' · ')}</p>}
+    {report.journal && <p className="eoe-muted"><strong>Journal:</strong> {report.journal.phase} · TX <code>{report.journal.clientTransactionId}</code> · verificación {report.journal.verification || 'NO VERIFICADA'}.{report.journal.lastError ? ` Incidencia reconciliada/registrada: ${report.journal.lastError}` : ''}</p>}
     <p className="eoe-muted">Carga: «{report.workload}». A: {report.before?.sampleCount ?? 0} capturas ({report.before?.fromUtc || '—'} → {report.before?.toUtc || '—'}). B: {report.after?.sampleCount ?? 0} capturas ({report.after?.fromUtc || '—'} → {report.after?.toUtc || '—'}).</p>
     <p><strong>Comparabilidad de ventanas:</strong> {comparison.comparable ? 'Cumple controles mínimos de duración, huecos y carga declarada; no es aleatorización ni prueba de causalidad.' : 'NO comparable para atribuir el efecto al servicio.'}</p>
     {comparison.reasons.length > 0 && <ul className="eoe-muted">{comparison.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>}

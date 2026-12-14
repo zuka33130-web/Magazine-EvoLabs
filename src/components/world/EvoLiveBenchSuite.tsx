@@ -13,28 +13,21 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { UserHardwarePassport } from '../../types';
+import { calculateRamLatency } from '../../utils/ramLatencyUtils';
+import { knownRamTheoreticalBandwidthGBps } from '../../utils/ramBandwidth';
 
 interface EvoLiveBenchSuiteProps {
   passport: UserHardwarePassport | null;
 }
 
 export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }) => {
-  // Simulator 1: Bottleneck & Frame Pacing Calculator
+  const [ramSpeed, setRamSpeed] = useState<number>(6000); // MT/s scenario input
+  const [casLatency, setCasLatency] = useState<number>(30); // tCL clock cycles
+  const [channels, setChannels] = useState<number | null>(2);
+  const [tempInput, setTempInput] = useState<number>(68); // hypothetical input only
   const [resolution, setResolution] = useState<'1080p' | '1440p' | '4k'>('1440p');
-  const [targetFps, setTargetFps] = useState<number>(144);
-  const [cpuUtilization, setCpuUtilization] = useState<number>(65);
-  const [gpuUtilization, setGpuUtilization] = useState<number>(98);
-
-  // Simulator 2: Fan Curve & Acoustic Flow
-  const [tempInput, setTempInput] = useState<number>(68);
-  const calculatedRpm = Math.min(2200, Math.max(600, Math.round(600 + (tempInput - 40) * 45)));
-  const calculatedNoise = Math.round(22 + (calculatedRpm / 2200) * 18);
-
-  // Simulator 3: RAM Bandwidth & Latency Calculator
-  const [ramSpeed, setRamSpeed] = useState<number>(6000); // MT/s
-  const [casLatency, setCasLatency] = useState<number>(30); // CL
-  const trueLatencyNs = ((casLatency * 2000) / ramSpeed).toFixed(2);
-  const theoreticalBandwidthGBs = ((ramSpeed * 8 * 2) / 1000).toFixed(1); // Dual Channel
+  const trueLatencyNs = calculateRamLatency({ frequencyMhz: ramSpeed, cl: casLatency }).absoluteLatencyNs;
+  const theoreticalBandwidthGBs = knownRamTheoreticalBandwidthGBps(ramSpeed, channels);
 
   return (
     <div className="w-full space-y-6 font-mono-tech select-none">
@@ -49,7 +42,7 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
               SUITE METROLÓGICA & SIMULADORES EN VIVO
             </h3>
             <p className="text-xs text-zinc-400 font-sans-editorial">
-              Calculadoras físicas y modelos matemáticos directos para predecir el comportamiento de tu hardware.
+              Calculadoras ideales con entradas declaradas. No sustituyen benchmarks, curvas del fabricante ni instrumentos calibrados.
             </p>
           </div>
         </div>
@@ -66,7 +59,7 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-cyan-400 flex items-center gap-1.5">
                 <Zap className="w-4 h-4" />
-                LATENCIA REAL DE RAM (NANOSEGUNDOS)
+                LATENCIA tCL TEÓRICA DE RAM
               </span>
               <span className="text-[10px] text-zinc-500">FÓRMULA: (CL × 2000) / MT/s</span>
             </div>
@@ -87,6 +80,7 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
                   max="8000"
                   step="200"
                   value={ramSpeed}
+                  aria-label="Tasa RAM del escenario en MT/s"
                   onChange={(e) => setRamSpeed(Number(e.target.value))}
                   className="w-full accent-cyan-400 cursor-pointer"
                 />
@@ -103,6 +97,7 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
                   max="46"
                   step="2"
                   value={casLatency}
+                  aria-label="CAS latency tCL del escenario"
                   onChange={(e) => setCasLatency(Number(e.target.value))}
                   className="w-full accent-amber-400 cursor-pointer"
                 />
@@ -112,12 +107,21 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
 
           <div className="p-3.5 rounded-xl bg-black/60 border border-zinc-800/80 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">LATENCIA PRIMARIA REAL:</span>
-              <span className="text-base font-bold text-emerald-400">{trueLatencyNs} ns</span>
+              <span className="text-zinc-400">LATENCIA tCL IDEAL:</span>
+              <span className="text-base font-bold text-cyan-400">{trueLatencyNs === null ? 'UNKNOWN' : `${trueLatencyNs.toFixed(2)} ns`}</span>
             </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">ANCHO DE BANDA DUAL-CHANNEL:</span>
-              <span className="text-xs font-bold text-white">{theoreticalBandwidthGBs} GB/s</span>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="ram-channel-count" className="text-zinc-400">CANALES EXPLÍCITOS:</label>
+                <select id="ram-channel-count" value={channels ?? ''} onChange={(event) => setChannels(event.target.value ? Number(event.target.value) : null)} className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-white">
+                  <option value="">UNKNOWN</option><option value="1">1</option><option value="2">2</option><option value="4">4</option><option value="8">8</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-400">PHY TEÓRICO (64 bits/canal):</span>
+                <span className="text-xs font-bold text-white">{theoreticalBandwidthGBs === null ? 'UNKNOWN' : `${theoreticalBandwidthGBs.toFixed(1)} GB/s`}</span>
+              </div>
+              <p className="text-[10px] text-zinc-500">Dos módulos no demuestran dual-channel. tCL no es latencia total de memoria; el PHY ideal no incluye protocolo, refresco ni eficiencia del controlador.</p>
             </div>
           </div>
         </div>
@@ -128,19 +132,19 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                 <Flame className="w-4 h-4" />
-                CURVA ACÚSTICA DE VENTILADORES
+                ESCENARIO TÉRMICO → CURVA DE VENTILADOR
               </span>
-              <span className="text-[10px] text-zinc-500">PWM CURVE OPTIMIZER</span>
+              <span className="text-[10px] text-zinc-500">REQUIERE CURVA + TACÓMETRO + SONÓMETRO</span>
             </div>
 
             <p className="text-xs text-zinc-400 font-sans-editorial mb-4">
-              Evitá la oscilación brusca de turbina cuando abrís una pestaña del navegador. Ajustá la histéresis térmica:
+              Entrada didáctica: una temperatura aislada no determina RPM ni dBA. Cada ventilador, hub, curva PWM/DC, caja y distancia de medición son distintos.
             </p>
 
             <div className="space-y-3">
               <div>
                 <div className="flex justify-between text-xs text-zinc-300 mb-1">
-                  <span>Temperatura del Die (CPU/GPU):</span>
+                  <span>Temperatura hipotética de entrada:</span>
                   <span className={`font-bold ${tempInput > 80 ? 'text-rose-400' : 'text-emerald-400'}`}>
                     {tempInput}°C
                   </span>
@@ -151,6 +155,7 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
                   max="95"
                   step="1"
                   value={tempInput}
+                  aria-label="Temperatura hipotética de entrada"
                   onChange={(e) => setTempInput(Number(e.target.value))}
                   className="w-full accent-amber-400 cursor-pointer"
                 />
@@ -160,12 +165,12 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
 
           <div className="p-3.5 rounded-xl bg-black/60 border border-zinc-800/80 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">VELOCIDAD CALCULADA:</span>
-              <span className="text-base font-bold text-amber-400">{calculatedRpm} RPM</span>
+              <span className="text-zinc-400">RPM REALES:</span>
+              <span className="text-base font-bold text-zinc-300">UNKNOWN · leer tacómetro</span>
             </div>
             <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">PRESIÓN SONORA ESTIMADA:</span>
-              <span className="text-xs font-bold text-white">~{calculatedNoise} dBA (CONFORT)</span>
+              <span className="text-zinc-400">PRESIÓN SONORA:</span>
+              <span className="text-xs font-bold text-zinc-300">UNKNOWN · medir dBA calibrado</span>
             </div>
           </div>
         </div>
@@ -176,13 +181,13 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
                 <Activity className="w-4 h-4" />
-                DESPLAZAMIENTO DE CUELLO DE BOTELLA
+                CAMBIO DE RESOLUCIÓN · LIMITANTE UNKNOWN
               </span>
-              <span className="text-[10px] text-zinc-500">PIXEL LOAD FACTOR</span>
+              <span className="text-[10px] text-zinc-500">NO ES UN DIAGNÓSTICO DE BOTTLENECK</span>
             </div>
 
             <p className="text-xs text-zinc-400 font-sans-editorial mb-3">
-              Al aumentar la resolución de pantalla, la carga migra del procesador a la placa de video:
+              Subir píxeles suele aumentar trabajo de raster, pero no prueba qué limita una escena concreta ni garantiza migración CPU→GPU.
             </p>
 
             <div className="flex items-center gap-2 mb-3">
@@ -203,22 +208,13 @@ export const EvoLiveBenchSuite: React.FC<EvoLiveBenchSuiteProps> = ({ passport }
           </div>
 
           <div className="p-3.5 rounded-xl bg-black/60 border border-zinc-800/80 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">COMPORTAMIENTO:</span>
-              <span className="text-xs font-bold text-emerald-400">
-                {resolution === '1080p'
-                  ? 'CPU BOUND (ALTA DEMANDANTE DE IPC)'
-                  : resolution === '1440p'
-                  ? 'EQUILIBRIO PERFECTO SILICIO/RASTER'
-                  : 'GPU BOUND (SATURACIÓN DE ROPs & VRAM)'}
-              </span>
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="text-zinc-400">LIMITANTE A {resolution.toUpperCase()}:</span>
+              <span className="text-xs font-bold text-amber-300">UNKNOWN · BENCHMARK REQUERIDO</span>
             </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">RECOMENDACIÓN METROLÓGICA:</span>
-              <span className="text-[11px] text-zinc-300">
-                {resolution === '1080p' ? 'Ajustar latencias de RAM' : 'Activar ReBAR & optimizar disipación GPU'}
-              </span>
-            </div>
+            <p className="text-[11px] text-zinc-300 leading-relaxed">
+              Repetir la misma escena y versión a {resolution.toUpperCase()}; registrar FPS promedio, 1%/0.1% low, frametime p95/p99, GPU busy, ocupación por core y VRAM/RAM. No activar ReBAR ni cambiar timings a partir de la resolución sola.
+            </p>
           </div>
         </div>
       </div>

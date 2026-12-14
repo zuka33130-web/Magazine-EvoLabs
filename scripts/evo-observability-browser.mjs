@@ -7,11 +7,13 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import * as protocol from '../evo-agent/src/observabilityProtocol.ts';
+import { syntheticDerivationEvidence, syntheticSampleProvenance } from './observabilityEvidenceFixture.ts';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = process.env.EOE_BROWSER_OUTPUT || fs.mkdtempSync(path.join(os.tmpdir(), 'eoe-browser-'));
 fs.mkdirSync(output, { recursive: true });
-await build({ stdin: { resolveDir: root, loader: 'tsx', contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {EvoWorldMap} from './src/components/world/EvoWorldMap';import {EvoAccessProvider} from './src/auth/EvoAccessContext';import {TutorEvoProvider,useTutorEvo} from './src/components/tutor/TutorEvoContext';function TutorProbe(){window.testTutor=useTutorEvo();return null;}import {localObservabilityEngine} from './src/observability/localEngine';import {METRICS} from './evo-agent/src/observabilityProtocol';import {EvoAgentClient} from './src/components/evoLabCore/services/evoAgentClient';import {EvoDataProvider} from './src/evoDataCore';window.testEngine=localObservabilityEngine;window.testClient=EvoAgentClient;window.testMetrics=METRICS;window.testRole='owner';const root=createRoot(document.getElementById('root'));let serial=0;window.testBack={current:null};window.testShow=()=>root.render(<EvoAccessProvider><TutorEvoProvider><EvoDataProvider><TutorProbe/><EvoWorldMap key={++serial} passport={null} completedChaptersCount={0} onEnterZone={()=>{}} initialIntention="diagnosticar" subViewBackHandlerRef={window.testBack}/></EvoDataProvider></TutorEvoProvider></EvoAccessProvider>);window.testShow();` },
-  outfile: path.join(output, 'app.js'), bundle: true, format: 'esm', platform: 'browser', loader: { '.png': 'dataurl', '.jpg': 'dataurl', '.webp': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, alias: { components: root + '/src/components' }, plugins: [{ name: 'test-only-auth', setup(b) {
+await build({ stdin: { resolveDir: root, loader: 'tsx', contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {EvoWorldMap} from './src/components/world/EvoWorldMap';import {EvoAccessProvider} from './src/auth/EvoAccessContext';import {TutorEvoProvider,useTutorEvo} from './src/components/tutor/TutorEvoContext';function TutorProbe(){window.testTutor=useTutorEvo();return null;}import {localObservabilityEngine} from './src/observability/localEngine';import {METRICS,metricProvenance,derivationMethodForMetric,recomputeMetricDerivation} from './evo-agent/src/observabilityProtocol';import {EvoAgentClient} from './src/components/evoLabCore/services/evoAgentClient';import {EvoDataProvider} from './src/evoDataCore';window.testEngine=localObservabilityEngine;window.testClient=EvoAgentClient;window.testMetrics=METRICS;window.testProtocol={metricProvenance,derivationMethodForMetric,recomputeMetricDerivation};window.testRole='owner';const root=createRoot(document.getElementById('root'));let serial=0;window.testBack={current:null};window.testShow=()=>root.render(<EvoAccessProvider><TutorEvoProvider><EvoDataProvider><TutorProbe/><EvoWorldMap key={++serial} passport={null} completedChaptersCount={0} onEnterZone={()=>{}} initialIntention="diagnosticar" subViewBackHandlerRef={window.testBack}/></EvoDataProvider></TutorEvoProvider></EvoAccessProvider>);import ServiceTransactionRecoveryPanel from './src/observability/ServiceTransactionRecoveryPanel';window.testRecovery=()=>{const journal={ownerInstanceId:'TEST_OWNER',getPending:()=>[],touch:()=>{},reconcile:async()=>{await new Promise(r=>setTimeout(r,120));throw new Error('TEST_RECONCILE_FAILED');}};root.render(<ServiceTransactionRecoveryPanel journal={journal} adapter={{}} compact={false}/>);};window.testShow();` },
+  outfile: path.join(output, 'app.js'), bundle: true, format: 'esm', platform: 'browser', loader: { '.png': 'dataurl', '.jpg': 'dataurl', '.webp': 'dataurl', '.svg': 'dataurl' }, define: { 'process.env.NODE_ENV': '"production"' }, alias: { components: root + '/src/components' }, plugins: [{ name: 'test-only-auth', setup(b) {
     b.onResolve({ filter: /EvoAuthProvider$/ }, () => ({ path: 'auth-fixture', namespace: 'test-fixture' }));
     b.onLoad({ filter: /.*/, namespace: 'test-fixture' }, () => ({ contents: `export const useEvoAuth=()=>({user:{uid:'TEST_USER'},emailVerified:true,isOwner:window.testRole==='owner',loading:false,signOut:async()=>{}});export const EvoAuthProvider=({children})=>children;`, loader: 'js' }));
   } }] });
@@ -22,17 +24,19 @@ const server = http.createServer((req, res) => {
   else { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/app.css"></head><body style="background:#10151b"><aside style="padding:8px;color:#e6d2a4;font:12px system-ui">PRUEBA DE NAVEGADOR · CONTRATO SINTÉTICO · NO ES CAPTURA WINDOWS REAL</aside><div id="root"></div><script type="module" src="/app.js"></script></body></html>'); }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : chromium.executablePath()), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : fs.existsSync('/tmp/chromium') ? '/tmp/chromium' : chromium.executablePath()), headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 let page;
 try {
   page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.route('https://**/*', route => route.abort());
-  let mode = 'normal', sequence = 0, requests = 0, hasPaired = false, evidenceCpu = 95, serviceState = 'Running';
+  let mode = 'normal', sequence = 0, requests = 0, hasPaired = false, evidenceCpu = 95, serviceState = 'Running', activeLease = null;
+  const restoredLeases = new Map();
+  const serviceSnapshot = () => ({ name: 'SysMain', displayName: 'TEST SysMain', state: serviceState, startMode: 'Auto', processId: serviceState === 'Running' ? 55 : 0, startName: 'LocalSystem', workingSetMb: serviceState === 'Running' ? 12 : 0, experimentAllowed: true });
   await page.route('http://127.0.0.1:43921/**', async route => {
     const request = route.request(), pathname = new URL(request.url()).pathname;
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (pathname === '/health') return json({ status: 'OK', version: '1.1.0', platform: 'win32', isWindows: true, pairingRequired: !hasPaired });
+    if (pathname === '/health') return json({ status: 'OK', agent: 'EVO_LOCAL_AGENT', protocol: 'EVO_LOCAL_AGENT_V1', address: '127.0.0.1', port: 43921, version: '1.3.0', platform: 'win32', isWindows: true, pairingRequired: !hasPaired, serviceJournal: 'EVO_AGENT_SERVICE_JOURNAL_V1', capabilities: ['EVO_AGENT_SERVICE_JOURNAL_V1'] });
     if (pathname === '/v1/pair') { if (request.postDataJSON().code !== '123456') return json({ error: 'PAIRING_CODE_INVALID' }, 400); hasPaired = true; return json({ sessionToken: 'a'.repeat(64), expiresAt: new Date(Date.now() + 3600000).toISOString() }); }
     if (pathname === '/v1/pair/revoke') { hasPaired = false; return json({ status: 'REVOKED' }); }
     if (pathname === '/v1/machine') return json({ timestamp: new Date().toISOString(), platform: 'win32',
@@ -43,8 +47,23 @@ try {
       motherboard: { manufacturer: 'TEST', product: 'TEST BOARD', version: '1' }, bios: { vendor: 'TEST', version: '1', releaseDate: '2026-01-01' },
       os: { caption: 'TEST Windows 11', version: '10.0.TEST', buildNumber: 'TEST', osArchitecture: '64-bit' },
       network: [{ name: 'TEST Ethernet', adapterType: 'Ethernet 802.3', netConnectionID: 'Ethernet TEST', speedBps: 1000000000, provenance: 'SYSTEM_REPORTED' }] });
-    if (pathname === '/v1/services') { const service = { name: 'SysMain', displayName: 'TEST SysMain', state: serviceState, startMode: 'Auto', processId: serviceState === 'Running' ? 55 : 0, startName: 'LocalSystem', workingSetMb: serviceState === 'Running' ? 12 : 0, experimentAllowed: true }; return json({ provenance: 'SYSTEM_REPORTED', services: [service], experimentAllowlist: ['SysMain'], timestamp: new Date().toISOString() }); }
-    if (pathname === '/v1/services/experiment') { const body = request.postDataJSON(), before = { name: 'SysMain', displayName: 'TEST SysMain', state: serviceState, startMode: 'Auto', processId: serviceState === 'Running' ? 55 : 0, startName: 'LocalSystem', workingSetMb: serviceState === 'Running' ? 12 : 0, experimentAllowed: true }; serviceState = body.action === 'STOP' ? 'Stopped' : 'Running'; return json({ success: true, action: body.action, serviceName: 'SysMain', before, after: { ...before, state: serviceState, processId: serviceState === 'Running' ? 55 : 0, workingSetMb: serviceState === 'Running' ? 12 : 0 }, timestamp: new Date().toISOString(), message: 'TEST ONLY', provenance: 'SYSTEM_REPORTED', safety: 'TEST', experimentId: 'TEST-LEASE', autoRollbackAtUtc: new Date(Date.now() + 100000).toISOString() }); }
+    if (pathname === '/v1/services') return json({ provenance: 'SYSTEM_REPORTED', services: [serviceSnapshot()], experimentAllowlist: ['SysMain'], activeExperiment: activeLease, experimentJournal: [...restoredLeases.values()], serviceJournal: 'EVO_AGENT_SERVICE_JOURNAL_V1', serviceJournalError: null, timestamp: new Date().toISOString() });
+    if (pathname === '/v1/services/experiment') {
+      const body = request.postDataJSON(), before = serviceSnapshot();
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(body.clientTransactionId || '')) return json({ error: 'INVALID_CLIENT_TRANSACTION_ID' }, 400);
+      if (body.rollbackExperimentId) {
+        if (!activeLease || activeLease.experimentId !== body.rollbackExperimentId) return json({ error: 'SERVICE_EXPERIMENT_FAILED', message: 'LEASE_NOT_FOUND' }, 400);
+        serviceState = body.action === 'STOP' ? 'Stopped' : 'Running';
+        const result = { success: true, action: body.action, serviceName: 'SysMain', before, after: serviceSnapshot(), timestamp: new Date().toISOString(), experimentId: body.rollbackExperimentId, clientTransactionId: body.clientTransactionId, autoRollbackAtUtc: null, restoredBy: 'AGENT_LEASE', message: 'TEST ONLY' };
+        restoredLeases.set(body.rollbackExperimentId, { ...activeLease, journalPhase: 'RESTORED', rollbackResult: result }); activeLease = null;
+        return json({ ...result, provenance: 'SYSTEM_REPORTED', safety: 'TEST' });
+      }
+      if (activeLease) return json({ error: 'SERVICE_EXPERIMENT_FAILED', message: 'EXPERIMENT_ALREADY_ACTIVE' }, 409);
+      serviceState = body.action === 'STOP' ? 'Stopped' : 'Running';
+      const experimentId = `TEST-LEASE-${body.clientTransactionId}`;
+      activeLease = { experimentId, clientTransactionId: body.clientTransactionId, serviceName: 'SysMain', action: body.action, restoreAction: body.action === 'STOP' ? 'START' : 'STOP', initialState: before.state, initialStartMode: before.startMode, journalPhase: 'ACTIVE', autoRollbackAtUtc: new Date(Date.now() + Number(body.autoRollbackMs || 30000)).toISOString(), changeTimestamp: new Date().toISOString(), rollbackResult: null };
+      return json({ success: true, action: body.action, serviceName: 'SysMain', before, after: serviceSnapshot(), timestamp: new Date().toISOString(), experimentId, clientTransactionId: body.clientTransactionId, autoRollbackAtUtc: activeLease.autoRollbackAtUtc, message: 'TEST ONLY', provenance: 'SYSTEM_REPORTED', safety: 'TEST' });
+    }
     if (pathname !== '/v1/telemetry') return json({ error: 'NOT_FOUND' }, 404);
     requests++;
     assert.equal(request.headers()['x-evo-agent-token'], 'a'.repeat(64));
@@ -52,12 +71,23 @@ try {
     const definitions = await page.evaluate(() => window.testMetrics);
     definitions['cpu.logical.0'] = { label: 'TEST procesador lógico', unit: '%', source: 'node:os.cpus/windows-logical-times-delta' };
     const timestampUtc = new Date().toISOString();
-    const samples = Object.entries(definitions).map(([metricId, d]) => ({ sessionId: 'TEST-AGENT', metricId, timestampUtc, value: mode === 'missing' || metricId.includes('Latency') ? null : metricId === 'cpu.total' ? evidenceCpu : metricId === 'agent.rss' || metricId === 'memory.physical' ? 67108864 : 25, unit: d.unit, source: d.source, sampleIntervalMs: 1000, validity: mode === 'missing' || metricId.includes('Latency') ? 'UNKNOWN' : 'VALID', captureError: mode === 'missing' ? 'TEST_COUNTER_UNAVAILABLE' : metricId.includes('Latency') ? 'TEST_NO_COMPLETED_IO' : null, lost: false, late: false, agentVersion: '1.1.0', schemaVersion: '1.0' }));
-    return json({ observability: { schemaVersion: '1.0', agentVersion: '1.1.0', sessionId: 'TEST-AGENT', sequence: ++sequence, timestampUtc, platform: 'win32', samples, processTotalCount: 142, processSelection: 'TOP_CPU_RAM_UNION', processes: mode === 'missing' ? [] : [{ pid: 123, name: 'TEST_PROCESS', cpuPercent: 10, workingSetBytes: 4096 }], processError: mode === 'missing' ? 'TEST_PROCESS_COUNTER_UNAVAILABLE' : null } });
+    const samples = Object.entries(definitions).map(([metricId, d]) => {
+      const missing = mode === 'missing' || metricId.includes('Latency');
+      let value = missing ? null : metricId === 'cpu.total' ? evidenceCpu : metricId === 'memory.physical' ? 32 * 1024 ** 3 : metricId === 'memory.available' || metricId === 'memory.used' ? 16 * 1024 ** 3 : metricId === 'memory.pressure' ? 50 : metricId === 'agent.rss' ? 67108864 : 25;
+      const derivationEvidence = missing ? undefined : syntheticDerivationEvidence(metricId, value);
+      if (derivationEvidence) value = protocol.recomputeMetricDerivation(metricId, derivationEvidence);
+      return { ...(metricId.includes('Latency') ? { counterEvidence: { startTicks: '1000000', endTicks: '1500000', startBase: '2', endBase: '22', frequencyHz: '1000000' } } : {}),
+        ...(derivationEvidence ? { derivationEvidence } : {}),
+        sessionId: 'TEST-AGENT', metricId, timestampUtc, value, unit: d.unit, source: d.source,
+        provenance: syntheticSampleProvenance(metricId), sampleIntervalMs: 1000, validity: missing ? 'UNKNOWN' : 'VALID',
+        captureError: mode === 'missing' ? 'TEST_COUNTER_UNAVAILABLE' : metricId.includes('Latency') ? 'TEST_NO_COMPLETED_IO' : null,
+        lost: false, late: false, agentVersion: '1.3.0', schemaVersion: '1.0' };
+    });
+    return json({ observability: { schemaVersion: '1.0', agentVersion: '1.3.0', sessionId: 'TEST-AGENT', sequence: ++sequence, timestampUtc, platform: 'win32', samples, processTotalCount: 142, processSelection: 'TOP_CPU_RAM_UNION', processes: mode === 'missing' ? [] : [{ pid: 123, name: 'TEST_PROCESS', cpuPercent: 10, workingSetBytes: 4096 }], processError: mode === 'missing' ? 'TEST_PROCESS_COUNTER_UNAVAILABLE' : null } });
   });
   await page.addInitScript(() => { localStorage.setItem('evo_academia_intro_dismissed', 'true'); localStorage.setItem('evo_tutor_onboarding_dismissed_v1', 'true'); });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  const open = () => page.getByRole('button', { name: /EVO LIVE TELEMETRY PRO →/ }).click();
+  const open = () => page.getByRole('button', { name: /EVO LIVE TELEMETRY(?: PRO)? →/ }).click();
   await open(); await page.getByRole('heading', { name: 'EVO Live Telemetry PRO', exact: true }).waitFor();
   assert.equal(requests, 0, 'Mount must not start collecting');
   await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
@@ -136,7 +166,8 @@ try {
   await page.getByText('Ocupación alta de CPU sostenida en la ventana', { exact: true }).waitFor();
   assert.ok((await page.locator('.ev-lab').innerText()).includes('Qué NO demuestra'));
   await page.getByRole('button', { name: 'D · Experimento A/B', exact: true }).click();
-  await page.getByRole('button', { name: 'Cargar servicios reales desde DataCore', exact: true }).click();
+  const loadServicesButton = page.getByRole('button', { name: 'Cargar servicios reales desde DataCore', exact: true });
+  if (await loadServicesButton.count()) await loadServicesButton.click().catch(() => undefined);
   await page.getByLabel('Servicio experimento A/B').waitFor();
   await page.getByLabel('Duración ventana A/B').selectOption('10');
   await page.getByLabel('Carga experimento A/B').fill('Escena sintética TEST');
@@ -160,8 +191,16 @@ try {
   await page.getByRole('button', { name: 'Exportar CSV', exact: true }).click(); await page.waitForTimeout(200);
   assert.equal(unauthorizedDownloads, 0); assert.ok((await page.locator('body').innerText()).includes('Exportación de telemetría'));
   page.off('download', onDownload);
+  // Regression: storage refresh during a failed reconciliation must not erase its alert.
+  await page.evaluate(() => window.testRecovery());
+  await page.getByRole('alert').filter({ hasText: 'TEST_RECONCILE_FAILED' }).waitFor();
+  const retry = page.getByRole('button', { name: 'Reconciliar y restaurar', exact: true });
+  await retry.click();
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'evo.serviceTransactions.v1' })));
+  await page.waitForFunction(() => !document.querySelector('button[disabled]'));
+  assert.equal(await page.getByRole('alert').filter({ hasText: 'TEST_RECONCILE_FAILED' }).isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('PASS: actual WorldMap integration, explicit pairing, no automatic capture, quick/technical/expert, intervals/light profile, pause/resume, UNKNOWN counters, disconnect/reconnect, local export and FREE denial, Tutor evidence, Back, A–D DataCore evidence/rollback and 1440/390 responsive layouts.');
+  console.log('PASS: actual WorldMap integration, explicit pairing, no automatic capture, quick/technical/expert, intervals/light profile, pause/resume, UNKNOWN counters, disconnect/reconnect, local export and FREE denial, Tutor evidence, Back, A–D DataCore evidence/rollback, persistent recovery errors and 1440/390 responsive layouts.');
   console.log('TEST contract fixture only; Windows real capture NOT verified. Artifacts: ' + output);
 } catch (error) {
   if (page) { fs.writeFileSync(path.join(output, 'failure.txt'), await page.locator('body').innerText().catch(() => 'No body')); await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true }).catch(() => undefined); }

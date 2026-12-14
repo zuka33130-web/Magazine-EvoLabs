@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { TOMO_01_COVER, TOMO_02_COVER } from '../../data/tomoCoversData';
+import { EvoTomeKeyArt } from '../system/EvoTomeKeyArt';
 import {
   BookOpen,
   Zap,
@@ -35,7 +35,6 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
   onOpenDossier,
   onOpenMagazine,
 }) => {
-  const [imageError, setImageError] = useState(false);
   const { canAccess, openUpgradeModal, isFreeUser, entitlements } = useEvoAccess();
   const ownerCanPreviewTomo03 = tome.number === '03' && entitlements.isOwner;
   const isAvailableForContent = tome.technicalStatus === 'COMPLETE' || tome.commercialStatus === 'AVAILABLE';
@@ -102,7 +101,7 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
     switch (tome.associatedLab.labRealStatus) {
       case 'REAL_FUNCTIONAL':
         return {
-          label: 'LAB REAL DISPONIBLE',
+          label: 'LABORATORIO DISPONIBLE',
           className: 'text-cyan-400 bg-cyan-400/10 border-cyan-400/30 font-black',
         };
       case 'IN_DEVELOPMENT':
@@ -197,77 +196,9 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
             A) COLUMNA 1: MINI PORTADA EDITORIAL (Portada Real & Branding)
            =================================================================== */}
         <div className="lg:col-span-3 flex flex-col items-center sm:items-start justify-between h-full gap-4">
-          {tome.number === '01' || tome.number === '02' ? (
-            <div className="relative w-full max-w-[200px] sm:max-w-[220px] aspect-[210/297] rounded-xl bg-zinc-950 border-2 border-zinc-800/80 group-hover:border-zinc-700 shadow-2xl overflow-hidden">
-              <img
-                src={tome.number === '01' ? TOMO_01_COVER : TOMO_02_COVER}
-                alt={`Portada ${tome.title}`}
-                className="block w-full h-full object-contain"
-              />
-            </div>
-          ) : (
-          <div className="relative w-full max-w-[200px] sm:max-w-[220px] aspect-[1/1.38] rounded-xl bg-zinc-950 border-2 border-zinc-800/80 group-hover:border-zinc-700 p-3.5 flex flex-col justify-between shadow-2xl overflow-hidden transition-transform duration-300 group-hover:scale-[1.02]">
-            
-            {/* Background Cover Image with Editorial Dark Overlay */}
-            {!imageError && tome.coverImage ? (
-              <img
-                src={tome.coverImage}
-                alt={`Portada ${tome.title}`}
-                onError={() => setImageError(true)}
-                className="absolute inset-0 w-full h-full object-cover opacity-35 group-hover:opacity-45 transition-opacity duration-500 pointer-events-none"
-              />
-            ) : null}
-
-            {/* Gradient protection overlay */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-transparent pointer-events-none" />
-
-            {/* Ambient inner glow */}
-            <div
-              className="absolute -top-10 -right-10 w-28 h-28 rounded-full blur-2xl opacity-30 pointer-events-none"
-              style={{ backgroundColor: tome.accentColor }}
-            />
-
-            {/* Cover Top Header */}
-            <div className="relative z-10 flex items-center justify-between font-mono-tech text-[8.5px]">
-              <span className="px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-sm text-zinc-300 border border-zinc-700/80 font-bold">
-                TOMO {tome.number}
-              </span>
-              {tome.number === '01' ? (
-                <span className="px-1.5 py-0.5 rounded uppercase text-[8px] border backdrop-blur-sm bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-black">
-                  DEMO // PLAN GRATIS
-                </span>
-              ) : isFreeUser ? (
-                <span className="px-1.5 py-0.5 rounded uppercase text-[8px] border backdrop-blur-sm bg-zinc-900/90 text-amber-300 border-amber-400/40 font-bold flex items-center gap-0.5">
-                  <Lock className="w-2 h-2 text-amber-400" />
-                  PREMIUM
-                </span>
-              ) : (
-                <span className={`px-1.5 py-0.5 rounded uppercase text-[8px] border backdrop-blur-sm ${commBadge.className}`}>
-                  {commBadge.label}
-                </span>
-              )}
-            </div>
-
-            {/* Cover Center Title */}
-            <div className="relative z-10 space-y-1 my-auto text-left">
-              <span className="text-[9px] font-mono-tech text-amber-400 uppercase block tracking-wider font-bold">
-                COLECCIÓN EVO
-              </span>
-              <h4 className="font-display font-black text-sm sm:text-base text-white uppercase leading-tight tracking-tight drop-shadow-md">
-                {tome.title}
-              </h4>
-              <p className="text-[9.5px] font-sans-editorial text-zinc-300 italic line-clamp-2 leading-tight drop-shadow">
-                “{tome.tagline}”
-              </p>
-            </div>
-
-            {/* Cover Bottom Footer */}
-            <div className="relative z-10 pt-2 border-t border-zinc-800/80 flex items-center justify-between font-mono-tech text-[8px] text-zinc-400 bg-black/40 px-1 rounded">
-              <span>{tome.pagesCount} PÁG. A4</span>
-              <span className="font-bold text-zinc-300">EDICIÓN 2026</span>
-            </div>
-          </div>
-          )}
+          <button type="button" onClick={() => onOpenDossier?.(tome.number)} className="w-full max-w-[240px] cursor-pointer text-left" aria-label={`Ver ficha del Tomo ${tome.number}: ${tome.title}`}>
+            <EvoTomeKeyArt tomeNumber={tome.number} title={tome.title} subtitle={tome.tagline} />
+          </button>
 
           {/* Quick Magazine / Covers Button */}
           <button

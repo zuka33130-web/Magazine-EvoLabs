@@ -5,32 +5,25 @@
 // ============================================================================
 
 import React, { useState } from 'react';
-import {
-  Activity,
-  ArrowRight,
-  BarChart3,
-  CheckCircle2,
-  Clock,
-  Cpu,
-  Gauge,
-  HardDrive,
-  Layers,
-  LineChart,
-  Monitor,
-  MousePointer,
-  RotateCcw,
-  Sparkles,
-  Thermometer,
-  TrendingUp,
-  Zap,
-} from 'lucide-react';
 import { EvoLabFramework } from '../framework/EvoLabFramework';
+import type { GuidedCase, SubLabModule } from '../framework/types';
+import { buildSyntheticMemoryFrametimeSeries, summarizeFrametimeSeries, summarizeThreeWindows } from './frametimeStatistics';
 import {
-  DataOrigin,
-  GuidedCase,
-  SubLabModule,
-  VerdictType,
-} from '../framework/types';
+  ChoiceButton,
+  ComparisonBars,
+  FrametimeOscilloscope,
+  LatencyPipeline,
+  MetricStrip,
+  MetrologyEvidenceHistory,
+  MetrologyHero,
+  MetrologyReadingGuide,
+  MetrologyStepDetail,
+  RunComparison,
+  StationActionBar,
+  StationControl,
+  StationLearningNote,
+} from './EvoPerformanceMetrologyUI';
+import './performanceMetrology.css';
 
 interface EvoPerformanceMetrologyLabProps {
   onClose?: () => void;
@@ -45,12 +38,12 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     subtitle: 'Análisis de series temporales de cuadros, mediana y percentiles 1% / 0.1% Low',
     category: 'METROLOGÍA DE CUADROS',
     description:
-      'Comprobá por qué el promedio de FPS oculta el micro-stuttering. Analizá series temporales completas de entrega de fotogramas, calculando la mediana real y los percentiles 1% Low y 0.1% Low según la especificación CapFrameX / PresentMon.',
-    standardReference: 'PresentMon ETW Protocol / CapFrameX Metrology Standard',
+      'Explorá por qué el FPS promedio puede ocultar dispersión. Trabajá sobre una serie sintética determinista de 240 cuadros y compará mediana, FPS medio, 1% Low y P99 con definiciones explícitas; después validá en hardware con PresentMon/CapFrameX.',
+    standardReference: 'Estadística descriptiva interna; captura física prevista con PresentMon/CapFrameX (sus convenciones pueden diferir)',
     systemVariables: [
       { name: 'Carga Gráfica', description: 'Escena estable vs Escena con carga masiva de texturas y partículas' },
-      { name: 'Configuración de Memoria', description: 'Dual Channel DDR5 CL30 vs Single Channel DDR5 CL40' },
-      { name: 'Tasa de Muestreo', description: 'Captura continua de 1,000 fotogramas consecutivos' },
+      { name: 'Topología de Memoria', description: '1 vs 2 módulos DDR5-6000 CL30; velocidad y timings constantes' },
+      { name: 'Serie del Escenario', description: '240 frametimes sintéticos deterministas; no son muestras del host' },
     ],
     metrics: [
       {
@@ -58,30 +51,30 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
         name: 'Mediana de Frametime',
         unit: 'ms',
         whatIsIt: 'Tiempo representativo que tarda la GPU/CPU en renderizar un cuadro central.',
-        whereItComesFrom: 'Mediana estadística del tiempo de presentación en pantalla.',
+        whereItComesFrom: 'Mediana de los 240 frametimes sintéticos del escenario; no es 1000 / FPS promedio.',
         whatItMeans: 'Fluidez visual percibida estable en el centro de la distribución.',
         whatItDoesNotMean: 'No garantiza que no existan tirones aislados en los percentiles inferiores.',
-        formulaOrDetail: 'Frametime(ms) = 1000 / FPS_instantáneo',
+        formulaOrDetail: 'Mediana P50 de la serie; frametime individual(ms) = 1000 / FPS instantáneo',
         dataOrigin: 'SIMULATED',
       },
       {
         key: 'one_percent_low',
         name: 'Percentil 1% Low',
         unit: 'FPS',
-        whatIsIt: 'Promedio del 1% de los cuadros más lentos durante la sesión de juego.',
-        whereItComesFrom: 'Cálculo del percentil 99 de los tiempos de cuadro convertidos a FPS.',
+        whatIsIt: 'FPS equivalentes del tramo formado por el 1% de cuadros con mayor frametime en esta serie.',
+        whereItComesFrom: 'k × 1000 / Σ(frametimes más lentos), con k = ceil(0.01 × N). Es distinto de 1000 / P99.',
         whatItMeans: 'Sensación de estabilidad y ausencia de micro-cortes perceptibles.',
         whatItDoesNotMean: 'No es la tasa mínima absoluta de un solo fotograma atípico.',
-        formulaOrDetail: '1% Low = 1000 / Percentile(Frametimes, 0.99)',
+        formulaOrDetail: '1% Low = k × 1000 / Σ(k frametimes mayores); P99 FPS = 1000 / P99(frametime)',
         dataOrigin: 'SIMULATED',
       },
     ],
     tutorAdvice: {
       whatYouAreMeasuring: 'La regularidad matemática con la que cada cuadro se entrega al monitor.',
       whyItMatters: 'Un juego a 140 FPS de promedio con 1% Low de 35 FPS se siente trabado y errático.',
-      whatCanBeConcluded: 'Un frametime plano a 16.6 ms (60 FPS) ofrece una experiencia más suave que 120 FPS oscilando bruscamente entre 8ms y 35ms.',
-      whatCannotBeConcluded: 'No concluyas que la GPU tiene la culpa si el 1% Low cae por contención en el hilo principal de la CPU.',
-      evoGoldenRule: 'REGLA EVO: En rendimiento competitivo, la consistencia del 1% Low supera en importancia al pico de FPS promedio.',
+      whatCanBeConcluded: 'Dentro de una misma serie, mediana, cola lenta y dispersión describen aspectos distintos; una cadencia más acotada no prueba por sí sola su causa física.',
+      whatCannotBeConcluded: 'No atribuyas una caída de 1% Low a RAM, CPU o GPU sólo por la gráfica: hacen falta A/B controlado y contadores físicos.',
+      evoGoldenRule: 'REGLA EVO: Reportá el método estadístico y la serie completa; FPS medio, 1% Low y P99 no son intercambiables.',
     },
   },
   {
@@ -91,7 +84,7 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     subtitle: 'Detección de patrones periódicos vs esporádicos de tartamudeo',
     category: 'ESTABILIDAD TEMPORAL',
     description:
-      'Identificá la causa raíz del stuttering analizando su periodicidad: picos cada 60 segundos (recolector de basura de motor / guardado en disco) vs caídas aleatorias por contención de texturas en VRAM.',
+      'Formulá hipótesis sobre stuttering a partir de su periodicidad: picos regulares o esporádicos orientan qué traza capturar, pero no identifican por sí solos un proceso, GC, disco o VRAM.',
     standardReference: 'DirectX 12 Swapchain Flip Model / Vulkan Presentation Engine',
     systemVariables: [
       { name: 'Periodicidad de Picos', description: 'Picos cada 1,000ms (Polling de software) vs Picos esporádicos (Shader Compilation)' },
@@ -111,10 +104,10 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     ],
     tutorAdvice: {
       whatYouAreMeasuring: 'La cadencia rítmica de los cuadros y la agrupación de picos de retardo.',
-      whyItMatters: 'Los picos periódicos delatan software en segundo plano (RGB, antivirus, telemetría) robando ciclos de CPU.',
-      whatCanBeConcluded: 'Si los picos ocurren exactamente cada 30 segundos, el culpable es un proceso en segundo plano, no el motor gráfico.',
+      whyItMatters: 'Un patrón periódico puede ser compatible con una tarea programada o un proceso en segundo plano y orienta la siguiente captura.',
+      whatCanBeConcluded: 'Una periodicidad estable permite acotar hipótesis y correlacionarla con ETW/tareas; no prueba cuál proceso es el culpable.',
       whatCannotBeConcluded: 'No compres una placa de video más cara para solucionar un stuttering causado por una app en segundo plano.',
-      evoGoldenRule: 'REGLA EVO: Analizá el ritmo de los picos; la periodicidad revela al culpable.',
+      evoGoldenRule: 'REGLA EVO: La periodicidad acota hipótesis; la atribución exige correlación temporal y una prueba A/B.',
     },
   },
   {
@@ -146,9 +139,9 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     tutorAdvice: {
       whatYouAreMeasuring: 'La sincronía entre el generador de órdenes (CPU) y el ejecutor de renderizado (GPU).',
       whyItMatters: 'Mirar solo el "Uso de CPU 30%" en el Administrador de Tareas engaña: un procesador de 16 núcleos puede tener 1 núcleo al 100% frenando todo.',
-      whatCanBeConcluded: 'Si la GPU está al 65% y el Core 0 de la CPU al 100%, tenés un cuello de botella en hilo único de CPU.',
+      whatCanBeConcluded: 'GPU sin saturar junto a un hilo persistentemente al 100%, sin cap ni límite térmico, es compatible con límite monohilo; confirmalo con A/B.',
       whatCannotBeConcluded: 'No asumas que cambiar la resolución de 1080p a 4K aumentará los FPS si el límite es la CPU.',
-      evoGoldenRule: 'REGLA EVO: En gaming, el cuello de botella de CPU se mide por el núcleo más cargado, nunca por el promedio global.',
+      evoGoldenRule: 'REGLA EVO: El uso global de CPU no alcanza: inspeccioná hilos, GPU, límites y frametimes antes de atribuir un cuello de botella.',
     },
   },
   {
@@ -158,7 +151,7 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     subtitle: 'Pruebas controladas con repetición x3, cálculo de mediana y descarte de ruido',
     category: 'BENCHMARKING CIENTÍFICO',
     description:
-      'Ejecutá benchmarks periciales modificando UNA SOLA variable por vez: RAM Dual Channel CL30 vs Single Channel CL40, Resizable BAR activado vs desactivado.',
+      'Practicá el diseño A/B con presets SIMULATED modificando una variable por vez. Los números enseñan el procedimiento; un benchmark físico exige escena, duración y captura reales.',
     standardReference: 'JEDEC DDR5 Timing Specification / PCI-SIG Resizable BAR Spec',
     systemVariables: [
       { name: 'Variable de Prueba', description: 'Dual Channel RAM vs Resizable BAR vs Plan de Energía' },
@@ -166,12 +159,12 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     ],
     metrics: [
       {
-        key: 'fps_median_delta',
-        name: 'Delta de Mediana de Rendimiento',
+        key: 'one_percent_low_median_delta_fps',
+        name: 'Delta de mediana de 1% Low',
         unit: 'FPS',
-        whatIsIt: 'Diferencia real entre la mediana de la Configuración B y el Baseline A.',
-        whereItComesFrom: 'Mediana de 3 ejecuciones de 60 segundos cada una.',
-        whatItMeans: 'Ganancia o pérdida estadística sólida libre de ruido aleatorio.',
+        whatIsIt: 'Diferencia entre las medianas de 1% Low de tres corridas sintéticas de B y A; no es delta de FPS promedio ni de mediana de frametime.',
+        whereItComesFrom: 'En esta estación: valores de un preset SIMULATED. En hardware: mediana de ventanas repetidas de duración declarada.',
+        whatItMeans: 'Cada corrida aporta un 1% Low; la mediana de esos tres valores resume el preset sin ocultar las muestras.',
         whatItDoesNotMean: 'No es una prueba basada en una única captura aislada.',
         dataOrigin: 'SIMULATED',
       },
@@ -179,7 +172,7 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     tutorAdvice: {
       whatYouAreMeasuring: 'El impacto cuantificable de una modificación técnica aislada.',
       whyItMatters: 'Cambiar 5 cosas al mismo tiempo impide saber cuál de ellas mejoró o empeoró el sistema.',
-      whatCanBeConcluded: 'Activar Resizable BAR en GPUs modernas aumenta el 1% Low entre un 8% y un 15% en motores DX12.',
+      whatCanBeConcluded: 'Sólo si A/B controlado y repetido supera la variabilidad puede atribuirse un cambio a ReBAR en ese juego y equipo; no hay un porcentaje universal.',
       whatCannotBeConcluded: 'Una sola prueba no es evidencia; la varianza térmica puede alterar los resultados en +/- 3%.',
       evoGoldenRule: 'REGLA EVO: Modificá una sola variable por vez y calculá la mediana de 3 corridas.',
     },
@@ -207,15 +200,15 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
         whatItMeans: 'Retardo físico inherente a la tasa de refresco del display.',
         whatItDoesNotMean: 'No es el tiempo de respuesta GtG (gris a gris) del píxel.',
         formulaOrDetail: '60Hz=16.67ms / 144Hz=6.94ms / 240Hz=4.17ms',
-        dataOrigin: 'SIMULATED',
+        dataOrigin: 'DERIVED',
       },
     ],
     tutorAdvice: {
       whatYouAreMeasuring: 'La sincronía temporal entre la GPU que genera el cuadro y el monitor que lo dibuja.',
-      whyItMatters: 'En monitores G-Sync/FreeSync de 144Hz, limitar los FPS a 141 (-3 FPS) evita entrar en la cola de buffer de V-Sync, eliminando el input lag.',
+      whyItMatters: 'Mantener el techo de FPS dentro del rango VRR reduce el riesgo de activar V-Sync en su límite; -3 FPS a 144 Hz es una heurística inicial, no una garantía universal.',
       whatCanBeConcluded: 'A 240Hz, cada ciclo de escaneo dura solo 4.17ms, reduciendo la penalización temporal de cuadros desincronizados.',
       whatCannotBeConcluded: 'Subir a 240Hz no te hará jugar mejor si el juego sufre de micro-stuttering a nivel de motor.',
-      evoGoldenRule: 'REGLA EVO: Para VRR óptimo: G-Sync ON + V-Sync ON en panel de control + FPS Cap a Refresco - 3 FPS en el juego.',
+      evoGoldenRule: 'REGLA EVO: Verificá el rango VRR real y estabilizá el cap según frametimes; 1000/Hz calcula periodo de escaneo, no latencia total.',
     },
   },
   {
@@ -237,7 +230,7 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
         name: 'Latencia Total Click-to-Photon',
         unit: 'ms',
         whatIsIt: 'Tiempo acumulado desde que el micro-switch del ratón cierra contacto hasta que el monitor emite luz.',
-        whereItComesFrom: 'Suma pericial de las 6 etapas del pipeline de renderizado.',
+        whereItComesFrom: 'Suma de términos de un preset SIMULATED simplificado (USB, motor/cola y escaneo a 144 Hz).',
         whatItMeans: 'Inmediatez absoluta de control sentida por el jugador.',
         whatItDoesNotMean: 'No es la latencia de red (Ping/RTT) al servidor.',
         dataOrigin: 'SIMULATED',
@@ -245,10 +238,10 @@ const TOMO_07_SUBLABS: SubLabModule[] = [
     ],
     tutorAdvice: {
       whatYouAreMeasuring: 'La suma acumulativa de retrasos en hardware y software antes de ver tu acción en pantalla.',
-      whyItMatters: 'Pasar de 1000Hz a 8000Hz en el mouse solo ahorra 0.875 ms, mientras que activar NVIDIA Reflex / Low Latency ahorra hasta 25 ms al eliminar la cola de la GPU.',
+      whyItMatters: 'El intervalo nominal baja 0,875 ms entre 1000 y 8000 Hz (espera media ideal ≈0,4375 ms); el efecto de la cola GPU depende de saturación, motor y juego.',
       whatCanBeConcluded: 'El mayor cuello de botella de input lag suele estar en las colas de fotogramas prerenderizados, no en el sensor del mouse.',
       whatCannotBeConcluded: 'Tener 5 ms de latencia click-to-photon no te protege del lag de red si tu ping al servidor es de 120 ms.',
-      evoGoldenRule: 'REGLA EVO: Optimizá primero la cola de render de la GPU antes de gastar en periféricos de 8000 Hz.',
+      evoGoldenRule: 'REGLA EVO: Medí dónde está la cola antes de optimizar; un intervalo USB nominal no es la latencia click-to-photon completa.',
     },
   },
 ];
@@ -259,11 +252,11 @@ const TOMO_07_GUIDED_CASES: GuidedCase[] = [
     caseNumber: 'CASO 01',
     title: 'Micro-stuttering constante en DDR5 Single Channel con GPU de alta gama',
     symptom: 'El juego indica 120 FPS pero se sienten tirones continuos en movimientos de cámara.',
-    evidence: 'Frametime median es 8.3 ms pero el 1% Low cae a 32 FPS con varianza de 14.5 ms².',
+    evidence: 'CASO SIMULADO: la serie del caso declara mediana de 8,3 ms, 1% Low de 32 FPS y varianza de 14,5 ms²; no es telemetría del host.',
     hypothesis: 'La memoria RAM en Single Channel limita el ancho de banda del IMC del procesador, asfixiando los Draw Calls.',
-    testAction: 'Instalar segundo módulo DDR5 en Dual Channel CL30 en el banco de pruebas A/B.',
-    resultSummary: 'El 1% Low sube de 32 FPS a 98 FPS (+206% de estabilidad); micro-stuttering erradicado.',
-    conclusion: 'El ancho de banda de memoria dual channel es mandatorio para alimentar motores gráficos modernos.',
+    testAction: 'En el modelo, comparar 1 vs 2 módulos manteniendo DDR5-6000 CL30 y la misma escena.',
+    resultSummary: 'En el preset del caso mejora la cola lenta; el valor pertenece a la simulación y no acredita reparación física.',
+    conclusion: 'Dos módulos pueden mejorar cargas limitadas por memoria; el impacto depende de IMC, timings y motor. No es un requisito universal.',
     targetSubLabId: '07a-frametime',
   },
   {
@@ -271,11 +264,11 @@ const TOMO_07_GUIDED_CASES: GuidedCase[] = [
     caseNumber: 'CASO 02',
     title: 'GPU al 68% de uso en 1080p con procesador de 16 núcleos',
     symptom: 'La GPU RTX no pasa del 68% de carga y los FPS no suben de 85 a pesar de bajar los gráficos.',
-    evidence: 'El hilo principal de la CPU (Core 0) se encuentra al 100% de uso sostenido.',
+    evidence: 'CASO SIMULADO: el preset representa GPU al 68% y un hilo principal al 100%; faltan contadores físicos y control de cap/temperatura.',
     hypothesis: 'Cuello de botella en rendimiento monohilo de CPU: el motor gráfico depende de un hilo principal para despachar llamadas de dibujado.',
-    testAction: 'Activar optimización de llamadas de render y ajuste de frecuencias P-Core en el Bottleneck Investigator.',
-    resultSummary: 'Uso de GPU escala al 97%; tasa de cuadros aumenta a 138 FPS.',
-    conclusion: 'El porcentaje global de CPU no sirve para diagnosticar cuellos de botella en juegos. El límite lo impone el hilo principal.',
+    testAction: 'Explorar el cambio de resolución en el preset y formular un A/B físico sin modificar clocks ni tensión automáticamente.',
+    resultSummary: 'El escenario desplaza carga hacia GPU al subir resolución; la utilización por sí sola no demuestra mejora de FPS.',
+    conclusion: 'El promedio global de CPU puede ocultar saturación de un hilo; ese patrón orienta el diagnóstico, pero requiere confirmación A/B.',
     targetSubLabId: '07c-bottleneck',
   },
   {
@@ -283,23 +276,23 @@ const TOMO_07_GUIDED_CASES: GuidedCase[] = [
     caseNumber: 'CASO 03',
     title: 'Caídas bruscas a 15 FPS tras 10 minutos de juego por Thermal Throttling de VRM',
     symptom: 'El juego inicia perfecto a 144 FPS pero tras 10 minutos cae a 15 FPS durante 8 segundos y luego se recupera cíclicamente.',
-    evidence: 'La frecuencia del procesador colapsa repentinamente de 4.8 GHz a 800 MHz cuando los VRM superan los 105°C.',
+    evidence: 'CASO SIMULADO: se inyecta una caída de clock asociada a un umbral VRM del guion; no se leyeron sensores del equipo.',
     hypothesis: 'Fases de alimentación de la placa madre sin disipación activa entran en protección térmica (PROCHOT).',
-    testAction: 'Simular refrigeración de flujo de aire sobre disipadores VRM en el banco de pruebas.',
-    resultSummary: 'Frecuencia estable a 4.8 GHz sostenidos sin caídas a 800 MHz.',
-    conclusion: 'El estrangulamiento térmico de las fases de la placa madre es una de las causas más comunes de tirones periódicos severos.',
+    testAction: 'Comparar dentro del modelo con y sin el término térmico; en hardware, verificar sensores VRM y PROCHOT antes de intervenir.',
+    resultSummary: 'Al quitar el término inyectado desaparece la caída en el modelo; esto valida coherencia del escenario, no una reparación.',
+    conclusion: 'La protección térmica de VRM es una hipótesis plausible ante caídas cíclicas; exige telemetría física y descarte de otras causas.',
     targetSubLabId: '07b-pacing',
   },
   {
     id: 'case-07-04',
     caseNumber: 'CASO 04',
-    title: 'Ganancia del 14% en 1% Low tras habilitar Resizable BAR en DirectX 12',
+    title: 'Caso SIMULATED: cambio de 1% Low al activar Resizable BAR en un preset DX12',
     symptom: 'Tirones leves al cruzar zonas abiertas en títulos de mundo abierto con streaming masivo de texturas.',
-    evidence: 'Las transferencias de CPU a VRAM se realizan en bloques pequeños de 256 MB por falta de BAR remapeable.',
+    evidence: 'CASO SIMULADO: se representa streaming limitado por ventana BAR de 256 MB; no se capturó tráfico PCIe ni PresentMon.',
     hypothesis: 'Habilitar Resizable BAR permite a la CPU direccionar toda la VRAM simultáneamente, acelerando la carga de shaders.',
     testAction: 'Activar Resizable BAR en el banco A/B Performance Bench.',
-    resultSummary: '1% Low sube de 71 FPS a 82 FPS (+15.4%) y el frametime variance se reduce en 40%.',
-    conclusion: 'Resizable BAR elimina el cuello de botella de trasvase PCIe en motores DirectX 12 modernos.',
+    resultSummary: 'El preset actual modela 71 → 84 FPS de 1% Low (+18,3%); es un resultado del escenario, no una ganancia garantizada.',
+    conclusion: 'ReBAR puede ayudar o perjudicar según título y plataforma; sólo un A/B físico controlado determina su efecto.',
     targetSubLabId: '07d-ab-bench',
   },
   {
@@ -307,11 +300,11 @@ const TOMO_07_GUIDED_CASES: GuidedCase[] = [
     caseNumber: 'CASO 05',
     title: 'Input lag elevado (45 ms) en monitor de 144Hz por V-Sync sin limitador',
     symptom: 'El movimiento del ratón se siente "pesado" o "flotante" a pesar de tener 144 FPS en pantalla.',
-    evidence: 'V-Sync tradicional genera una cola de 3 cuadros prerenderizados en el buffer de intercambio (Swapchain).',
+    evidence: 'CASO SIMULADO: se supone una cola de tres cuadros para el cálculo; no se midió click-to-photon ni la swapchain real.',
     hypothesis: 'La GPU produce cuadros más rápido que el refresco, acumulando búferes y disparando la latencia de entrada.',
     testAction: 'Configurar VRR + Cap a 141 FPS (-3 FPS) y activar NVIDIA Reflex / Low Latency en el Input Pipeline.',
-    resultSummary: 'Latencia click-to-photon desciende de 46 ms a 14 ms sin tearing visible.',
-    conclusion: 'El combo VRR + FPS Cap por debajo del refresco elimina la cola de presentación, ofreciendo la menor latencia posible.',
+    resultSummary: 'La suma del preset disminuye al limitar la cola modelada; no equivale a una medición con fotodiodo/LDAT.',
+    conclusion: 'VRR y un cap dentro de rango pueden reducir espera por sincronización; no eliminan todas las colas ni garantizan el mínimo absoluto.',
     targetSubLabId: '07f-input-pipeline',
   },
 ];
@@ -321,630 +314,369 @@ export const EvoPerformanceMetrologyLab: React.FC<EvoPerformanceMetrologyLabProp
   initialSubLabId,
 }) => {
   const [activeSubLabId, setActiveSubLabId] = useState<string>(() => TOMO_07_SUBLABS.some((lab) => lab.id === initialSubLabId) ? initialSubLabId! : '07a-frametime');
-
-  // 07A Frametime State
-  const [ramConfig, setRamConfig] = useState<'single_cl40' | 'dual_cl30'>('single_cl40');
-
-  // 07B Pacing State
+  const [ramConfig, setRamConfig] = useState<'single_module_cl30' | 'dual_module_cl30'>('single_module_cl30');
   const [bgPolluterActive, setBgPolluterActive] = useState<boolean>(true);
-
-  // 07C Bottleneck State
   const [resolutionPreset, setResolutionPreset] = useState<'1080p' | '1440p' | '4k'>('1080p');
-
-  // 07D A/B Bench State
   const [rebarEnabled, setRebarEnabled] = useState<boolean>(false);
-
-  // 07E Cap & Refresh State
   const [refreshRateHz, setRefreshRateHz] = useState<number>(144);
   const [syncMode, setSyncMode] = useState<'uncapped' | 'vsync_buffer' | 'vrr_cap'>('vsync_buffer');
-
-  // 07F Input Pipeline State
   const [mousePolling, setMousePolling] = useState<1000 | 8000>(1000);
   const [reflexEnabled, setReflexEnabled] = useState<boolean>(false);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const resetTimer = React.useRef<number | undefined>(undefined);
+
+  React.useEffect(() => () => window.clearTimeout(resetTimer.current), []);
+
+  const restorePresets = () => {
+    setRamConfig('single_module_cl30');
+    setBgPolluterActive(true);
+    setResolutionPreset('1080p');
+    setRebarEnabled(false);
+    setRefreshRateHz(144);
+    setSyncMode('vsync_buffer');
+    setMousePolling(1000);
+    setReflexEnabled(false);
+    setResetNotice('Parámetros restaurados a los presets iniciales. Las evidencias y el expediente se conservaron.');
+    window.clearTimeout(resetTimer.current);
+    resetTimer.current = window.setTimeout(() => setResetNotice(null), 4500);
+  };
 
   return (
     <EvoLabFramework
       tomeId="tomo-07"
       tomeNumber="07"
       tomeTitle="GAMING PRO // METROLOGÍA DE RENDIMIENTO & FRAME PACING"
-      accentColor="#f59e0b"
+      accentColor="#f5c842"
+      variant="performance-metrology"
       subLabs={TOMO_07_SUBLABS}
       guidedCases={TOMO_07_GUIDED_CASES}
       activeSubLabId={activeSubLabId}
       onSelectSubLab={setActiveSubLabId}
       onClose={onClose}
-      renderExperimentStation={({ activeSubLab, isDeepMode, onRecordMeasurement }) => {
-        // LAB 07A // FRAMETIME LAB
+      renderLabHero={({ activeSubLab, evidenceHistory, latestEvidence, currentStep, onStepChange }) => (
+        <MetrologyHero
+          key={activeSubLab.id}
+          activeSubLab={activeSubLab}
+          evidenceCount={evidenceHistory.length}
+          latestEvidence={latestEvidence}
+          currentStep={currentStep}
+          onReset={restorePresets}
+          resetNotice={resetNotice}
+          onStepChange={onStepChange}
+        />
+      )}
+      renderStepDetail={(props) => <MetrologyStepDetail {...props} />}
+      renderContextGuide={({ activeSubLab }) => <MetrologyReadingGuide activeSubLab={activeSubLab} />}
+      renderEvidenceHistory={(props) => <MetrologyEvidenceHistory {...props} />}
+      renderExperimentStation={({ activeSubLab, onRecordMeasurement }) => {
         if (activeSubLab.id === '07a-frametime') {
-          const avgFps = ramConfig === 'single_cl40' ? 118 : 142;
-          const onePercentLow = ramConfig === 'single_cl40' ? 34 : 96;
-          const medianFrametime = (1000 / avgFps).toFixed(2);
-          const variance = ramConfig === 'single_cl40' ? '14.8 ms²' : '1.2 ms²';
+          const dualSelected = ramConfig === 'dual_module_cl30';
+          const baselineSeries = buildSyntheticMemoryFrametimeSeries('single_module_cl30');
+          const frametimes = buildSyntheticMemoryFrametimeSeries(ramConfig);
+          const baseline = summarizeFrametimeSeries(baselineSeries)!;
+          const summary = summarizeFrametimeSeries(frametimes)!;
+          const windows = summarizeThreeWindows(frametimes);
+          const baselineWindows = summarizeThreeWindows(baselineSeries);
+          const deltaLow = Number((summary.onePercentLowFps - baseline.onePercentLowFps).toFixed(2));
+          const signed = (value: number, digits = 2) => `${value >= 0 ? '+' : ''}${value.toFixed(digits)}`;
 
           return (
-            <div className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3">
-                  <div className="text-[10px] font-mono-tech text-amber-400 font-bold uppercase">
-                    CONFIGURACIÓN DE MEMORIA RAM
-                  </div>
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setRamConfig('single_cl40')}
-                      className={`w-full p-2.5 rounded text-left font-mono-tech text-xs font-bold ${
-                        ramConfig === 'single_cl40'
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500'
-                          : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      Single Channel DDR5 CL40 (Ancho de banda recortado al 50%)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRamConfig('dual_cl30')}
-                      className={`w-full p-2.5 rounded text-left font-mono-tech text-xs font-bold ${
-                        ramConfig === 'dual_cl30'
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500'
-                          : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      Dual Channel DDR5 CL30 (Baja latencia & ancho de banda pleno)
-                    </button>
-                  </div>
-                </div>
+            <>
+              <div className="metrology-workbench metrology-frametime-workbench">
+                  <MetricStrip metrics={[
+                    { label: 'FPS medio', value: summary.meanFps, unit: 'FPS', delta: `Δ ${signed(summary.meanFps - baseline.meanFps)} vs A` },
+                    { label: '1% Low', value: summary.onePercentLowFps, unit: 'FPS', delta: `Δ ${signed(deltaLow)} FPS vs A`, tone: 'yellow' },
+                    { label: 'Mediana FT', value: summary.medianFrametimeMs, unit: 'ms', delta: `A ${baseline.medianFrametimeMs} ms`, tone: 'blue' },
+                    { label: 'P99 frametime', value: summary.p99FrametimeMs, unit: 'ms', delta: `A ${baseline.p99FrametimeMs} ms` },
+                    { label: 'P99 equivalente', value: summary.p99Fps, unit: 'FPS', delta: 'No confundir con 1% Low', tone: 'blue' },
+                    { label: 'Varianza muestral', value: summary.sampleVarianceMs2 ?? 'UNKNOWN', unit: 'ms²', delta: `A ${baseline.sampleVarianceMs2 ?? 'UNKNOWN'} ms²` },
+                  ]} />
 
-                {/* Metrics Box */}
-                <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 grid grid-cols-3 gap-2 font-mono-tech text-center">
-                  <div className="p-2 rounded bg-zinc-950 border border-zinc-800">
-                    <div className="text-[10px] text-zinc-500">FPS PROMEDIO</div>
-                    <div className="text-lg font-bold text-white mt-0.5">{avgFps}</div>
-                  </div>
-                  <div className="p-2 rounded bg-zinc-950 border border-zinc-800">
-                    <div className="text-[10px] text-zinc-500">1% LOW FPS</div>
-                    <div className={`text-lg font-bold mt-0.5 ${onePercentLow < 50 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                      {onePercentLow}
-                    </div>
-                  </div>
-                  <div className="p-2 rounded bg-zinc-950 border border-zinc-800">
-                    <div className="text-[10px] text-zinc-500">VARIANZA</div>
-                    <div className="text-lg font-bold text-amber-400 mt-0.5">{variance}</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Simulated Frametime Time-Series Graph */}
-              <div className="p-4 rounded-xl bg-black/90 border border-zinc-800 font-mono-tech space-y-2">
-                <div className="text-[10px] text-zinc-400 uppercase flex items-center justify-between">
-                  <span>SERIE TEMPORAL DE FRAMETIMES (1,000 CUADROS CAPTURA CAPFRAMEX)</span>
-                  <span>MEDIANA: {medianFrametime} ms</span>
-                </div>
-                <div className="h-24 w-full flex items-end gap-1 bg-zinc-950 p-2 rounded border border-zinc-900 overflow-hidden">
-                  {Array.from({ length: 40 }).map((_, i) => {
-                    const isSpike = ramConfig === 'single_cl40' && (i % 6 === 0);
-                    const height = isSpike ? 85 : ramConfig === 'single_cl40' ? 40 + (i % 5) * 5 : 25 + (i % 3) * 2;
-                    return (
-                      <div
-                        key={i}
-                        className={`flex-1 rounded-t transition-all ${
-                          isSpike ? 'bg-rose-500 animate-pulse' : 'bg-emerald-400/80'
-                        }`}
-                        style={{ height: `${height}%` }}
+                <div className="metrology-frametime-stage">
+                  <StationControl
+                    index="01 / CONTROL"
+                    title="Topología de memoria DDR5"
+                    description="Sólo cambia la topología de módulos. Los picos de A están inyectados deliberadamente para enseñar dispersión, no una ley universal de escalado."
+                  >
+                    <div className="metrology-choice-stack" role="group" aria-label="Topología DDR5 del escenario">
+                      <ChoiceButton
+                        selected={!dualSelected}
+                        onClick={() => setRamConfig('single_module_cl30')}
+                        eyebrow="BASELINE A · CONTROL"
+                        title="1 módulo / 2 subcanales de 32 bit"
+                        detail="64 bit agregados · picos periódicos inyectados"
+                        tone="blue"
+                        name="A · 1 módulo / 2 subcanales de 32 bit (64 bit agregados)"
                       />
-                    );
-                  })}
-                </div>
-                <div className="flex items-center justify-between text-[10px] text-zinc-500">
-                  <span>0 ms (Ideal)</span>
-                  <span>{ramConfig === 'single_cl40' ? '⚠️ Picos de hasta 32 ms detectados (Stutter)' : '✓ Frametime plano y consistente (<8.5 ms)'}</span>
-                  <span>40 ms</span>
-                </div>
-              </div>
+                      <ChoiceButton
+                        selected={dualSelected}
+                        onClick={() => setRamConfig('dual_module_cl30')}
+                        eyebrow="EXPERIMENTO B · VARIABLE"
+                        title="2 módulos / 4 subcanales de 32 bit"
+                        detail="128 bit agregados · misma velocidad y timings"
+                        tone="yellow"
+                        name="B · 2 módulos / 4 subcanales de 32 bit (128 bit agregados)"
+                      />
+                    </div>
+                    <div className="metrology-constant-row" aria-label="Condiciones constantes"><span>DDR5-6000 MT/s</span><span>CL30 FIJO</span><span>240 CUADROS</span></div>
+                  </StationControl>
 
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] font-mono-tech text-zinc-400">
-                  ESTABILIDAD PERCIBIDA: {ramConfig === 'dual_cl30' ? 'FLUIDEZ COMPETITIVA PURA' : 'MICRO-STUTTERING SEVERO'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRecordMeasurement({
-                      controlledVariable: `Topología de Memoria RAM (${ramConfig === 'dual_cl30' ? 'Dual CL30' : 'Single CL40'})`,
-                      baselineValue: 34,
-                      experimentValue: onePercentLow,
-                      deltaValue: onePercentLow - 34,
-                      metricKey: 'one_percent_low',
-                      metricUnit: 'FPS',
-                      dataOrigin: 'SIMULATED',
-                      originDetail: 'Captura de tiempos de presentación protocolo PresentMon.',
-                      samples: [onePercentLow, onePercentLow + 2, onePercentLow - 1],
-                      interpretation:
-                        ramConfig === 'dual_cl30'
-                          ? 'Dual Channel duplica el ancho de banda efectivo del IMC, elevando el 1% Low de 34 a 96 FPS (+182%).'
-                          : 'Single Channel asfixia la cola de Draw Calls generando micro-stuttering.',
-                      verdict: ramConfig === 'dual_cl30' ? 'MEJORA' : 'EMPEORA',
-                      conclusion: 'La memoria Dual Channel es mandatoria para estabilizar el 1% Low.',
-                    })
-                  }
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer shadow-lg"
-                >
-                  REGISTRAR METROLOGÍA DE CUADROS →
-                </button>
+                <FrametimeOscilloscope
+                  baselineSeries={baselineSeries}
+                  experimentSeries={frametimes}
+                  baseline={baseline}
+                  summary={summary}
+                  dualSelected={dualSelected}
+                />
+                </div>
+
+                <section className="metrology-windows-table" aria-label="Comparación por ventanas de 80 cuadros; desplazamiento horizontal disponible en pantallas pequeñas" tabIndex={0}>
+                  <div className="metrology-windows-table-header"><strong>REPETIBILIDAD DESCRIPTIVA · 3 VENTANAS CONTIGUAS</strong><span>Muestras registradas = 1% Low de W1 / W2 / W3</span></div>
+                  <table>
+                    <thead><tr><th>VENTANA</th><th>A · 1% LOW</th><th>B · 1% LOW</th><th>Δ FPS</th><th>A · P50</th><th>B · P50</th></tr></thead>
+                    <tbody>{windows.map((window, index) => {
+                      const baseWindow = baselineWindows[index];
+                      const delta = Number((window.onePercentLowFps - baseWindow.onePercentLowFps).toFixed(2));
+                      return <tr key={index}><th>W{index + 1} · cuadros {index * 80 + 1}–{(index + 1) * 80}</th><td>{baseWindow.onePercentLowFps}</td><td className="is-b">{window.onePercentLowFps}</td><td className="is-b">{signed(delta)}</td><td>{baseWindow.medianFrametimeMs} ms</td><td className="is-b">{window.medianFrametimeMs} ms</td></tr>;
+                    })}</tbody>
+                  </table>
+                </section>
+
+                <StationLearningNote tone={dualSelected ? 'success' : 'info'}>
+                  {dualSelected
+                    ? <>Lectura: B reduce la dispersión del preset y eleva el 1% Low de {baseline.onePercentLowFps} a {summary.onePercentLowFps} FPS. Demuestra consistencia estadística del escenario; para atribuir el efecto físico a los canales se requiere PresentMon, misma escena y control térmico.</>
+                    : <>Control A/A: B reproduce exactamente A. Los picos elevan P99 y varianza aunque la mediana permanezca en {summary.medianFrametimeMs} ms; por eso FPS medio, P50, P99 y 1% Low responden preguntas distintas.</>}
+                </StationLearningNote>
               </div>
-            </div>
+              <StationActionBar
+                status={dualSelected ? `B vs A · Δ 1% LOW ${signed(deltaLow)} FPS EN EL PRESET` : 'CONTROL A/A · MISMO PRESET QUE EL BASELINE'}
+                actionLabel="REGISTRAR ESTADÍSTICA DEL ESCENARIO"
+                onRecord={() => onRecordMeasurement({
+                  controlledVariable: `Topología de módulos DDR5 (${dualSelected ? '2 módulos' : '1 módulo'}; 6000 MT/s CL30 constante)`,
+                  baselineValue: baseline.onePercentLowFps,
+                  experimentValue: summary.onePercentLowFps,
+                  deltaValue: deltaLow,
+                  metricKey: 'one_percent_low', metricUnit: 'FPS', dataOrigin: 'SIMULATED',
+                  originDetail: '240 frametimes sintéticos deterministas por configuración. 1% Low = k×1000/Σ(k frametimes mayores); muestras = 3 ventanas contiguas de 80 cuadros. PresentMon no ejecutado.',
+                  samples: windows.map(window => window.onePercentLowFps),
+                  interpretation: dualSelected
+                    ? `En este preset, B pasa de ${baseline.onePercentLowFps} a ${summary.onePercentLowFps} FPS de 1% Low manteniendo MT/s y CL. El ancho PHY agregado cambia 64→128 bit; el ancho efectivo y la mejora física no se deducen de esta serie.`
+                    : `Control A/A: B reproduce el baseline de 1 módulo (${summary.onePercentLowFps} FPS de 1% Low). Mediana ${summary.medianFrametimeMs} ms y P99 ${summary.p99FrametimeMs} ms describen métricas distintas.`,
+                  verdict: dualSelected ? 'MEJORA' : 'SIN CAMBIO',
+                  conclusion: 'Consistencia estadística de un escenario SIMULATED. Para atribuir un efecto físico a la topología, repetir A/B con la misma escena, captura PresentMon y control térmico.',
+                })}
+              />
+            </>
           );
         }
 
-        // LAB 07B // FRAME PACING
         if (activeSubLab.id === '07b-pacing') {
           const stutterRate = bgPolluterActive ? 18.5 : 1.1;
-
           return (
-            <div className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3">
-                  <div className="text-[10px] font-mono-tech text-amber-400 font-bold uppercase">
-                    PROCESOS EN SEGUNDO PLANO
-                  </div>
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setBgPolluterActive(true)}
-                      className={`w-full p-2.5 rounded text-left font-mono-tech text-xs font-bold ${
-                        bgPolluterActive ? 'bg-rose-500/20 text-rose-300 border border-rose-500' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      Software RGB + Antivirus ejecutando escaneo periódico en hilo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBgPolluterActive(false)}
-                      className={`w-full p-2.5 rounded text-left font-mono-tech text-xs font-bold ${
-                        !bgPolluterActive ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      Entorno Limpio // Cero interrupciones DPC en segundo plano
-                    </button>
-                  </div>
+            <>
+              <div className="metrology-workbench">
+                <div className="metrology-two-controls">
+                  <StationControl index="01 / CONTROL" title="Procesos en segundo plano" description="El contaminante es virtual. El patrón ilustra cadencia irregular; no identifica un proceso, driver ni DPC físico.">
+                    <div className="metrology-choice-stack">
+                      <ChoiceButton selected={bgPolluterActive} onClick={() => setBgPolluterActive(true)} eyebrow="ESCENARIO A · CONTAMINADO" title="Software RGB + Antivirus" detail="Escaneo periódico virtual en hilo · 18,5% declarado" tone="danger" />
+                      <ChoiceButton selected={!bgPolluterActive} onClick={() => setBgPolluterActive(false)} eyebrow="ESCENARIO B · BASE LIMPIA" title="Sin contaminante virtual" detail="Cadencia uniforme del preset · DPC físico UNKNOWN" tone="yellow" />
+                    </div>
+                  </StationControl>
+                  <ComparisonBars title="ÍNDICE DECLARADO DE STUTTERING" scaleLabel="Escala común 0–20% · SIMULATED" items={[
+                    { label: 'A · Contaminante activo', value: 18.5, max: 20, unit: '%', tone: 'danger', detail: 'Preset con picos cíclicos inyectados' },
+                    { label: `B · ${bgPolluterActive ? 'Control A/A' : 'Sin contaminante'}`, value: stutterRate, max: 20, unit: '%', tone: bgPolluterActive ? 'danger' : 'yellow', detail: 'Cuadros irregulares declarados por el escenario' },
+                  ]} />
                 </div>
-
-                <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 font-mono-tech space-y-2 text-center flex flex-col justify-center">
-                  <div className="text-[10px] text-zinc-500">ÍNDICE DE STUTTERING</div>
-                  <div className={`text-3xl font-black ${stutterRate > 5 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                    {stutterRate}% <span className="text-xs font-normal text-zinc-400">de cuadros irregulares</span>
-                  </div>
-                  <div className="text-[10px] text-zinc-400 font-sans-editorial">
-                    {bgPolluterActive
-                      ? 'Picos periódicos cada 30 segundos delatan software de telemetría de terceros.'
-                      : 'Cadencia métrica uniforme sin interrupciones del hilo de render.'}
-                  </div>
-                </div>
+                <StationLearningNote tone="warning">Un patrón temporal no identifica al culpable en un host real. La verificación física requiere ETW + PresentMon y una comparación A/B controlada.</StationLearningNote>
               </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] font-mono-tech text-zinc-400">
-                  ESTADO: {bgPolluterActive ? 'RUIDO PERIÓDICO DETECTADO' : 'FRAME PACING DETERMINISTA'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRecordMeasurement({
-                      controlledVariable: `Interrupciones en Segundo Plano (${bgPolluterActive ? 'Activas' : 'Limpias'})`,
-                      baselineValue: 18.5,
-                      experimentValue: stutterRate,
-                      deltaValue: (stutterRate - 18.5).toFixed(1),
-                      metricKey: 'stutter_rate',
-                      metricUnit: '%',
-                      dataOrigin: 'SIMULATED',
-                      originDetail: 'Derivada de frametimes consecutivos PresentMon.',
-                      samples: [stutterRate, stutterRate, stutterRate],
-                      interpretation: !bgPolluterActive
-                        ? 'Cerrar procesos de telemetría y software RGB erradicó los tirones periódicos.'
-                        : 'El software en segundo plano genera picos cíclicos de interrupción DPC.',
-                      verdict: !bgPolluterActive ? 'MEJORA' : 'EMPEORA',
-                      conclusion: 'Análisis de clusters de stuttering completado.',
-                    })
-                  }
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer shadow-lg"
-                >
-                  REGISTRAR ANÁLISIS DE PACING →
-                </button>
-              </div>
-            </div>
+              <StationActionBar
+                status={bgPolluterActive ? 'CONTAMINANTE PERIÓDICO VIRTUAL ACTIVO' : 'ESCENARIO BASE DETERMINISTA · SIN ETW FÍSICO'}
+                actionLabel="REGISTRAR ANÁLISIS DE PACING"
+                onRecord={() => onRecordMeasurement({
+                  controlledVariable: `Interrupciones en Segundo Plano (${bgPolluterActive ? 'Activas' : 'Limpias'})`,
+                  baselineValue: 18.5,
+                  experimentValue: stutterRate,
+                  deltaValue: (stutterRate - 18.5).toFixed(1),
+                  metricKey: 'stutter_rate', metricUnit: '%', dataOrigin: 'SIMULATED',
+                  originDetail: 'Valor fijo del preset SIMULATED (18,5% con contaminante virtual; 1,1% sin él); no se calculó desde una captura ni se ejecutaron PresentMon/ETW.',
+                  samples: [stutterRate],
+                  interpretation: !bgPolluterActive
+                    ? 'En el modelo, desactivar el contaminante elimina el término inyectado. No demuestra que cerrar RGB/telemetría erradique tirones en un PC real.'
+                    : 'El escenario representa picos cíclicos asociados a un contaminante virtual; no atribuye DPC ni driver físico sin ETW.',
+                  verdict: !bgPolluterActive ? 'MEJORA' : 'SIN CAMBIO',
+                  conclusion: 'Comparación SIMULATED de cadencia registrada; para diagnóstico físico repetir A/B y capturar ETW/PresentMon.',
+                })}
+              />
+            </>
           );
         }
 
-        // LAB 07C // BOTTLENECK
         if (activeSubLab.id === '07c-bottleneck') {
           const gpuUsage = resolutionPreset === '1080p' ? 68 : resolutionPreset === '1440p' ? 88 : 99;
           const cpuCore0 = resolutionPreset === '1080p' ? 100 : resolutionPreset === '1440p' ? 82 : 65;
           const isCpuBound = gpuUsage < 90;
-
+          const presets = [
+            { id: '1080p' as const, label: '1080p (CPU Bound)' },
+            { id: '1440p' as const, label: '1440p (Equilibrado)' },
+            { id: '4k' as const, label: '4K (GPU Bound)' },
+          ];
           return (
-            <div className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3">
-                  <div className="text-[10px] font-mono-tech text-amber-400 font-bold uppercase">
-                    RESOLUCIÓN DE RENDER
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 font-mono-tech">
-                    <button
-                      type="button"
-                      onClick={() => setResolutionPreset('1080p')}
-                      className={`p-2 rounded font-bold ${
-                        resolutionPreset === '1080p' ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      1080p (CPU Bound)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setResolutionPreset('1440p')}
-                      className={`p-2 rounded font-bold ${
-                        resolutionPreset === '1440p' ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      1440p (Equilibrado)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setResolutionPreset('4k')}
-                      className={`p-2 rounded font-bold ${
-                        resolutionPreset === '4k' ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      4K (GPU Bound)
-                    </button>
-                  </div>
+            <>
+              <div className="metrology-workbench">
+                <div className="metrology-two-controls">
+                  <StationControl index="01 / CONTROL" title="Resolución de render" description="Cambiar resolución desplaza la carga declarada entre el hilo principal y la GPU dentro del preset.">
+                    <div className="metrology-segmented" role="group" aria-label="Resolución de render">
+                      {presets.map(preset => <button key={preset.id} type="button" aria-pressed={resolutionPreset === preset.id} onClick={() => setResolutionPreset(preset.id)} className={`metrology-segment ${resolutionPreset === preset.id ? 'is-active' : ''}`}>{preset.label}</button>)}
+                    </div>
+                    <div className="metrology-constant-row"><span>MISMA ESCENA</span><span>CAP / TÉRMICA: CONTROLAR EN FÍSICO</span></div>
+                  </StationControl>
+                  <ComparisonBars title="OCUPACIÓN DEL PRESET" scaleLabel="Escala 0–100% · No son contadores del host" items={[
+                    { label: 'GPU agregada', value: gpuUsage, max: 100, unit: '%', tone: gpuUsage >= 90 ? 'yellow' : 'blue', detail: gpuUsage >= 90 ? 'Alta ocupación; no prueba FPS óptimos por sí sola' : 'Margen de GPU en este escenario' },
+                    { label: 'CPU Core 0 · hilo principal', value: cpuCore0, max: 100, unit: '%', tone: cpuCore0 === 100 ? 'danger' : 'blue', detail: cpuCore0 === 100 ? 'Saturación monohilo del preset' : 'Hilo principal por debajo de saturación' },
+                  ]} />
                 </div>
-
-                <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 font-mono-tech space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-zinc-400">USO DE GPU:</span>
-                    <span className={`font-bold ${gpuUsage > 90 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                      {gpuUsage}%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-zinc-400">CPU CORE 0 (HILO PRINCIPAL):</span>
-                    <span className={`font-bold ${cpuCore0 === 100 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                      {cpuCore0}% {cpuCore0 === 100 ? '(⚠️ Saturado)' : ''}
-                    </span>
-                  </div>
-                  <div className="p-2 rounded bg-zinc-950 text-[11px] font-sans-editorial text-zinc-300">
-                    {isCpuBound
-                      ? 'Cuello de botella en Core 0: el hilo de la CPU no despacha suficientes órdenes para llenar la GPU.'
-                      : 'GPU al 99%: los recursos gráficos están plenamente aprovechados.'}
-                  </div>
-                </div>
+                <StationLearningNote>{isCpuBound ? 'Hipótesis compatible con límite de hilo principal sólo si se descartan cap, sincronización, límite térmico y otras cargas.' : 'El preset desplaza carga hacia GPU; 99% de utilización no demuestra ausencia de otros límites ni una mejor experiencia.'}</StationLearningNote>
               </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] font-mono-tech text-zinc-400">
-                  DIAGNÓSTICO: {isCpuBound ? 'CPU BOUND (Monohilo)' : 'GPU BOUND (Saturación Óptima)'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRecordMeasurement({
-                      controlledVariable: `Resolución de Renderizado (${resolutionPreset})`,
-                      baselineValue: 68,
-                      experimentValue: gpuUsage,
-                      deltaValue: gpuUsage - 68,
-                      metricKey: 'gpu_utilization',
-                      metricUnit: '%',
-                      dataOrigin: 'SIMULATED',
-                      originDetail: 'Telemetría de contadores de shader units GPU.',
-                      samples: [gpuUsage, gpuUsage, gpuUsage],
-                      interpretation: isCpuBound
-                        ? 'En 1080p la GPU rinde al 68% porque el Core 0 de la CPU alcanzó el 100% de ocupación en Draw Calls.'
-                        : 'Al subir la carga gráfica a 4K, la GPU se satura al 99% alcanzando su máximo rendimiento.',
-                      verdict: !isCpuBound ? 'MEJORA' : 'INCONCLUSO',
-                      conclusion: 'Cuello de botella monohilo identificado metrológicamente.',
-                    })
-                  }
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer shadow-lg"
-                >
-                  REGISTRAR SATURACIÓN →
-                </button>
-              </div>
-            </div>
+              <StationActionBar
+                status={isCpuBound ? 'HIPÓTESIS SIM · POSIBLE LÍMITE MONO-HILO' : 'HIPÓTESIS SIM · MAYOR CARGA GPU EN EL PRESET'}
+                actionLabel="REGISTRAR SATURACIÓN"
+                onRecord={() => onRecordMeasurement({
+                  controlledVariable: `Resolución de Renderizado (${resolutionPreset})`,
+                  baselineValue: 68, experimentValue: gpuUsage, deltaValue: gpuUsage - 68,
+                  metricKey: 'gpu_utilization', metricUnit: '%', dataOrigin: 'SIMULATED',
+                  originDetail: 'Preset SIMULATED de utilización por resolución; no se consultaron contadores de GPU/CPU ni sensores del host.',
+                  samples: [gpuUsage],
+                  interpretation: isCpuBound
+                    ? `El preset combina GPU ${gpuUsage}% y un hilo ${cpuCore0}%. Es compatible con límite monohilo sólo si se descartan cap, sincronización y límites térmicos.`
+                    : `El preset eleva GPU a ${gpuUsage}% al aumentar resolución; mayor ocupación no equivale automáticamente a mejor experiencia o más FPS.`,
+                  verdict: 'INCONCLUSO',
+                  conclusion: 'Registro de hipótesis SIMULATED: la utilización aislada no identifica metrológicamente un cuello de botella. Confirmar con frametimes y A/B físico.',
+                })}
+              />
+            </>
           );
         }
 
-        // LAB 07D // A/B PERFORMANCE BENCH
         if (activeSubLab.id === '07d-ab-bench') {
-          const fpsA = 112;
-          const fpsB = rebarEnabled ? 128 : 112;
-          const lowA = 71;
-          const lowB = rebarEnabled ? 84 : 71;
-
+          const lowRunsA = [69, 71, 73];
+          const lowRunsB = rebarEnabled ? [82, 84, 86] : [...lowRunsA];
+          const medianRun = (runs: number[]) => [...runs].sort((a, b) => a - b)[Math.floor(runs.length / 2)];
+          const lowA = medianRun(lowRunsA);
+          const lowB = medianRun(lowRunsB);
           return (
-            <div className="space-y-5 text-xs">
-              <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3">
-                <div className="text-[10px] font-mono-tech text-amber-400 font-bold uppercase">
-                  VARIABLE DE EXPERIMENTO: RESIZABLE BAR (PCIe)
-                </div>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setRebarEnabled(false)}
-                    className={`flex-1 p-2.5 rounded font-mono-tech text-xs font-bold ${
-                      !rebarEnabled ? 'bg-rose-500/20 text-rose-300 border border-rose-500' : 'bg-zinc-900 text-zinc-400'
-                    }`}
-                  >
-                    Baseline A // Resizable BAR: OFF (Bloques de 256MB)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRebarEnabled(true)}
-                    className={`flex-1 p-2.5 rounded font-mono-tech text-xs font-bold ${
-                      rebarEnabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500' : 'bg-zinc-900 text-zinc-400'
-                    }`}
-                  >
-                    Experimento B // Resizable BAR: ON (Acceso completo a VRAM)
-                  </button>
-                </div>
+            <>
+              <div className="metrology-workbench">
+                <StationControl index="01 / VARIABLE PCIe" title="Resizable BAR · benchmark A/B ×3" description="Tres valores declarados por configuración. La línea discontinua marca la mediana de cada terna; ninguna corrida procede de DirectX 12 o PresentMon.">
+                  <div className="metrology-choice-stack is-horizontal">
+                    <ChoiceButton selected={!rebarEnabled} onClick={() => setRebarEnabled(false)} eyebrow="BASELINE A" title="Resizable BAR: OFF" detail="Bloques declarados de 256 MB · runs 69 / 71 / 73" tone="blue" />
+                    <ChoiceButton selected={rebarEnabled} onClick={() => setRebarEnabled(true)} eyebrow="EXPERIMENTO B" title="Resizable BAR: ON" detail="Acceso completo modelado a VRAM · runs 82 / 84 / 86" tone="yellow" />
+                  </div>
+                </StationControl>
+                <RunComparison runsA={lowRunsA} runsB={lowRunsB} medianA={lowA} medianB={lowB} rebarEnabled={rebarEnabled} />
+                <StationLearningNote tone={rebarEnabled ? 'success' : 'info'}>La dispersión A=[69,71,73] y B=[{lowRunsB.join(',')}] es parte del escenario. ReBAR puede ayudar o perjudicar según título y plataforma; sólo un A/B físico determina su efecto.</StationLearningNote>
               </div>
-
-              {/* A/B Table */}
-              <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 grid grid-cols-2 gap-4 font-mono-tech text-center">
-                <div className="p-3 rounded bg-zinc-950 border border-zinc-800">
-                  <div className="text-zinc-500 text-[10px]">BASELINE (REBAR OFF)</div>
-                  <div className="text-lg font-bold text-white mt-1">{fpsA} FPS avg // {lowA} 1% Low</div>
-                </div>
-                <div className="p-3 rounded bg-zinc-950 border border-zinc-800">
-                  <div className="text-zinc-500 text-[10px]">EXPERIMENTO (REBAR ON)</div>
-                  <div className="text-lg font-bold text-emerald-400 mt-1">{fpsB} FPS avg // {lowB} 1% Low</div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] font-mono-tech text-zinc-400">
-                  GANANCIA COMPROBADA: {rebarEnabled ? '+14.2% en 1% Low (+13 FPS)' : '0% (Sin cambios)'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRecordMeasurement({
-                      controlledVariable: `Resizable BAR (${rebarEnabled ? 'Activado' : 'Desactivado'})`,
-                      baselineValue: lowA,
-                      experimentValue: lowB,
-                      deltaValue: lowB - lowA,
-                      metricKey: 'fps_median_delta',
-                      metricUnit: 'FPS',
-                      dataOrigin: 'SIMULATED',
-                      originDetail: 'Benchmark de 3 ejecuciones de 60s en motor DirectX 12.',
-                      samples: [lowB, lowB + 1, lowB - 1],
-                      interpretation: rebarEnabled
-                        ? 'Habilitar Resizable BAR aumentó el 1% Low de 71 a 84 FPS al eliminar el cuello de botella de transferencia de texturas en el bus PCIe.'
-                        : 'El sistema opera en el baseline por defecto.',
-                      verdict: rebarEnabled ? 'MEJORA' : 'SIN CAMBIO',
-                      conclusion: 'Ganancia de estabilidad demostrada mediante benchmark A/B.',
-                    })
-                  }
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer shadow-lg"
-                >
-                  REGISTRAR BENCHMARK A/B →
-                </button>
-              </div>
-            </div>
+              <StationActionBar
+                status={rebarEnabled ? `Δ MEDIANA 1% LOW +${(((lowB - lowA) / lowA) * 100).toFixed(1)}% (+${lowB - lowA} FPS) EN EL PRESET` : 'CONTROL A/A · Δ 0% · MISMAS TRES CORRIDAS'}
+                actionLabel="REGISTRAR BENCHMARK A/B"
+                onRecord={() => onRecordMeasurement({
+                  controlledVariable: `Resizable BAR (${rebarEnabled ? 'Activado' : 'Desactivado'})`,
+                  baselineValue: lowA, experimentValue: lowB, deltaValue: lowB - lowA,
+                  metricKey: 'one_percent_low_median_delta_fps', metricUnit: 'FPS', dataOrigin: 'SIMULATED',
+                  originDetail: `Tres valores SIMULATED declarados por configuración; A=[${lowRunsA.join(', ')}] FPS y B=[${lowRunsB.join(', ')}] FPS de 1% Low. Se calcula la mediana de cada terna. No se ejecutaron DirectX 12, PresentMon ni captura PCIe.`,
+                  samples: [...lowRunsB],
+                  interpretation: rebarEnabled
+                    ? 'El escenario modela 71 → 84 FPS de 1% Low con ReBAR activado. La cifra ilustra cómo registrar un delta; no demuestra transferencia PCIe ni escalado en otro juego/equipo.'
+                    : 'Control A/A: B mantiene ReBAR desactivado y reproduce el baseline de 71 FPS.',
+                  verdict: rebarEnabled ? 'MEJORA' : 'SIN CAMBIO',
+                  conclusion: 'Delta dentro de un benchmark SIMULATED. La ganancia física sólo se evalúa con A/B repetido, misma escena y variabilidad declarada.',
+                })}
+              />
+            </>
           );
         }
 
-        // LAB 07E // CAP & REFRESH
         if (activeSubLab.id === '07e-cap-refresh') {
           const scanTime = (1000 / refreshRateHz).toFixed(2);
           const lagEstimate = syncMode === 'vsync_buffer' ? Number(scanTime) * 3 : syncMode === 'vrr_cap' ? Number(scanTime) * 1.1 : Number(scanTime) * 0.8;
-
           return (
-            <div className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3 font-mono-tech">
-                  <div className="text-[10px] text-amber-400 font-bold uppercase">
-                    TASA DE REFRESCO DEL MONITOR (HZ)
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[60, 144, 240].map((hz) => (
-                      <button
-                        key={hz}
-                        type="button"
-                        onClick={() => setRefreshRateHz(hz)}
-                        className={`p-2 rounded font-bold ${
-                          refreshRateHz === hz ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-400'
-                        }`}
-                      >
-                        {hz} Hz
-                      </button>
-                    ))}
-                  </div>
+            <>
+              <div className="metrology-workbench">
+                <div className="metrology-two-controls">
+                  <StationControl index="01 / DISPLAY" title="Tasa de refresco nominal" description="El periodo de escaneo T = 1000 / Hz es un cálculo DERIVED; no incluye GtG ni procesamiento del panel.">
+                    <div className="metrology-segmented" role="group" aria-label="Tasa de refresco del monitor">
+                      {[60, 144, 240].map(hz => <button key={hz} type="button" aria-pressed={refreshRateHz === hz} onClick={() => setRefreshRateHz(hz)} className={`metrology-segment ${refreshRateHz === hz ? 'is-active' : ''}`}>{hz} Hz</button>)}
+                    </div>
+                  </StationControl>
+                  <StationControl index="02 / SYNC" title="Modo de sincronización" description="Los multiplicadores de espera son didácticos y se visualizan aparte del periodo DERIVED.">
+                    <div className="metrology-choice-stack">
+                      <ChoiceButton selected={syncMode === 'uncapped'} onClick={() => setSyncMode('uncapped')} eyebrow="SIN CAP" title="Posible tearing · espera baja" detail="0,8 periodos en el modelo" />
+                      <ChoiceButton selected={syncMode === 'vsync_buffer'} onClick={() => setSyncMode('vsync_buffer')} eyebrow="V-SYNC TRADICIONAL" title="Cola de tres periodos" detail="3 periodos en el modelo" tone="danger" />
+                      <ChoiceButton selected={syncMode === 'vrr_cap'} onClick={() => setSyncMode('vrr_cap')} eyebrow="VRR + CAP" title="Cap −3 FPS · heurística en rango" detail="1,1 periodos en el modelo" tone="yellow" />
+                    </div>
+                  </StationControl>
                 </div>
-
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3 font-mono-tech">
-                  <div className="text-[10px] text-amber-400 font-bold uppercase">MODO DE SINCRONIZACIÓN</div>
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSyncMode('uncapped')}
-                      className={`w-full p-2 rounded text-left ${
-                        syncMode === 'uncapped' ? 'bg-amber-400 text-black font-bold' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      Sin Límite // Tearing Visible (Mínimo Input Lag)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSyncMode('vsync_buffer')}
-                      className={`w-full p-2 rounded text-left ${
-                        syncMode === 'vsync_buffer' ? 'bg-rose-500/20 text-rose-300 border border-rose-500 font-bold' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      V-Sync Tradicional // Búfer de 3 Cuadros (+45ms Lag)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSyncMode('vrr_cap')}
-                      className={`w-full p-2 rounded text-left ${
-                        syncMode === 'vrr_cap' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500 font-bold' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      G-Sync / FreeSync + FPS Cap (-3 FPS) // Óptimo
-                    </button>
-                  </div>
-                </div>
+                <ComparisonBars title="SCANOUT NOMINAL VS ESPERA MODELADA" scaleLabel="Escala común 0–50 ms · orígenes separados" items={[
+                  { label: 'Periodo de escaneo · DERIVED', value: Number(scanTime), max: 50, unit: 'ms', tone: 'blue', detail: `T = 1000 / ${refreshRateHz} Hz` },
+                  { label: 'Espera de sincronización · SIMULATED', value: Number(lagEstimate.toFixed(2)), max: 50, unit: 'ms', tone: lagEstimate > 20 ? 'danger' : 'yellow', detail: 'No es latencia click-to-photon ni medición instrumental' },
+                ]} />
               </div>
-
-              <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 grid grid-cols-2 gap-4 font-mono-tech text-center">
-                <div className="p-3 rounded bg-zinc-950 border border-zinc-800">
-                  <div className="text-[10px] text-zinc-500">TIEMPO DE ESCANEO PANEL</div>
-                  <div className="text-xl font-bold text-white mt-0.5">{scanTime} ms</div>
-                </div>
-                <div className="p-3 rounded bg-zinc-950 border border-zinc-800">
-                  <div className="text-[10px] text-zinc-500">PENALIZACIÓN DE LATENCIA</div>
-                  <div className={`text-xl font-bold mt-0.5 ${lagEstimate > 20 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                    ~{lagEstimate.toFixed(1)} ms
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] font-mono-tech text-zinc-400">
-                  TIEMPO DE ESCANEO A {refreshRateHz} HZ: {scanTime} ms
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRecordMeasurement({
-                      controlledVariable: `Frecuencia y Sincronización (${refreshRateHz} Hz // ${syncMode})`,
-                      baselineValue: 16.67,
-                      experimentValue: Number(scanTime),
-                      deltaValue: (Number(scanTime) - 16.67).toFixed(2),
-                      metricKey: 'scanout_time',
-                      metricUnit: 'ms',
-                      dataOrigin: 'SIMULATED',
-                      originDetail: 'Ecuación física de escaneo VESA T=1000/Hz.',
-                      samples: [Number(scanTime), Number(scanTime), Number(scanTime)],
-                      interpretation: `A ${refreshRateHz} Hz cada barrido de pantalla toma ${scanTime} ms, reduciendo la demora física de presentación.`,
-                      verdict: refreshRateHz > 60 ? 'MEJORA' : 'SIN CAMBIO',
-                      conclusion: 'Metrología de escaneo de display completada.',
-                    })
-                  }
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer shadow-lg"
-                >
-                  REGISTRAR TIEMPO DE ESCANEO →
-                </button>
-              </div>
-            </div>
+              <StationActionBar
+                origin="DERIVED"
+                status={`PERIODO NOMINAL A ${refreshRateHz} HZ: ${scanTime} ms · LA ESPERA MODELADA NO SE REGISTRA COMO REAL`}
+                actionLabel="REGISTRAR TIEMPO DE ESCANEO"
+                onRecord={() => onRecordMeasurement({
+                  controlledVariable: `Frecuencia y Sincronización (${refreshRateHz} Hz // ${syncMode})`,
+                  baselineValue: 16.67, experimentValue: Number(scanTime), deltaValue: (Number(scanTime) - 16.67).toFixed(2),
+                  metricKey: 'scanout_time', metricUnit: 'ms', dataOrigin: 'DERIVED',
+                  originDetail: `DERIVED aritmético: periodo nominal T=1000/${refreshRateHz} Hz. La espera mostrada aparte usa multiplicadores didácticos del preset (3 / 1,1 / 0,8 periodos); no es medición física.`,
+                  samples: [Number(scanTime)],
+                  interpretation: `A ${refreshRateHz} Hz el periodo nominal entre exploraciones es ${scanTime} ms. Describe una etapa del display, no GtG, cola de render ni latencia total click-to-photon.`,
+                  verdict: refreshRateHz > 60 ? 'MEJORA' : 'SIN CAMBIO',
+                  conclusion: 'Cálculo DERIVED del periodo de escaneo; no acredita una mejora física integral de latencia sin medir el pipeline completo.',
+                })}
+              />
+            </>
           );
         }
 
-        // LAB 07F // INPUT PIPELINE
         if (activeSubLab.id === '07f-input-pipeline') {
           const usbDelay = mousePolling === 8000 ? 0.125 : 1.0;
-          const engineDelay = reflexEnabled ? 4.2 : 28.5; // Reflex removes queue
+          const engineDelay = reflexEnabled ? 4.2 : 28.5;
           const totalDelay = (usbDelay + engineDelay + 6.94).toFixed(1);
-
+          const samePollingBaseline = Number((usbDelay + 28.5 + 6.94).toFixed(1));
           return (
-            <div className="space-y-5 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3 font-mono-tech">
-                  <div className="text-[10px] text-amber-400 font-bold uppercase">POLLING RATE DEL RATÓN</div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setMousePolling(1000)}
-                      className={`flex-1 p-2 rounded font-bold ${
-                        mousePolling === 1000 ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      1000 Hz (1.0 ms)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMousePolling(8000)}
-                      className={`flex-1 p-2 rounded font-bold ${
-                        mousePolling === 8000 ? 'bg-amber-400 text-black' : 'bg-zinc-900 text-zinc-400'
-                      }`}
-                    >
-                      8000 Hz (0.125 ms)
-                    </button>
-                  </div>
-                  <div className="text-[11px] text-zinc-400 font-sans-editorial">
-                    Pasar de 1000Hz a 8000Hz solo ahorra 0.875 ms en hardware.
-                  </div>
+            <>
+              <div className="metrology-workbench">
+                <div className="metrology-two-controls">
+                  <StationControl index="01 / INPUT" title="Polling rate del ratón" description="Diferencia nominal de intervalo: 0,875 ms; no incluye jitter ni procesamiento USB.">
+                    <div className="metrology-segmented is-two" role="group" aria-label="Polling rate del ratón">
+                      {([1000, 8000] as const).map(rate => <button key={rate} type="button" aria-pressed={mousePolling === rate} onClick={() => setMousePolling(rate)} className={`metrology-segment ${mousePolling === rate ? 'is-active' : ''}`}>{rate} Hz ({rate === 1000 ? '1.0' : '0.125'} ms)</button>)}
+                    </div>
+                  </StationControl>
+                  <StationControl index="02 / QUEUE" title="Cola de render de GPU" description="El checkbox cambia únicamente el término de motor + cola del preset; no invoca Reflex SDK ni lee el driver.">
+                    <label className="metrology-checkbox"><input type="checkbox" checked={reflexEnabled} onChange={(event) => setReflexEnabled(event.target.checked)} /><span>Limitar cola en el preset (modelo Reflex / Low Latency)</span></label>
+                  </StationControl>
                 </div>
-
-                <div className="p-4 rounded-xl bg-black/60 border border-zinc-800 space-y-3 font-mono-tech">
-                  <div className="text-[10px] text-amber-400 font-bold uppercase">COLA DE RENDER DE GPU</div>
-                  <label className="flex items-center gap-2 cursor-pointer p-2 rounded bg-zinc-950">
-                    <input
-                      type="checkbox"
-                      checked={reflexEnabled}
-                      onChange={(e) => setReflexEnabled(e.target.checked)}
-                      className="rounded accent-emerald-400"
-                    />
-                    <span className="text-zinc-200">Activar Low Latency / NVIDIA Reflex (Elimina búfer de GPU)</span>
-                  </label>
-                  <div className="text-[11px] text-zinc-400 font-sans-editorial">
-                    {reflexEnabled
-                      ? '✓ Búfer de GPU vaciado: la CPU despacha el cuadro justo a tiempo (-24 ms).'
-                      : '⚠️ Búfer de 2-3 cuadros acumulados en la cola de la GPU (+28 ms).'}
-                  </div>
-                </div>
+                <LatencyPipeline usbDelay={usbDelay} engineDelay={engineDelay} totalDelay={totalDelay} reflexEnabled={reflexEnabled} />
+                <StationLearningNote tone={reflexEnabled ? 'success' : 'info'}>La suma simplificada ayuda a localizar qué etapa domina el modelo. La latencia física click-to-photon requiere LDAT/fotodiodo y control de FPS, render y display.</StationLearningNote>
               </div>
-
-              {/* Pipeline Breakdown */}
-              <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 font-mono-tech space-y-2">
-                <div className="text-[10px] text-zinc-400 uppercase flex items-center justify-between">
-                  <span>DESGLOSE PASO A PASO (CLICK-TO-PHOTON)</span>
-                  <span>TOTAL: <strong className="text-emerald-400 text-sm">{totalDelay} ms</strong></span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                  <div className="p-2 rounded bg-zinc-950">
-                    <span className="text-zinc-500 text-[10px] block">1. USB POLLING</span>
-                    <strong className="text-white">{usbDelay} ms</strong>
-                  </div>
-                  <div className="p-2 rounded bg-zinc-950">
-                    <span className="text-zinc-500 text-[10px] block">2. MOTOR + COLA GPU</span>
-                    <strong className={reflexEnabled ? 'text-emerald-400' : 'text-rose-400'}>{engineDelay} ms</strong>
-                  </div>
-                  <div className="p-2 rounded bg-zinc-950">
-                    <span className="text-zinc-500 text-[10px] block">3. DISPLAY ESCANEO</span>
-                    <strong className="text-white">6.9 ms</strong>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] font-mono-tech text-zinc-400">
-                  IMPACTO CLAVE: {reflexEnabled ? 'COLA DE GPU OPTIMIZADA' : 'COLA DE RENDER SATURADA (+24 ms)'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRecordMeasurement({
-                      controlledVariable: `Optimizador de Cola de Render (${reflexEnabled ? 'Reflex Activado' : 'Búfer Tradicional'})`,
-                      baselineValue: 36.4,
-                      experimentValue: Number(totalDelay),
-                      deltaValue: (Number(totalDelay) - 36.4).toFixed(1),
-                      metricKey: 'end_to_end_latency',
-                      metricUnit: 'ms',
-                      dataOrigin: 'SIMULATED',
-                      originDetail: 'Pipeline de latencia de entrada NVIDIA Reflex / AMD Anti-Lag.',
-                      samples: [Number(totalDelay), Number(totalDelay), Number(totalDelay)],
-                      interpretation: reflexEnabled
-                        ? 'Vaciar la cola de la GPU reduce la latencia click-to-photon de 36.4 ms a 12.2 ms (-66%).'
-                        : 'El búfer tradicional añade 24 ms de retardo de entrada perceptible.',
-                      verdict: reflexEnabled ? 'MEJORA' : 'EMPEORA',
-                      conclusion: 'Optimización de la cadena de entrada completada con éxito.',
-                    })
-                  }
-                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer shadow-lg"
-                >
-                  REGISTRAR CADENA DE LATENCIA →
-                </button>
-              </div>
-            </div>
+              <StationActionBar
+                status={reflexEnabled ? 'COLA LIMITADA EN EL MODELO · POLLING Y DISPLAY FIJOS' : 'CONTROL A/A · COLA TRADICIONAL DEL PRESET'}
+                actionLabel="REGISTRAR CADENA DE LATENCIA"
+                onRecord={() => onRecordMeasurement({
+                  controlledVariable: `Modelo de cola (${reflexEnabled ? 'limitada' : 'tradicional'}); polling fijo en ${mousePolling} Hz y escaneo 144 Hz`,
+                  baselineValue: samePollingBaseline, experimentValue: Number(totalDelay), deltaValue: (Number(totalDelay) - samePollingBaseline).toFixed(1),
+                  metricKey: 'end_to_end_latency', metricUnit: 'ms', dataOrigin: 'SIMULATED',
+                  originDetail: 'Suma SIMULATED de tres términos didácticos: intervalo USB + motor/cola (28,5 o 4,2 ms) + periodo 144 Hz (6,94 ms). No se usó Reflex SDK, LDAT ni fotodiodo.',
+                  samples: [Number(totalDelay)],
+                  interpretation: reflexEnabled
+                    ? `Con ${mousePolling} Hz fijo, el preset pasa de ${samePollingBaseline.toFixed(1)} a ${totalDelay} ms al cambiar sólo el término de cola (−${(samePollingBaseline - Number(totalDelay)).toFixed(1)} ms en el modelo).`
+                    : `Control A/A a ${mousePolling} Hz: la configuración B reproduce el baseline de cola tradicional (${totalDelay} ms). Cambiar polling aparte requeriría otro A/B.`,
+                  verdict: reflexEnabled ? 'MEJORA' : 'SIN CAMBIO',
+                  conclusion: 'Resultado de un pipeline SIMULATED simplificado. La mejora física de click-to-photon requiere medición instrumental y control de FPS, render y display.',
+                })}
+              />
+            </>
           );
         }
 

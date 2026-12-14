@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
+import { useEvoSubViewBack, type EvoSubViewBackHandlerRef } from '../navigation/useEvoSubViewBack';
 import { EvoTechnicalTomeReader } from '../tomes/EvoTechnicalTomeReader';
 import { TOMO_07_META, TOMO_07_CHAPTERS, TOMO_07_CASES, TOMO_07_GLOSSARY } from '../../data/tomo07Data';
 import { EvoPerformanceMetrologyLab } from '../labs/tomo07/EvoPerformanceMetrologyLab';
 
 interface Tomo07MasterPageProps {
   onBack?: () => void;
+  initialChapterId?: string;
+  subViewBackHandlerRef?: EvoSubViewBackHandlerRef;
 }
 
-export const Tomo07MasterPage: React.FC<Tomo07MasterPageProps> = ({ onBack }) => {
+export const Tomo07MasterPage: React.FC<Tomo07MasterPageProps> = ({ onBack, initialChapterId, subViewBackHandlerRef }) => {
   const [showLab, setShowLab] = useState(false);
+  useEvoSubViewBack(subViewBackHandlerRef, showLab, () => setShowLab(false));
 
   if (showLab) {
     return (
-      <div className="fixed inset-0 z-50 bg-black overflow-y-auto p-4">
+      <div className="evo-framework-shell bg-[#07090e]">
         <EvoPerformanceMetrologyLab onClose={() => setShowLab(false)} />
       </div>
     );
@@ -43,6 +47,7 @@ export const Tomo07MasterPage: React.FC<Tomo07MasterPageProps> = ({ onBack }) =>
       sources={TOMO_07_META.sources}
       themeColor={TOMO_07_META.themeColor}
       onBack={onBack}
+      initialChapterId={initialChapterId}
       customLabAction={{
         label: 'PERFORMANCE METROLOGY LAB',
         onClick: () => setShowLab(true),

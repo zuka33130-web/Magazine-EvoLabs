@@ -40,7 +40,9 @@ import type {
   LiveScanIntegrityResult,
 } from '../../components/evoLabCore/services/telemetryIntegrityService';
 import { classifyEvoCaptureError, type EvoCaptureErrorCode } from '../../components/evoLabCore/services/evoAgentClient';
-import type { DataProvenance, UniversalDataField } from '../types/provenance.types';
+import { MachineAdapter } from '../../components/evoLabCore/services/machineAdapter';
+import { physicalHardwarePassportRejection, PHYSICAL_PASSPORT_MAX_AGE_MS, PHYSICAL_PASSPORT_MAX_CLOCK_SKEW_MS } from '../../services/hardwareRecordStorage';
+import { canonicalizeDataProvenance, type DataProvenance, type UniversalDataField } from '../types/provenance.types';
 import type { HardwareCategorySnapshot } from '../types/hardware.types';
 import type { TelemetryCategorySnapshot } from '../types/telemetry.types';
 import type { SystemSnapshot } from '../types/system.types';
@@ -49,10 +51,16 @@ export function toEpistemicProvenance(provenance: DataProvenance): EpistemicProv
   switch (provenance) {
     case 'MEASURED':
       return 'MEASURED';
+    case 'AGENT_REPORTED':
     case 'SYSTEM_REPORTED':
       return 'SYSTEM_REPORTED';
+    case 'DETECTED':
+      return 'DETECTED';
+    case 'USER_ENTERED':
+      return 'USER_ENTERED';
     case 'BROWSER_REPORTED':
       return 'BROWSER_REPORTED';
+    case 'DERIVED':
     case 'CALCULATED':
       return 'DERIVED';
     case 'ESTIMATED':
@@ -171,7 +179,9 @@ function fieldToBaselineReading(
   field: UniversalDataField<number>,
   notes: string
 ): BaselineMetricReading {
-  const isUnknown = field.value === null || field.provenance === 'UNKNOWN';
+  const canonical = canonicalizeDataProvenance(field.provenance);
+  const isUnknown = field.value === null || field.validity !== 'VALID' || field.timingStatus === 'LATE' || field.physicallyEligible === false
+    || !['AGENT_REPORTED', 'MEASURED', 'DERIVED'].includes(canonical);
   return {
     subsystem,
     label,
@@ -179,7 +189,7 @@ function fieldToBaselineReading(
     unit: field.unit,
     provenance: toEpistemicProvenance(field.provenance),
     source: field.source,
-    confidencePct: isUnknown || field.validity !== 'VALID' ? 0 : field.provenance === 'MEASURED' ? 95 : 85,
+    confidencePct: null, // a single field read has no statistical confidence interval
     status: isUnknown ? 'UNKNOWN' : 'OBSERVED',
     notes: isUnknown ? `${notes} (${field.errorMessage || 'NO_DISPONIBLE'})` : notes,
   };
@@ -231,8 +241,8 @@ export function captureBaselineFromDataCore(
 
   const thermalSensorsAvailable = Boolean(
     telemetry &&
-      (telemetry.temperatures.cpuPackageCelsius.value !== null ||
-        telemetry.temperatures.gpuCoreCelsius.value !== null)
+      ([telemetry.temperatures.cpuPackageCelsius, telemetry.temperatures.gpuCoreCelsius].some(field =>
+        field.value !== null && field.validity === 'VALID' && field.physicallyEligible !== false))
   );
 
   if (baseline && liveReadings.length > 0) {
@@ -330,14 +340,23 @@ export function analyzeThermalCausalityFromDataCore(
     completedTests
   );
 
-  if (cpuTemperature && cpuTemperature.value !== null) {
-    report.historicalTelemetryStatus = 'AVAILABLE';
+  const validCurrentCpuSample = cpuTemperature
+    && cpuTemperature.validity === 'VALID'
+    && typeof cpuTemperature.value === 'number'
+    && Number.isFinite(cpuTemperature.value)
+    && canonicalizeDataProvenance(cpuTemperature.provenance) === 'MEASURED'
+    && cpuTemperature.physicallyEligible !== false
+    && cpuTemperature.unit === '°C'
+    && Boolean(cpuTemperature.source?.trim()) && cpuTemperature.source !== 'UNKNOWN';
+  if (validCurrentCpuSample && cpuTemperature) {
+    report.historicalTelemetryStatus = 'CURRENT_SAMPLE_ONLY';
     report.reconstructionBasis.unshift(
-      `Sensor térmico CPU medido: ${cpuTemperature.value} ${cpuTemperature.unit} (${cpuTemperature.source})`
+      `Muestra instantánea CPU (no historial ni diagnóstico): ${cpuTemperature.value} ${cpuTemperature.unit} · ${cpuTemperature.provenance} (${cpuTemperature.source})`
     );
   } else {
+    report.historicalTelemetryStatus = 'NOT_AVAILABLE';
     report.reconstructionBasis.push(
-      `Sensor térmico CPU: UNKNOWN (${cpuTemperature?.errorMessage || 'Sin driver Ring-0'})`
+      `Serie térmica histórica CPU: NOT_AVAILABLE; muestra actual UNKNOWN (${cpuTemperature?.errorMessage || cpuTemperature?.validity || 'sin muestra atribuida'}; causa/driver no inferidos)`
     );
   }
 
@@ -365,11 +384,27 @@ export function evaluateWorkloadsFromDataCore(
 }
 
 export function evaluateIntegrityFromDataCore(
-  hardware: HardwareCategorySnapshot | null
+  hardware: HardwareCategorySnapshot | null,
+  nowMs: number = Date.now()
 ): LiveScanIntegrityResult {
-  const timestamp = hardware?.capturedAtUtc || new Date().toISOString();
-  if (!hardware || !hardware.agentConnected || !hardware.canonicalMachine) {
-    const code: EvoCaptureErrorCode = classifyEvoCaptureError(hardware?.error, hardware?.agentConnected ? undefined : null);
+  // Report evaluation time when no source capture exists; never expose it as a measurement timestamp.
+  const capturedMs = hardware ? Date.parse(hardware.capturedAtUtc) : Number.NaN;
+  const timestamp = Number.isFinite(capturedMs) ? new Date(capturedMs).toISOString() : (Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : new Date().toISOString());
+  const hasCandidate = Boolean(hardware?.agentConnected && hardware.canonicalMachine);
+  const passport = hasCandidate ? MachineAdapter.toHardwarePassport(hardware!.canonicalMachine!, nowMs) : null;
+  const passportRejection = hasCandidate ? (passport ? physicalHardwarePassportRejection(passport, nowMs) : 'PHYSICAL_PASSPORT_INVALID') : null;
+  const envelopeRejection = hasCandidate
+    ? hardware!.error?.split(' · ').find(part => part && part !== 'THERMAL_PAYLOAD_REJECTED_WITHOUT_SENSOR_EVIDENCE') || null
+    : null;
+  const temporalRejection = !hasCandidate ? null
+    : !Number.isFinite(nowMs) ? 'INVALID_TEMPORAL_EVALUATION_CONTEXT'
+    : !Number.isFinite(capturedMs) ? 'INVALID_HARDWARE_TIMESTAMP'
+    : capturedMs - nowMs > PHYSICAL_PASSPORT_MAX_CLOCK_SKEW_MS ? 'INVALID_HARDWARE_TIMESTAMP_CLOCK_SKEW'
+    : nowMs - capturedMs > PHYSICAL_PASSPORT_MAX_AGE_MS ? 'STALE_CAPTURE' : null;
+  const rejection = envelopeRejection || temporalRejection || passportRejection;
+  if (!hasCandidate || rejection) {
+    const reason = rejection || hardware?.error || 'EVO Local Agent no conectado en EvoDataCore.';
+    const code: EvoCaptureErrorCode = classifyEvoCaptureError(reason, hardware?.agentConnected ? undefined : null);
     return {
       machine: null,
       status: 'UNAVAILABLE',
@@ -379,7 +414,7 @@ export function evaluateIntegrityFromDataCore(
           field: 'model',
           detectedValue: 'UNKNOWN',
           status: 'ABSENT_MARKED_UNKNOWN',
-          reason: hardware?.error || 'EVO Local Agent no conectado en EvoDataCore.',
+          reason,
         },
       ],
       integrityScore: 0,
@@ -388,7 +423,7 @@ export function evaluateIntegrityFromDataCore(
       rawPayload: hardware || { error: 'HARDWARE_UNAVAILABLE' },
       code,
       error: code,
-      message: hardware?.error || 'Sin inventario de hardware disponible en EvoDataCore.',
+      message: reason,
     };
   }
 
@@ -412,17 +447,27 @@ export function evaluateIntegrityFromDataCore(
       ? 'DISPLAY'
       : 'CPU';
 
+    const fieldCapturedMs = Date.parse(field.capturedAtUtc);
+    const fieldExpiresMs = field.expiresAtUtc ? Date.parse(field.expiresAtUtc) : Number.NaN;
+    const fieldFresh = Number.isFinite(fieldCapturedMs)
+      && fieldCapturedMs - nowMs <= PHYSICAL_PASSPORT_MAX_CLOCK_SKEW_MS
+      && nowMs - fieldCapturedMs <= PHYSICAL_PASSPORT_MAX_AGE_MS
+      && (!field.expiresAtUtc || (Number.isFinite(fieldExpiresMs) && fieldExpiresMs > nowMs));
+    const verified = field.value !== null
+      && field.validity === 'VALID'
+      && field.provenance !== 'UNKNOWN'
+      && field.physicallyEligible === true
+      && field.timestampKind === 'SOURCE_CAPTURE'
+      && field.timingStatus !== 'STALE'
+      && fieldFresh;
     return {
       subsystem: sub,
       field: field.id,
-      detectedValue: field.value === null ? 'UNKNOWN' : field.value,
-      status: field.value !== null && field.provenance !== 'UNKNOWN'
-        ? 'VERIFIED'
-        : 'ABSENT_MARKED_UNKNOWN',
-      reason:
-        field.value !== null && field.provenance !== 'UNKNOWN'
-          ? `Verificado (${field.provenance}) desde ${field.source}`
-          : field.errorMessage || 'No expuesto por WMI/CIM',
+      detectedValue: verified ? field.value : 'UNKNOWN',
+      status: verified ? 'VERIFIED' : field.value !== null ? 'DISCREPANCY_MARKED_UNKNOWN' : 'ABSENT_MARKED_UNKNOWN',
+      reason: verified
+        ? `Verificado (${field.provenance}) desde ${field.source}`
+        : field.errorMessage || (field.value !== null ? 'Campo no elegible, inválido o fuera de vigencia; valor retirado de la cobertura.' : 'No expuesto por WMI/CIM'),
     };
   });
 

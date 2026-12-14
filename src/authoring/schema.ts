@@ -5,6 +5,7 @@
 // ============================================================================
 
 export type ContentStatus = 'DRAFT' | 'REVIEW' | 'STABLE' | 'DEPRECATED';
+export type AuthoringOrigin = 'CANONICAL_CURRICULUM' | 'TEMPLATE_EXAMPLE';
 
 export type EpistemicProvenance =
   | 'SYSTEM_REPORTED'
@@ -14,13 +15,21 @@ export type EpistemicProvenance =
   | 'SIMULATED'
   | 'UNKNOWN';
 
+/** Required runtime backing for a physical/system-reported claim in static authoring data. */
+export interface ProvenanceSupport {
+  kind: 'NATIVE_CAPTURE' | 'AGENT_SNAPSHOT' | 'SYSTEM_OUTPUT_RECORD';
+  recordId: string;
+  instrumentOrSource: string;
+  capturedAtUtc: string;
+}
+
 // ----------------------------------------------------------------------------
 // 1. SKILL SCHEMA
 // ----------------------------------------------------------------------------
 export interface SkillSchema {
   id: string;
   name: string;
-  domain: 'HARDWARE' | 'WINDOWS' | 'RENDIMIENTO' | 'DIAGNOSTICO' | 'REDES' | 'SEGURIDAD' | 'GENERAL';
+  domain: 'METODO' | 'HARDWARE' | 'WINDOWS' | 'RENDIMIENTO' | 'DIAGNOSTICO' | 'REDES' | 'SEGURIDAD' | 'PROGRAMACION' | 'IA' | 'ELECTRONICA' | 'VIRTUALIZACION' | 'INVESTIGACION' | 'GAME_ENGINE' | 'GENERAL';
   description: string;
   prerequisites: string[]; // Skill IDs
   supports: string[];     // Skill IDs supported by this one
@@ -39,10 +48,12 @@ export type CheckType =
   | 'KNOWLEDGE_CHECK'
   | 'MEASUREMENT_INPUT'
   | 'ACTION_TRIGGER'
-  | 'VERIFICATION_CHOICE';
+  | 'VERIFICATION_CHOICE'
+  | 'EXTERNAL_ASSESSMENT';
 
 export interface CheckSchema {
   id: string;
+  origin?: AuthoringOrigin;
   label: string;
   question: string;
   checkType: CheckType;
@@ -56,6 +67,13 @@ export interface CheckSchema {
   failureFeedback: string;
   weight: number; // 1-10
   targetSkillId: string;
+  /** References the canonical AssessmentEngine bank instead of copying its questions. */
+  externalAssessment?: {
+    assessmentId: string;
+    examBankId: string;
+    passingScorePercent: number;
+    scope: 'COMPREHENSION_ONLY';
+  };
   version: string;
   updatedAt: string;
   status: ContentStatus;
@@ -66,12 +84,14 @@ export interface CheckSchema {
 // ----------------------------------------------------------------------------
 export interface EvidenceSchema {
   id: string;
+  origin?: AuthoringOrigin;
   sourceId: string; // Tomo/Chapter/Lab/Case ID
   sourceType: 'CHAPTER' | 'LAB' | 'CASE' | 'EXAM' | 'AUDIT';
   skillId: string;
   title: string;
   description: string;
   provenance: EpistemicProvenance;
+  provenanceSupport?: ProvenanceSupport;
   expectedArtifacts: string[];
   metricThresholds?: Record<string, string | number>;
   whyExplanation: string;
@@ -120,13 +140,14 @@ export type ChapterType = 'EDITORIAL' | 'LAB' | 'CASE' | 'ASSESSMENT';
 
 export interface ChapterSchema {
   id: string;
+  origin?: AuthoringOrigin;
   tomoId: string;
   chapterNumber: number;
   title: string;
   subtitle: string;
   type: ChapterType;
   sections: EditorialSectionSchema[];
-  readingTimeMin: number;
+  readingTimeMin: number | null;
   checkpoints: CheckSchema[];
   targetSkills: string[]; // Skill IDs
   evidenceGenerated?: EvidenceSchema[];
@@ -153,10 +174,12 @@ export interface LabStepSchema {
   expectedOutcome: string;
   validationCommand?: string;
   provenance: EpistemicProvenance;
+  provenanceSupport?: ProvenanceSupport;
 }
 
 export interface LabSchema {
   id: string;
+  origin?: AuthoringOrigin;
   tomoId: string;
   chapterId?: string;
   title: string;
@@ -191,6 +214,7 @@ export interface CaseEvidenceItemSchema {
   category: string;
   value: string;
   provenance: EpistemicProvenance;
+  provenanceSupport?: ProvenanceSupport;
   unlockedByActionId?: string;
 }
 
@@ -204,6 +228,8 @@ export interface CaseActionSchema {
 
 export interface CaseSchema {
   id: string;
+  tomoId?: string;
+  origin?: AuthoringOrigin;
   title: string;
   difficulty: 'FACIL' | 'INTERMEDIO' | 'AVANZADO' | 'PERICIAL';
   scenario: string;
@@ -229,12 +255,13 @@ export interface CaseSchema {
 // ----------------------------------------------------------------------------
 export interface TomoSchema {
   id: string;
+  origin?: AuthoringOrigin;
   tomoNumber: string; // e.g. "01", "02"
   title: string;
   subtitle: string;
   description: string;
   coverTheme: string;
-  estimatedHours: number;
+  estimatedHours: number | null;
   prerequisiteTomoIds: string[];
   targetSkills: string[];
   chapters: ChapterSchema[];

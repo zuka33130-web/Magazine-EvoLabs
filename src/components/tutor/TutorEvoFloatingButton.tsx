@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useTutorEvo } from './TutorEvoContext';
 
-export const TutorEvoFloatingButton: React.FC = () => {
+export const TutorEvoFloatingButton: React.FC<{ placement?: 'floating' | 'header' }> = ({ placement = 'floating' }) => {
   const {
     isTutorOpen,
     setIsTutorOpen,
@@ -23,6 +23,22 @@ export const TutorEvoFloatingButton: React.FC = () => {
 
   const [isFlyoutOpen, setIsFlyoutOpen] = useState<boolean>(false);
   const flyoutRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const isHeader = placement === 'header';
+  const wasTutorOpen = useRef(isTutorOpen);
+
+  useEffect(() => {
+    if (wasTutorOpen.current && !isTutorOpen) {
+      window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+    }
+    wasTutorOpen.current = isTutorOpen;
+  }, [isTutorOpen]);
+
+  const openFromFlyout = (tab: 'explain' | 'glossary' | 'map' | 'tour') => {
+    triggerRef.current?.focus({ preventScroll: true });
+    setIsFlyoutOpen(false);
+    openTutorWithTab(tab);
+  };
 
   // Close flyout on click outside
   useEffect(() => {
@@ -35,16 +51,23 @@ export const TutorEvoFloatingButton: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  if (isTutorOpen) return null;
+  useEffect(() => {
+    if (!isFlyoutOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); setIsFlyoutOpen(false); triggerRef.current?.focus(); } };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isFlyoutOpen]);
+
+  if (isTutorOpen) return isHeader ? <span className="tutor-evo-header-slot" aria-hidden="true" /> : null;
 
   return (
     <div
       ref={flyoutRef}
-      className="fixed bottom-3 sm:bottom-6 right-3 sm:right-5 z-40 flex flex-col items-end font-sans-editorial select-none print:hidden no-print"
+      className={isHeader ? "tutor-evo-header relative font-sans-editorial select-none print:hidden no-print" : "tutor-evo-floating fixed bottom-3 sm:bottom-6 right-3 sm:right-5 z-40 flex flex-col items-end font-sans-editorial select-none print:hidden no-print"}
     >
       {/* Quick Flyout Menu */}
       {isFlyoutOpen && (
-        <div className="mb-2 sm:mb-3 w-[calc(100vw-1.5rem)] max-w-[320px] sm:w-80 bg-[#0d121f] border border-zinc-700/80 rounded-2xl p-3 sm:p-4 shadow-2xl animate-in slide-in-from-bottom-2 duration-200 text-white">
+        <div id="tutor-evo-quick-menu" aria-label="Accesos rápidos del Tutor EVO" className={isHeader ? "absolute right-0 top-[calc(100%+10px)] z-[95] w-80 bg-[#0d121f] border border-zinc-700/80 rounded-2xl p-4 shadow-2xl animate-in fade-in duration-150 text-white" : "mb-2 sm:mb-3 w-[calc(100vw-1.5rem)] max-w-[320px] sm:w-80 bg-[#0d121f] border border-zinc-700/80 rounded-2xl p-3 sm:p-4 shadow-2xl animate-in slide-in-from-bottom-2 duration-200 text-white"}>
           <div className="flex items-center justify-between pb-2 mb-2 sm:mb-3 border-b border-zinc-800">
             <div className="flex items-center gap-2 text-xs font-mono font-bold text-amber-400">
               <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -53,7 +76,7 @@ export const TutorEvoFloatingButton: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsFlyoutOpen(false)}
-              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 cursor-pointer"
+              className="h-9 w-9 inline-flex items-center justify-center text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 cursor-pointer" aria-label="Cerrar accesos rápidos"
             >
               <X className="w-4 h-4" />
             </button>
@@ -63,8 +86,7 @@ export const TutorEvoFloatingButton: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsFlyoutOpen(false);
-                openTutorWithTab('explain');
+                openFromFlyout('explain');
               }}
               className="w-full text-left p-2 sm:p-2.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 hover:border-zinc-700 border border-transparent transition-all flex items-center gap-2 sm:gap-2.5 text-zinc-200 font-medium cursor-pointer"
             >
@@ -75,8 +97,7 @@ export const TutorEvoFloatingButton: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsFlyoutOpen(false);
-                openTutorWithTab('glossary');
+                openFromFlyout('glossary');
               }}
               className="w-full text-left p-2 sm:p-2.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 hover:border-zinc-700 border border-transparent transition-all flex items-center gap-2 sm:gap-2.5 text-zinc-200 font-medium cursor-pointer"
             >
@@ -87,8 +108,7 @@ export const TutorEvoFloatingButton: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsFlyoutOpen(false);
-                openTutorWithTab('map');
+                openFromFlyout('map');
               }}
               className="w-full text-left p-2 sm:p-2.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 hover:border-zinc-700 border border-transparent transition-all flex items-center gap-2 sm:gap-2.5 text-zinc-200 font-medium cursor-pointer"
             >
@@ -99,8 +119,7 @@ export const TutorEvoFloatingButton: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsFlyoutOpen(false);
-                openTutorWithTab('tour');
+                openFromFlyout('tour');
               }}
               className="w-full text-left p-2 sm:p-2.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 hover:border-zinc-700 border border-transparent transition-all flex items-center gap-2 sm:gap-2.5 text-zinc-200 font-medium cursor-pointer"
             >
@@ -117,15 +136,19 @@ export const TutorEvoFloatingButton: React.FC = () => {
 
       {/* Floating Action Button */}
       <button
+        ref={triggerRef}
         type="button"
+        aria-expanded={isFlyoutOpen}
+        aria-controls="tutor-evo-quick-menu"
+        aria-label="Abrir Tutor EVO"
         onClick={() => setIsFlyoutOpen(!isFlyoutOpen)}
-        className="evo-btn-floating h-8 sm:h-10 px-2.5 sm:px-3.5 rounded-full border border-amber-400/40 text-white shadow-xl flex items-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer backdrop-blur-md bg-black/80 hover:bg-black"
+        className={isHeader ? "evo-icon-button evo-tutor-header-button" : "evo-btn-floating h-8 sm:h-10 px-2.5 sm:px-3.5 rounded-full border border-amber-400/40 text-white shadow-xl flex items-center gap-1.5 sm:gap-2 transition-all duration-200 cursor-pointer backdrop-blur-md bg-black/80 hover:bg-black"}
         title="Abrir Tutor EVO: Ayuda, orientación y glosario"
       >
-        <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center font-black text-[9px] sm:text-[10px]">
+        <span className={`${isHeader ? 'w-4 h-4' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 flex items-center justify-center font-black text-[9px] sm:text-[10px]`}>
           ?
         </span>
-        <span className="tracking-wide text-[10px] sm:text-[11px] font-bold">
+        <span className={isHeader ? 'sr-only' : 'tracking-wide text-[10px] sm:text-[11px] font-bold'}>
           TUTOR<span className="hidden sm:inline"> EVO</span>
         </span>
         <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 group-hover:rotate-12 transition-transform" />

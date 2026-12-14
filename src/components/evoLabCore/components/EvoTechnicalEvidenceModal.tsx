@@ -102,7 +102,7 @@ export const EvoTechnicalEvidenceModal: React.FC<EvoTechnicalEvidenceModalProps>
                       {item.provenance}
                     </span>
                     <span className="text-[10px] text-zinc-400 font-bold">
-                      Confianza: {item.confidencePct}%
+                      Confianza: {item.confidencePct === null ? 'UNKNOWN · declaración manual' : `${item.confidencePct}%`}
                     </span>
                   </div>
                 </div>

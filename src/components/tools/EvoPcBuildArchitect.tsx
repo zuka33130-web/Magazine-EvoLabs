@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { EvoLabCoreBuildView } from '../evoLabCore/views/EvoLabCoreBuildView';
 import { Machine } from '../evoLabCore/types';
 import { Boxes, X } from 'lucide-react';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 
 interface EvoPcBuildArchitectProps {
   onClose?: () => void;
@@ -79,6 +80,9 @@ export const EvoPcBuildArchitect: React.FC<EvoPcBuildArchitectProps> = ({
   const [currentMachine, setCurrentMachine] = useState<Machine>(
     initialMachine || DEFAULT_ARCHITECT_MACHINE
   );
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isModal, () => onClose?.(), dialogRef, closeButtonRef);
 
   const content = (
     <div className="space-y-4 font-mono-tech select-none">
@@ -101,6 +105,7 @@ export const EvoPcBuildArchitect: React.FC<EvoPcBuildArchitectProps> = ({
 
         {onClose && (
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
@@ -124,7 +129,7 @@ export const EvoPcBuildArchitect: React.FC<EvoPcBuildArchitectProps> = ({
 
   if (isModal) {
     return (
-      <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Arquitecto de armado de PC" tabIndex={-1} className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
         <div className="max-w-7xl w-full bg-zinc-950 border border-zinc-800 rounded-3xl p-4 sm:p-6 shadow-2xl my-auto">
           {content}
         </div>

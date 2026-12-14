@@ -28,7 +28,7 @@ export const MagazineMasterPage: React.FC<MagazineMasterPageProps> = ({
   return (
     <article
       id={pageId}
-      className={`a4-magazine-page relative mx-auto bg-[#090A0E] text-zinc-100 overflow-hidden shadow-2xl transition-all duration-200 border border-zinc-800/60 print:border-none print:shadow-none print:m-0 print:p-0 flex flex-col ${
+      className={`a4-magazine-page ${isCover || isBackCover ? 'magazine-cover-page' : ''} relative mx-auto bg-[#090A0E] text-zinc-100 overflow-hidden shadow-2xl transition-all duration-200 border border-zinc-800/60 print:border-none print:shadow-none print:m-0 print:p-0 flex flex-col ${
         isCover ? 'bg-[#060709]' : isBackCover ? 'bg-[#050608]' : 'bg-[#0A0C10]'
       }`}
       style={{

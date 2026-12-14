@@ -47,7 +47,14 @@ import { EvoTechnicalEvidenceModal } from '../components/EvoTechnicalEvidenceMod
 import { EvoLearnMoreCallout } from '../components/EvoLearnMoreCallout';
 import { EvoLiveMachineBusDiagram, SubsystemIdentifier } from '../components/EvoLiveMachineBusDiagram';
 import { GameWorkloadRegistry } from '../services/digitalTwin/gameWorkloadRegistry';
-import { EvoDigitalTwinEngine } from '../services/digitalTwin/evoDigitalTwinEngine';
+import {
+  aggregateDeterministicDigitalTwinSession,
+  createDefaultSimulationScenario,
+  EvoUnifiedSimulationEngine,
+  runDeterministicDigitalTwinSession,
+} from '../../../evoLab/simulationEngine';
+import { EVO_SIMULATION_ENGINE_ID, EVO_SIMULATION_ENGINE_VERSION, type SimulationScenario } from '../../../evoLab/contracts';
+import { createWorkspaceId, hashCanonicalValue, hashMachine } from '../../../evoLab/machineWorkspace';
 import {
   GameWorkloadItem,
   WorkloadStack,
@@ -58,7 +65,42 @@ import {
   LimitingFactorKind,
 } from '../services/digitalTwin/types';
 import { DynamicBottleneckEngine } from '../services/digitalTwin/dynamicBottleneckEngine';
-import { ThermalSimulationState } from '../services/digitalTwin/thermalSimulationEngine';
+
+const EVO_ENGINE_LABEL = `${EVO_SIMULATION_ENGINE_ID}@${EVO_SIMULATION_ENGINE_VERSION}`;
+const formatFps = (value: number | null): string => value === null ? 'UNKNOWN' : `${value} FPS`;
+
+/** SVG path with explicit gaps: UNKNOWN is never coerced to zero. */
+function nullableSeriesPath(
+  history: DigitalTwinFrame[],
+  read: (frame: DigitalTwinFrame) => number | null,
+  toY: (value: number, frame: DigitalTwinFrame) => number,
+  windowSize?: number,
+): string {
+  const frames = windowSize ? history.slice(-windowSize) : history;
+  if (frames.length < 2) return '';
+  let path = '';
+  let drawing = false;
+  frames.forEach((frame, index) => {
+    const value = read(frame);
+    if (value === null || !Number.isFinite(value)) {
+      drawing = false;
+      return;
+    }
+    const x = (index / (frames.length - 1)) * 800;
+    const y = toY(value, frame);
+    path += `${drawing ? ' L ' : 'M '}${x.toFixed(2)},${y.toFixed(2)}`;
+    drawing = true;
+  });
+  return path;
+}
+
+function timelineCursorX(history: DigitalTwinFrame[], second: number, windowSize?: number): number {
+  const frames = windowSize ? history.slice(-windowSize) : history;
+  if (frames.length < 2) return 0;
+  const first = frames[0].timestampSeconds;
+  const last = frames[frames.length - 1].timestampSeconds;
+  return Math.max(0, Math.min(800, ((second - first) / Math.max(1, last - first)) * 800));
+}
 
 interface EvoLabCoreTestViewProps {
   machine: Machine;
@@ -96,7 +138,16 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
   const [simulatedSecond, setSimulatedSecond] = useState<number>(0);
   const simulatedSecondRef = useRef<number>(0);
   const currentFrameRef = useRef<DigitalTwinFrame | null>(null);
-  const thermalStateInternalRef = useRef<ThermalSimulationState | null>(null);
+  const timelineFramesRef = useRef<DigitalTwinFrame[]>([]);
+  const simulationEngineRef = useRef<EvoUnifiedSimulationEngine | null>(null);
+  const scenarioRef = useRef<SimulationScenario | null>(null);
+  const thermalCheckpointsRef = useRef<Array<ReturnType<EvoUnifiedSimulationEngine['snapshot']>>>([]);
+  const automaticEventsRef = useRef<DigitalTwinEventMarker[]>([]);
+  const completedSessionsRef = useRef<Set<string>>(new Set());
+  const sessionSeedRef = useRef<string>('EVO-LAB-CORE-UNSET');
+  const sessionStartAtUtcRef = useRef<string>(new Date(0).toISOString());
+  const sessionIdRef = useRef<string>('EVO-LOAD-UNSET');
+  const liveEventsRef = useRef<DigitalTwinEventMarker[]>([]);
 
   const [simSpeed, setSimSpeed] = useState<1 | 2 | 5 | 10>(2);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -104,7 +155,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
   const [currentFrame, setCurrentFrame] = useState<DigitalTwinFrame | null>(null);
   const [framesHistory, setFramesHistory] = useState<DigitalTwinFrame[]>([]);
   const [eventsHistory, setEventsHistory] = useState<DigitalTwinEventMarker[]>([]);
-  const [thermalStateRef, setThermalStateRef] = useState<ThermalSimulationState | null>(null);
+  const [sessionSeed, setSessionSeed] = useState<string>('EVO-LAB-CORE-UNSET');
   const [finalReport, setFinalReport] = useState<DigitalTwinSessionReport | null>(null);
 
   // Subsystem selection & interactive highlight state
@@ -137,9 +188,71 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
   // --------------------------------------------------------------------------
   // INITIATE LIVE LOAD LAB
   // --------------------------------------------------------------------------
+  const scenarioForStack = (stack: WorkloadStack): SimulationScenario => ({
+    ...createDefaultSimulationScenario(sessionSeedRef.current),
+    scenarioId: `lab-core-load-${hashCanonicalValue(stack).slice(-16)}`,
+    title: `Ensayo SIMULATED: ${stack.primary?.workload.title || 'sin carga principal'}`,
+    workloadStack: stack,
+    stressMultiplier: 1,
+    ambientTemperatureC: 22,
+    ambientProvenance: 'SIMULATED',
+    faults: [],
+    software: { osProfile: 'WINDOWS_11', stoppedServices: [], degradedDrivers: [], syntheticProcesses: [] },
+  });
+
+  /** Replaces exactly one second and branches any future frames after a scrub. */
+  const calculateFrameAt = (stack: WorkloadStack, second: number): DigitalTwinFrame => {
+    const engine = simulationEngineRef.current;
+    if (!engine) throw new Error('SIMULATION_SESSION_NOT_INITIALIZED');
+    const scenario = scenarioForStack(stack);
+    scenarioRef.current = scenario;
+    if (second === 0) {
+      engine.reset();
+    } else {
+      const checkpoint = thermalCheckpointsRef.current[second - 1];
+      if (!checkpoint) throw new Error(`MISSING_THERMAL_CHECKPOINT:${second - 1}`);
+      engine.restore(checkpoint);
+    }
+    const unified = engine.step({
+      machine,
+      scenario,
+      sessionId: sessionIdRef.current,
+      second,
+      observedAtUtc: new Date(Date.parse(sessionStartAtUtcRef.current) + second * 1000).toISOString(),
+      userEnteredPsuAgeYears: psuAgeYears,
+      userEnteredMaintenanceMonths: lastMaintenanceMonths,
+    });
+    if (!unified.digitalTwinFrame) throw new Error('SIMULATED_FRAME_MISSING_DIGITAL_TWIN');
+    const frame = unified.digitalTwinFrame;
+    timelineFramesRef.current = [...timelineFramesRef.current.slice(0, second), frame];
+    thermalCheckpointsRef.current = [...thermalCheckpointsRef.current.slice(0, second), engine.snapshot()];
+    return frame;
+  };
+
+  const recordBottleneckTransition = (previous: DigitalTwinFrame | null, frame: DigitalTwinFrame) => {
+    if (!previous || previous.limitingFactor === frame.limitingFactor) return;
+    const event: DigitalTwinEventMarker = {
+      id: `ev-bottle-${frame.timestampSeconds}-${automaticEventsRef.current.length}`,
+      timestampSeconds: frame.timestampSeconds,
+      timeFormatted: frame.timeFormatted,
+      type: 'BOTTLENECK_CHANGED',
+      title: `Cambio de Régimen: ${DynamicBottleneckEngine.getFactorLabel(frame.limitingFactor)}`,
+      description: frame.limitingFactorReasonEs,
+      affectedSubsystem: frame.limitingFactor.includes('GPU') ? 'gpu' : frame.limitingFactor.includes('CPU') ? 'cpu' : 'ram',
+      severity: frame.limitingFactor.includes('LIMIT') || frame.limitingFactor.includes('THROTTLING') ? 'WARNING' : 'INFO',
+    };
+    automaticEventsRef.current.push(event);
+    setEventsHistory([...automaticEventsRef.current, ...liveEventsRef.current].sort((a, b) => a.timestampSeconds - b.timestampSeconds));
+  };
+
   const handleStartLiveLoadLab = () => {
+    const startedAtUtc = new Date().toISOString();
+    const sessionId = createWorkspaceId('EVO-LOAD');
+    sessionIdRef.current = sessionId;
+    sessionStartAtUtcRef.current = startedAtUtc;
+    liveEventsRef.current = [];
     const primaryInstance: ActiveWorkloadInstance = {
-      instanceId: `inst-pri-${Date.now()}`,
+      instanceId: `inst-pri-${sessionId}`,
       workload: selectedPrimaryGame,
       role: 'PRIMARY',
       addedAtSeconds: 0,
@@ -151,7 +264,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
     };
 
     const secondaryInstances: ActiveWorkloadInstance[] = selectedSecondaries.map((sec, idx) => ({
-      instanceId: `inst-sec-${idx}-${Date.now()}`,
+      instanceId: `inst-sec-${idx}-${sessionId}`,
       workload: sec,
       role: 'SECONDARY',
       addedAtSeconds: 0,
@@ -195,42 +308,34 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
       isSyntheticCombined: selectedSecondaries.length >= 2,
     };
 
+    const seed = `LAB-CORE-${hashCanonicalValue({ machine: hashMachine(machine), stack: initialStack, sessionId, startedAtUtc })}`;
+    sessionSeedRef.current = seed;
+    setSessionSeed(seed);
+    timelineFramesRef.current = [];
+    thermalCheckpointsRef.current = [];
+    automaticEventsRef.current = [];
+    simulationEngineRef.current = new EvoUnifiedSimulationEngine();
+    const frame = calculateFrameAt(initialStack, 0);
     setActiveStack(initialStack);
     simulatedSecondRef.current = 0;
-    setSimulatedSecond(0);
-    setFramesHistory([]);
-    setEventsHistory([]);
-    thermalStateInternalRef.current = null;
-    setThermalStateRef(null);
-    setPhase('LIVE_SIMULATION');
-    setIsPaused(false);
-
-    // Initial frame
-    const { frame, thermalState } = EvoDigitalTwinEngine.generateFrame(
-      machine,
-      initialStack,
-      0,
-      null,
-      psuAgeYears,
-      lastMaintenanceMonths
-    );
     currentFrameRef.current = frame;
-    thermalStateInternalRef.current = thermalState;
+    setSimulatedSecond(0);
     setCurrentFrame(frame);
     setFramesHistory([frame]);
-    setThermalStateRef(thermalState);
-
-    const startEvent: DigitalTwinEventMarker = {
-      id: `ev-start-0`,
+    automaticEventsRef.current = [{
+      id: 'ev-start-0-0',
       timestampSeconds: 0,
       timeFormatted: '00:00',
       type: 'WORKLOAD_ADDED',
       title: `Inicio de Carga: ${selectedPrimaryGame.title}`,
-      description: `Comienza la simulación pericial bajo ${resolution} preset ${quality}.`,
+      description: `SIMULATED: ${resolution} / ${quality}; semilla ${seed}.`,
       affectedSubsystem: 'gpu',
       severity: 'INFO',
-    };
-    setEventsHistory([startEvent]);
+    }];
+    setEventsHistory(automaticEventsRef.current);
+    setFinalReport(null);
+    setPhase('LIVE_SIMULATION');
+    setIsPaused(false);
   };
 
   // --------------------------------------------------------------------------
@@ -257,45 +362,18 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
         return;
       }
 
-      const { frame, thermalState } = EvoDigitalTwinEngine.generateFrame(
-        machine,
-        activeStack,
-        nextSec,
-        thermalStateInternalRef.current,
-        psuAgeYears,
-        lastMaintenanceMonths
-      );
-
-      simulatedSecondRef.current = nextSec;
-      thermalStateInternalRef.current = thermalState;
+      // A scrub followed by resume creates a deterministic branch from that second.
+      automaticEventsRef.current = automaticEventsRef.current.filter(event => event.timestampSeconds < nextSec);
+      liveEventsRef.current = liveEventsRef.current.filter(event => event.timestampSeconds < nextSec);
       const prevFrame = currentFrameRef.current;
+      const frame = calculateFrameAt(activeStack, nextSec);
+      simulatedSecondRef.current = nextSec;
       currentFrameRef.current = frame;
-
       setSimulatedSecond(nextSec);
       setCurrentFrame(frame);
-      setThermalStateRef(thermalState);
-      setFramesHistory((prev) => [...prev, frame]);
-
-      // Detect dynamic event triggers without duplicates
-      if (prevFrame && frame.limitingFactor !== prevFrame.limitingFactor) {
-        const evId = `ev-bottle-${nextSec}-${Date.now()}`;
-        const ev: DigitalTwinEventMarker = {
-          id: evId,
-          timestampSeconds: nextSec,
-          timeFormatted: frame.timeFormatted,
-          type: 'BOTTLENECK_CHANGED',
-          title: `Cambio de Régimen: ${DynamicBottleneckEngine.getFactorLabel(frame.limitingFactor)}`,
-          description: frame.limitingFactorReasonEs,
-          affectedSubsystem: frame.limitingFactor.includes('GPU') ? 'gpu' : 'cpu',
-          severity: frame.limitingFactor.includes('LIMIT') ? 'WARNING' : 'INFO',
-        };
-        setEventsHistory((prev) => {
-          if (prev.some((e) => e.type === 'BOTTLENECK_CHANGED' && e.timestampSeconds === nextSec)) {
-            return prev;
-          }
-          return [...prev, ev];
-        });
-      }
+      setFramesHistory(timelineFramesRef.current.slice());
+      setEventsHistory([...automaticEventsRef.current, ...liveEventsRef.current].sort((a, b) => a.timestampSeconds - b.timestampSeconds));
+      recordBottleneckTransition(prevFrame, frame);
     }, intervalMs);
 
     return () => {
@@ -306,68 +384,41 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
   // --------------------------------------------------------------------------
   // LIVE WORKLOAD MODIFICATION (IN-FLIGHT)
   // --------------------------------------------------------------------------
+  const applyInFlightStack = (updatedStack: WorkloadStack, event: DigitalTwinEventMarker) => {
+    const previous = simulatedSecond > 0 ? timelineFramesRef.current[simulatedSecond - 1] : null;
+    automaticEventsRef.current = automaticEventsRef.current.filter(item => item.timestampSeconds < simulatedSecond);
+    liveEventsRef.current = [...liveEventsRef.current.filter(item => item.timestampSeconds <= simulatedSecond), event];
+    const frame = calculateFrameAt(updatedStack, simulatedSecond);
+    currentFrameRef.current = frame;
+    setActiveStack(updatedStack);
+    setCurrentFrame(frame);
+    setFramesHistory(timelineFramesRef.current.slice());
+    setEventsHistory([...automaticEventsRef.current, ...liveEventsRef.current].sort((a, b) => a.timestampSeconds - b.timestampSeconds));
+    recordBottleneckTransition(previous, frame);
+  };
+
   const handleToggleSecondaryInFlight = (workload: GameWorkloadItem) => {
     if (!activeStack) return;
-
     const exists = activeStack.secondaries.some((s) => s.workload.id === workload.id);
-    let newSecondaries: ActiveWorkloadInstance[];
-
-    if (exists) {
-      // Remove
-      newSecondaries = activeStack.secondaries.filter((s) => s.workload.id !== workload.id);
-      const ev: DigitalTwinEventMarker = {
-        id: `ev-rem-${simulatedSecond}`,
-        timestampSeconds: simulatedSecond,
-        timeFormatted: currentFrame?.timeFormatted || '00:00',
-        type: 'WORKLOAD_REMOVED',
-        title: `Carga Finalizada: ${workload.title}`,
-        description: `Se cerró ${workload.title}. Los recursos fueron liberados en tiempo real.`,
-        affectedSubsystem: 'cpu',
-        severity: 'INFO',
-      };
-      setEventsHistory((prev) => [...prev, ev]);
-    } else {
-      // Add
-      const newInst: ActiveWorkloadInstance = {
-        instanceId: `inst-live-${Date.now()}`,
-        workload,
-        role: 'SECONDARY',
-        addedAtSeconds: simulatedSecond,
-      };
-      newSecondaries = [...activeStack.secondaries, newInst];
-      const ev: DigitalTwinEventMarker = {
-        id: `ev-add-${simulatedSecond}`,
-        timestampSeconds: simulatedSecond,
-        timeFormatted: currentFrame?.timeFormatted || '00:00',
-        type: 'WORKLOAD_ADDED',
-        title: `+ Carga Agregada en Vivo: ${workload.title}`,
-        description: `Se inició ${workload.title} simultáneamente. El sistema recalculó la contención de memoria y consumo térmico.`,
-        affectedSubsystem: workload.id === 'obs_studio' ? 'gpu' : 'ram',
-        severity: 'WARNING',
-      };
-      setEventsHistory((prev) => [...prev, ev]);
-    }
-
-    const updatedStack: WorkloadStack = {
-      ...activeStack,
-      secondaries: newSecondaries,
-      isSyntheticCombined: newSecondaries.length >= 2,
+    const newSecondaries = exists
+      ? activeStack.secondaries.filter((s) => s.workload.id !== workload.id)
+      : [...activeStack.secondaries, {
+          instanceId: `inst-live-${sessionIdRef.current}-${workload.id}-${simulatedSecond}`,
+          workload,
+          role: 'SECONDARY' as const,
+          addedAtSeconds: simulatedSecond,
+        }];
+    const event: DigitalTwinEventMarker = {
+      id: `ev-${exists ? 'rem' : 'add'}-${workload.id}-${simulatedSecond}-${liveEventsRef.current.length}`,
+      timestampSeconds: simulatedSecond,
+      timeFormatted: currentFrame?.timeFormatted || '00:00',
+      type: exists ? 'WORKLOAD_REMOVED' : 'WORKLOAD_ADDED',
+      title: exists ? `Carga Finalizada: ${workload.title}` : `+ Carga Agregada en Vivo: ${workload.title}`,
+      description: `SIMULATED: el escenario ${exists ? 'retiró' : 'incorporó'} ${workload.title} en t=${simulatedSecond}s; el estado térmico previo se conserva.`,
+      affectedSubsystem: workload.id === 'obs_studio' ? 'gpu' : 'ram',
+      severity: 'INFO',
     };
-
-    setActiveStack(updatedStack);
-
-    // Recalculate frame immediately
-    const { frame, thermalState } = EvoDigitalTwinEngine.generateFrame(
-      machine,
-      updatedStack,
-      simulatedSecond,
-      thermalStateRef,
-      psuAgeYears,
-      lastMaintenanceMonths
-    );
-    setCurrentFrame(frame);
-    setThermalStateRef(thermalState);
-    setFramesHistory((prev) => [...prev, frame]);
+    applyInFlightStack({ ...activeStack, secondaries: newSecondaries, isSyntheticCombined: newSecondaries.length >= 2 }, event);
   };
 
   const handleChangeResolutionInFlight = (newRes: '1080p' | '1440p' | '4K') => {
@@ -384,79 +435,71 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
     };
     setActiveStack(updatedStack);
 
-    const ev: DigitalTwinEventMarker = {
-      id: `ev-res-${simulatedSecond}`,
+    applyInFlightStack(updatedStack, {
+      id: `ev-res-${newRes}-${simulatedSecond}-${liveEventsRef.current.length}`,
       timestampSeconds: simulatedSecond,
       timeFormatted: currentFrame?.timeFormatted || '00:00',
       type: 'BOTTLENECK_CHANGED',
       title: `Resolución Modificada a ${newRes}`,
-      description: `Se cambió la resolución de render a ${newRes}. El ancho de banda de VRAM y tasa de rasterización fueron recalculados.`,
+      description: `SIMULATED: demanda de rasterización recalculada a ${newRes} desde t=${simulatedSecond}s.`,
       affectedSubsystem: 'gpu',
       severity: 'INFO',
-    };
-    setEventsHistory((prev) => [...prev, ev]);
-
-    const { frame, thermalState } = EvoDigitalTwinEngine.generateFrame(
-      machine,
-      updatedStack,
-      simulatedSecond,
-      thermalStateRef,
-      psuAgeYears,
-      lastMaintenanceMonths
-    );
-    setCurrentFrame(frame);
-    setThermalStateRef(thermalState);
+    });
   };
 
   // --------------------------------------------------------------------------
   // FAST FORWARD & FINISH
   // --------------------------------------------------------------------------
-  const handleFastForwardToFinish = () => {
-    if (!activeStack) return;
+  const finishSession = (stack: WorkloadStack) => {
     if (timerRef.current) clearInterval(timerRef.current);
-
     const totalSeconds = durationMinutes * 60;
-    const fullReport = EvoDigitalTwinEngine.runFullSimulation(
+    for (let second = simulatedSecondRef.current + 1; second <= totalSeconds; second++) {
+      calculateFrameAt(stack, second);
+    }
+    const fullReport = aggregateDeterministicDigitalTwinSession({
       machine,
-      activeStack,
-      totalSeconds,
-      psuAgeYears,
-      lastMaintenanceMonths
-    );
-
+      stack,
+      frames: timelineFramesRef.current,
+      seed: sessionSeedRef.current,
+      sessionId: sessionIdRef.current,
+      startAtUtc: sessionStartAtUtcRef.current,
+      userEnteredPsuAgeYears: psuAgeYears,
+      userEnteredMaintenanceMonths: lastMaintenanceMonths,
+    });
+    fullReport.events = [...fullReport.events, ...liveEventsRef.current]
+      .filter((event, index, all) => all.findIndex(candidate => candidate.id === event.id) === index)
+      .sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+    const lastFrame = fullReport.frames[fullReport.frames.length - 1];
+    simulatedSecondRef.current = totalSeconds;
+    currentFrameRef.current = lastFrame;
     setFinalReport(fullReport);
     setFramesHistory(fullReport.frames);
     setEventsHistory(fullReport.events);
-    setCurrentFrame(fullReport.frames[fullReport.frames.length - 1]);
+    setCurrentFrame(lastFrame);
     setSimulatedSecond(totalSeconds);
     setPhase('SESSION_REPORT');
+
+    if (!completedSessionsRef.current.has(sessionIdRef.current)) {
+      completedSessionsRef.current.add(sessionIdRef.current);
+      EvoCaseRepository.saveCase({
+        id: sessionIdRef.current,
+        createdAt: sessionStartAtUtcRef.current,
+        updatedAt: new Date().toISOString(),
+        caseType: 'TEST',
+        title: `Ensayo SIMULATED: ${stack.primary?.workload.title || 'Carga'} (${durationMinutes} min)`,
+        summary: `MODEL_CONSISTENCY · seed ${sessionSeedRef.current} · motor ${EVO_ENGINE_LABEL}. No es ejecución ni medición física.`,
+        machine,
+        isClosed: true,
+      } satisfies EvoCase);
+    }
+  };
+
+  const handleFastForwardToFinish = () => {
+    if (activeStack) finishSession(activeStack);
   };
 
   const handleFinishSimulation = () => {
-    if (!activeStack) return;
-    const totalSeconds = durationMinutes * 60;
-    const fullReport = EvoDigitalTwinEngine.runFullSimulation(
-      machine,
-      activeStack,
-      totalSeconds,
-      psuAgeYears,
-      lastMaintenanceMonths
-    );
-
-    setFinalReport(fullReport);
-    setPhase('SESSION_REPORT');
-
-    // Register case in repository
-    const evoCase: EvoCase = {
-      id: `EVO-LOAD-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      caseType: 'TEST',
-      title: `Ensayo de Carga: ${activeStack.primary?.workload.title || 'Carga'} (${durationMinutes} min)`,
-      machine,
-      isClosed: false,
-    };
-    EvoCaseRepository.saveCase(evoCase);
+    if (activeStack) finishSession(activeStack);
   };
 
   // --------------------------------------------------------------------------
@@ -465,9 +508,16 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
   const handleRunUpgradeComparison = () => {
     if (!activeStack) return;
 
-    // Clone machine with upgraded GPU
+    // Explicit virtual hypothesis, never written over the physical baseline.
     const upgradedMachine: Machine = {
-      ...machine,
+      ...structuredClone(machine),
+      id: createWorkspaceId('MCH-SIM-UPGRADE'),
+      alias: `${machine.alias} · hipótesis GPU`,
+      source: 'MANUAL_BUILD',
+      isDetected: false,
+      detectedAt: undefined,
+      serial: undefined,
+      overallProvenance: 'SIMULATED',
       gpu: {
         ...machine.gpu,
         model: upgradeGpuModel,
@@ -486,13 +536,16 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
           },
     };
 
-    const upReport = EvoDigitalTwinEngine.runFullSimulation(
-      upgradedMachine,
-      activeStack,
-      durationMinutes * 60,
-      psuAgeYears,
-      lastMaintenanceMonths
-    );
+    const upReport = runDeterministicDigitalTwinSession({
+      machine: upgradedMachine,
+      stack: activeStack,
+      durationSeconds: durationMinutes * 60,
+      seed: `${sessionSeedRef.current}|UPGRADE|${upgradeGpuModel}|16GB|285W|PSU>=750W`,
+      sessionId: `${sessionIdRef.current}-UPGRADE`,
+      startAtUtc: sessionStartAtUtcRef.current,
+      userEnteredPsuAgeYears: psuAgeYears,
+      userEnteredMaintenanceMonths: lastMaintenanceMonths,
+    });
 
     setUpgradeReport(upReport);
     setIsComparingUpgrade(true);
@@ -503,11 +556,16 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
   // JUMP TO TIMELINE SECOND
   // --------------------------------------------------------------------------
   const handleScrubTimeline = (second: number) => {
-    if (framesHistory[second]) {
-      currentFrameRef.current = framesHistory[second];
+    const frame = timelineFramesRef.current[second];
+    if (frame) {
+      currentFrameRef.current = frame;
       simulatedSecondRef.current = second;
-      setCurrentFrame(framesHistory[second]);
+      setCurrentFrame(frame);
       setSimulatedSecond(second);
+      setFramesHistory(timelineFramesRef.current.slice(0, second + 1));
+      setEventsHistory([...automaticEventsRef.current, ...liveEventsRef.current]
+        .filter(event => event.timestampSeconds <= second)
+        .sort((a, b) => a.timestampSeconds - b.timestampSeconds));
     }
   };
 
@@ -884,7 +942,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
             <div className="px-3 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-right">
               <div className="text-[9px] text-zinc-500 font-bold uppercase">FPS ESTIMADO</div>
               <div className="text-sm font-mono font-black text-emerald-400">
-                {currentFrame.fpsEstimate.averageFps} <span className="text-[10px] text-zinc-500">FPS</span>
+                {formatFps(currentFrame.fpsEstimate.averageFps)}
               </div>
             </div>
           </div>
@@ -953,11 +1011,11 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-11 gap-1.5 text-center text-[10px]">
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">CPU LOAD</div>
-                  <div className="font-mono font-black text-amber-400">{currentFrame.cpu.loadPct}%</div>
+                  <div className="font-mono font-black text-amber-400">{currentFrame.cpu.loadPct !== null ? `${currentFrame.cpu.loadPct}%` : 'UNKNOWN'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">GPU LOAD</div>
-                  <div className="font-mono font-black text-emerald-400">{currentFrame.gpu.loadPct}%</div>
+                  <div className="font-mono font-black text-emerald-400">{currentFrame.gpu.loadPct !== null ? `${currentFrame.gpu.loadPct}%` : 'UNKNOWN'}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">RAM USO</div>
@@ -989,7 +1047,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800">
                   <div className="text-[8px] text-zinc-500 font-bold">FPS ESTIMADO</div>
-                  <div className="font-mono font-black text-emerald-400">{currentFrame.fpsEstimate.averageFps}</div>
+                  <div className="font-mono font-black text-emerald-400">{formatFps(currentFrame.fpsEstimate.averageFps)}</div>
                 </div>
                 <div className="p-1.5 rounded-lg bg-black/60 border border-zinc-800 col-span-2 sm:col-span-1">
                   <div className="text-[8px] text-zinc-500 font-bold">BOTTLENECK</div>
@@ -1030,21 +1088,21 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       <svg className="w-full h-full relative z-10" viewBox="0 0 800 140" preserveAspectRatio="none">
                         {/* CPU */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.cpu.loadPct / 100) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.cpu.loadPct, value => 140 - (value / 100) * 130)}
                           fill="none"
                           stroke="#f59e0b"
                           strokeWidth="2.2"
                         />
                         {/* GPU */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - (f.gpu.loadPct / 100) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.gpu.loadPct, value => 140 - (value / 100) * 130)}
                           fill="none"
                           stroke="#10b981"
                           strokeWidth="2.2"
                         />
                         {/* RAM */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.ram.pressurePct ?? 0) / 100) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.ram.pressurePct, value => 140 - (value / 100) * 130)}
                           fill="none"
                           stroke="#06b6d4"
                           strokeWidth="1.8"
@@ -1052,7 +1110,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                         />
                         {/* VRAM */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.gpu.vramPressurePct ?? 0) / 100) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.gpu.vramPressurePct, value => 140 - (value / 100) * 130)}
                           fill="none"
                           stroke="#a855f7"
                           strokeWidth="1.8"
@@ -1060,9 +1118,9 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                         />
                         {/* Cursor line for current simulated second */}
                         <line
-                          x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                          x1={timelineCursorX(framesHistory, simulatedSecond)}
                           y1="0"
-                          x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                          x2={timelineCursorX(framesHistory, simulatedSecond)}
                           y2="140"
                           stroke="#ffffff"
                           strokeWidth="1.5"
@@ -1077,8 +1135,8 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between text-[9px] pt-1 border-t border-zinc-850 font-mono">
-                    <span className="text-amber-400 font-bold">CPU {currentFrame.cpu.loadPct}%</span>
-                    <span className="text-emerald-400 font-bold">GPU {currentFrame.gpu.loadPct}%</span>
+                    <span className="text-amber-400 font-bold">CPU: {currentFrame.cpu.loadPct !== null ? `${currentFrame.cpu.loadPct}%` : 'UNKNOWN'}</span>
+                    <span className="text-emerald-400 font-bold">GPU: {currentFrame.gpu.loadPct !== null ? `${currentFrame.gpu.loadPct}%` : 'UNKNOWN'}</span>
                     <span className="text-cyan-400">RAM {currentFrame.ram.pressurePct !== null ? `${currentFrame.ram.pressurePct}%` : 'UNKNOWN'}</span>
                     <span className="text-purple-400">VRAM {currentFrame.gpu.vramPressurePct !== null ? `${currentFrame.gpu.vramPressurePct}%` : 'UNKNOWN'}</span>
                   </div>
@@ -1112,21 +1170,21 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       <svg className="w-full h-full relative z-10" viewBox="0 0 800 140" preserveAspectRatio="none">
                         {/* CPU Temp */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.cpu.temperatureC ?? 0) / 105) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.cpu.temperatureC, value => 140 - (value / 105) * 130)}
                           fill="none"
                           stroke="#f43f5e"
                           strokeWidth="2.2"
                         />
                         {/* GPU Temp */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.gpu.temperatureC ?? 0) / 105) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.gpu.temperatureC, value => 140 - (value / 105) * 130)}
                           fill="none"
                           stroke="#10b981"
                           strokeWidth="2.2"
                         />
                         {/* CPU Clock normalized */}
                         <path
-                          d={`M ${framesHistory.map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${140 - ((f.cpu.effectiveClockMhz ?? 0) / 5800) * 130}`).join(' L ')}`}
+                          d={nullableSeriesPath(framesHistory, f => f.cpu.effectiveClockMhz, value => 140 - (value / 5800) * 130)}
                           fill="none"
                           stroke="#f59e0b"
                           strokeWidth="1.5"
@@ -1134,9 +1192,9 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                         />
                         {/* Cursor line */}
                         <line
-                          x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                          x1={timelineCursorX(framesHistory, simulatedSecond)}
                           y1="0"
-                          x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                          x2={timelineCursorX(framesHistory, simulatedSecond)}
                           y2="140"
                           stroke="#ffffff"
                           strokeWidth="1.5"
@@ -1209,10 +1267,10 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
               <div className="flex items-center justify-between text-xs flex-wrap gap-2">
                 <div className="flex items-center gap-4 text-[11px]">
                   <span className="flex items-center gap-1.5 font-bold text-amber-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" /> CPU: {currentFrame.cpu.loadPct}%
+                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-400" /> CPU: {currentFrame.cpu.loadPct !== null ? `${currentFrame.cpu.loadPct}%` : 'UNKNOWN'}
                   </span>
                   <span className="flex items-center gap-1.5 font-bold text-emerald-400">
-                    <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> GPU: {currentFrame.gpu.loadPct}%
+                    <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> GPU: {currentFrame.gpu.loadPct !== null ? `${currentFrame.gpu.loadPct}%` : 'UNKNOWN'}
                   </span>
                     <span className="flex items-center gap-1.5 font-bold text-cyan-400">
                       <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> RAM Presión: {currentFrame.ram.pressurePct !== null ? `${currentFrame.ram.pressurePct}% (${currentFrame.ram.usedGb ?? 'N/D'}GB)` : 'UNKNOWN'}
@@ -1245,7 +1303,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                     <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
                       {/* CPU Line */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.cpu.loadPct / 100) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.cpu.loadPct, value => 160 - (value / 100) * 150, 50)}
                         fill="none"
                         stroke="#f59e0b"
                         strokeWidth="2.5"
@@ -1253,7 +1311,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       />
                       {/* GPU Line */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.gpu.loadPct / 100) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.gpu.loadPct, value => 160 - (value / 100) * 150, 50)}
                         fill="none"
                         stroke="#10b981"
                         strokeWidth="2.5"
@@ -1261,7 +1319,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       />
                       {/* RAM Line */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.ram.pressurePct ?? 0) / 100) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.ram.pressurePct, value => 160 - (value / 100) * 150, 50)}
                         fill="none"
                         stroke="#06b6d4"
                         strokeWidth="2"
@@ -1270,7 +1328,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       />
                       {/* VRAM Line */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.gpu.vramPressurePct ?? 0) / 100) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.gpu.vramPressurePct, value => 160 - (value / 100) * 150, 50)}
                         fill="none"
                         stroke="#a855f7"
                         strokeWidth="2"
@@ -1278,9 +1336,9 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                         strokeLinecap="round"
                       />
                       <line
-                        x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        x1={timelineCursorX(framesHistory, simulatedSecond, 50)}
                         y1="0"
-                        x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        x2={timelineCursorX(framesHistory, simulatedSecond, 50)}
                         y2="160"
                         stroke="#ffffff"
                         strokeWidth="1.5"
@@ -1336,7 +1394,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                     <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
                       {/* CPU Temp */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.cpu.temperatureC ?? 0) / 105) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.cpu.temperatureC, value => 160 - (value / 105) * 150, 50)}
                         fill="none"
                         stroke="#f43f5e"
                         strokeWidth="2.5"
@@ -1344,7 +1402,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       />
                       {/* GPU Temp */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.gpu.temperatureC ?? 0) / 105) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.gpu.temperatureC, value => 160 - (value / 105) * 150, 50)}
                         fill="none"
                         stroke="#10b981"
                         strokeWidth="2.5"
@@ -1352,16 +1410,16 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       />
                       {/* CPU Clock normalized */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.cpu.effectiveClockMhz ?? 0) / 6000) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.cpu.effectiveClockMhz, value => 160 - (value / 6000) * 150, 50)}
                         fill="none"
                         stroke="#f59e0b"
                         strokeWidth="1.8"
                         strokeDasharray="4 4"
                       />
                       <line
-                        x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        x1={timelineCursorX(framesHistory, simulatedSecond, 50)}
                         y1="0"
-                        x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                        x2={timelineCursorX(framesHistory, simulatedSecond, 50)}
                         y2="160"
                         stroke="#ffffff"
                         strokeWidth="1.5"
@@ -1386,10 +1444,10 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       <span className="w-2.5 h-2.5 rounded-sm bg-yellow-400" /> PSU Carga: {currentFrame.psu.estimatedLoadW !== null ? `${currentFrame.psu.estimatedLoadW}W` : 'UNKNOWN'} / {currentFrame.psu.ratedWattageW !== null ? `${currentFrame.psu.ratedWattageW}W` : 'UNKNOWN'} ({currentFrame.psu.headroomPct !== null ? `${currentFrame.psu.headroomPct}% margen` : 'margen UNKNOWN'})
                     </span>
                     <span className="flex items-center gap-1.5 font-bold text-emerald-400">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> FPS Estimado: {currentFrame.fpsEstimate.averageFps} FPS
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400" /> FPS Estimado: {formatFps(currentFrame.fpsEstimate.averageFps)}
                     </span>
                     <span className="flex items-center gap-1.5 font-bold text-cyan-400">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> 1% Low FPS: {currentFrame.fpsEstimate.low1PctFps} FPS
+                      <span className="w-2.5 h-2.5 rounded-sm bg-cyan-400" /> 1% Low: {formatFps(currentFrame.fpsEstimate.low1PctFps)}
                     </span>
                   </div>
                   <span className="text-[10px] text-zinc-500 font-mono">Entrega de Potencia DC & Framerate</span>
@@ -1414,7 +1472,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                     <svg className="w-full h-full relative z-10" viewBox="0 0 800 160" preserveAspectRatio="none">
                       {/* PSU Load line */}
                       <path
-                        d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - ((f.psu.estimatedLoadW ?? 0) / Math.max(1, f.psu.ratedWattageW ?? 1)) * 150}`).join(' L ')}`}
+                        d={nullableSeriesPath(framesHistory, f => f.psu.estimatedLoadW !== null && f.psu.ratedWattageW !== null && f.psu.ratedWattageW > 0 ? f.psu.estimatedLoadW : null, (value, f) => 160 - (value / Math.max(1, f.psu.ratedWattageW ?? 1)) * 150, 50)}
                         fill="none"
                         stroke="#eab308"
                         strokeWidth="2.5"
@@ -1422,7 +1480,7 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                       />
                     {/* FPS line normalized */}
                     <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.fpsEstimate.averageFps / 240) * 150}`).join(' L ')}`}
+                      d={nullableSeriesPath(framesHistory, f => f.fpsEstimate.averageFps, value => 160 - (value / Math.max(240, targetFps)) * 150, 50)}
                       fill="none"
                       stroke="#10b981"
                       strokeWidth="2.5"
@@ -1430,16 +1488,16 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
                     />
                     {/* 1% Low FPS */}
                     <path
-                      d={`M ${framesHistory.slice(-50).map((f, idx, arr) => `${(idx / (arr.length - 1)) * 800},${160 - (f.fpsEstimate.low1PctFps / 240) * 150}`).join(' L ')}`}
+                      d={nullableSeriesPath(framesHistory, f => f.fpsEstimate.low1PctFps, value => 160 - (value / Math.max(240, targetFps)) * 150, 50)}
                       fill="none"
                       stroke="#06b6d4"
                       strokeWidth="2"
                       strokeDasharray="4 4"
                     />
                     <line
-                      x1={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                      x1={timelineCursorX(framesHistory, simulatedSecond, 50)}
                       y1="0"
-                      x2={(simulatedSecond / Math.max(1, framesHistory.length - 1)) * 800}
+                      x2={timelineCursorX(framesHistory, simulatedSecond, 50)}
                       y2="160"
                       stroke="#ffffff"
                       strokeWidth="1.5"
@@ -1697,9 +1755,9 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
           <div className="p-4 rounded-2xl border border-zinc-800 bg-[#0b0e14]">
             <div className="text-[10px] text-zinc-500 font-bold uppercase">FPS PROMEDIO</div>
             <div className="text-2xl font-black text-emerald-400 mt-1 font-mono">
-              {finalReport.peakMetrics.averageFps} <span className="text-xs text-zinc-500">FPS</span>
+              {formatFps(finalReport.peakMetrics.averageFps)}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-1">1% Low: {finalReport.peakMetrics.min1PctFps} FPS</div>
+            <div className="text-[10px] text-zinc-400 mt-1">1% Low: {formatFps(finalReport.peakMetrics.min1PctFps)}</div>
           </div>
 
           <div className="p-4 rounded-2xl border border-zinc-800 bg-[#0b0e14]">
@@ -1927,13 +1985,13 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
                 <div className="text-[10px] text-zinc-500 font-bold uppercase">FPS PROMEDIO</div>
                 <div className="text-xl font-black text-amber-400 font-mono mt-0.5">
-                  {finalReport.peakMetrics.averageFps} FPS
+                  {formatFps(finalReport.peakMetrics.averageFps)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
                 <div className="text-[10px] text-zinc-500 font-bold uppercase">1% LOW FPS</div>
                 <div className="text-xl font-black text-zinc-300 font-mono mt-0.5">
-                  {finalReport.peakMetrics.min1PctFps} FPS
+                  {formatFps(finalReport.peakMetrics.min1PctFps)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800">
@@ -1971,16 +2029,18 @@ export const EvoLabCoreTestView: React.FC<EvoLabCoreTestViewProps> = ({
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-cyan-400/30">
                 <div className="text-[10px] text-cyan-400 font-bold uppercase">FPS PROMEDIO</div>
                 <div className="text-xl font-black text-emerald-400 font-mono mt-0.5 flex items-center gap-1.5">
-                  <span>{upgradeReport.peakMetrics.averageFps} FPS</span>
-                  <span className="text-xs text-emerald-400">
-                    (+{Math.round(((upgradeReport.peakMetrics.averageFps - finalReport.peakMetrics.averageFps) / Math.max(1, finalReport.peakMetrics.averageFps)) * 100)}%)
-                  </span>
+                  <span>{formatFps(upgradeReport.peakMetrics.averageFps)}</span>
+                  {upgradeReport.peakMetrics.averageFps !== null && finalReport.peakMetrics.averageFps !== null && finalReport.peakMetrics.averageFps > 0 && (
+                    <span className="text-xs text-emerald-400">
+                      ({upgradeReport.peakMetrics.averageFps - finalReport.peakMetrics.averageFps >= 0 ? '+' : ''}{Math.round(((upgradeReport.peakMetrics.averageFps - finalReport.peakMetrics.averageFps) / finalReport.peakMetrics.averageFps) * 100)}%)
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-cyan-400/30">
                 <div className="text-[10px] text-cyan-400 font-bold uppercase">1% LOW FPS</div>
                 <div className="text-xl font-black text-cyan-300 font-mono mt-0.5">
-                  {upgradeReport.peakMetrics.min1PctFps} FPS
+                  {formatFps(upgradeReport.peakMetrics.min1PctFps)}
                 </div>
               </div>
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-cyan-400/30">

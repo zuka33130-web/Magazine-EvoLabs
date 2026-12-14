@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { ArrowRight, BookOpen, Sparkles } from 'lucide-react';
+import React from 'react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 import { EvoTomeExpandedItem } from '../../data/evoTomesExpandedData';
 import { normalizeVisibleStatus } from '../../utils/statusNormalizer';
+import { EvoTomeKeyArt } from '../system/EvoTomeKeyArt';
 
 interface EvoTomeCommercialCardProps {
   tome: EvoTomeExpandedItem;
@@ -116,7 +117,6 @@ export const EvoTomeCommercialCard: React.FC<EvoTomeCommercialCardProps> = ({
   tome,
   onOpenTomo,
 }) => {
-  const [imageError, setImageError] = useState(false);
   const meta = TOMO_METADATA_ACCENTS[tome.number] || TOMO_METADATA_ACCENTS['01'];
 
   const handleCardClick = () => {
@@ -140,54 +140,9 @@ export const EvoTomeCommercialCard: React.FC<EvoTomeCommercialCardProps> = ({
         {/* =================================================================== */}
         {/* 1 // CARÁTULA EDITORIAL DOMINANTE                                    */}
         {/* =================================================================== */}
-        <div
-          onClick={handleCardClick}
-          className="relative aspect-[3/4] w-full rounded-xl overflow-hidden bg-black border border-zinc-800/80 group-hover:border-zinc-700 transition-all cursor-pointer shadow-md select-none"
-        >
-          {/* Imagen de fondo / render técnico */}
-          {!imageError && tome.coverImage ? (
-            <img
-              src={tome.coverImage}
-              alt={`${tome.number} ${tome.title}`}
-              onError={() => setImageError(true)}
-              className="w-full h-full object-cover object-top opacity-70 group-hover:opacity-85 group-hover:scale-105 transition-all duration-500"
-              loading="lazy"
-            />
-          ) : (
-            <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-zinc-950 to-black flex items-center justify-center p-4">
-              <BookOpen className="w-12 h-12 text-zinc-700 stroke-1" />
-            </div>
-          )}
-
-          {/* Gradientes oscuros para lectura pericial de libro */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-black/60 pointer-events-none" />
-
-          {/* Borde izquierdo estilo lomo de tomo encuadernado */}
-          <div
-            className="absolute top-0 bottom-0 left-0 w-1.5 opacity-80"
-            style={{ backgroundColor: meta.accentColor }}
-          />
-
-          {/* Encabezado editorial superior */}
-          <div className="absolute top-2.5 left-3.5 right-3 flex items-center justify-between text-[9px] font-mono-tech uppercase tracking-wider text-zinc-400">
-            <span className="font-bold text-zinc-300">EVO LABS</span>
-            <span
-              className={`px-2 py-0.5 rounded text-[9px] font-bold border ${meta.badgeBg} ${meta.badgeText}`}
-            >
-              TOMO {tome.number}
-            </span>
-          </div>
-
-          {/* Información incrustada en la carátula inferior */}
-          <div className="absolute bottom-3 left-3.5 right-3 space-y-1">
-            <span className="text-[9px] font-mono-tech font-bold tracking-widest text-zinc-400 block uppercase">
-              {meta.techCode}
-            </span>
-            <h4 className="font-display font-black text-sm sm:text-base text-white uppercase leading-tight tracking-tight drop-shadow-md">
-              {tome.title}
-            </h4>
-          </div>
-        </div>
+        <button type="button" onClick={handleCardClick} className="relative aspect-[3/4] w-full overflow-hidden rounded-xl text-left cursor-pointer" aria-label={`Abrir Tomo ${tome.number}: ${tome.title}`}>
+          <EvoTomeKeyArt tomeNumber={tome.number} title={tome.title} subtitle={meta.techCode} className="h-full w-full rounded-none border-0 shadow-none" />
+        </button>
 
         {/* =================================================================== */}
         {/* 2 // TÍTULO CANÓNICO & FRASE DE VALOR COMERCIAL                    */}

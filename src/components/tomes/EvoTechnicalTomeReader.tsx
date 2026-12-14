@@ -17,6 +17,10 @@ import {
   Maximize2
 } from 'lucide-react';
 import { EvoTomeExamEngine } from '../exam/EvoTomeExamEngine';
+import { resolveEditorialChapterIndex } from '../../education/editorialNavigation';
+import { EvoStatusPill, EvoTaskStrip } from '../system/EvoPrimitives';
+import { EvoTomeKeyArt } from '../system/EvoTomeKeyArt';
+import { FlaskConical } from 'lucide-react';
 
 export interface GenericTomeChapter {
   id: string;
@@ -102,6 +106,7 @@ export interface EvoTechnicalTomeReaderProps {
     label: string;
     onClick: () => void;
   };
+  initialChapterId?: string;
 }
 
 export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
@@ -116,10 +121,12 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
   onBack,
   onOpenLab,
   customLabAction,
+  initialChapterId,
 }) => {
   const primaryColor = themeColor || meta.themeColor || meta.accentColor || '#38BDF8';
-  const [activeTab, setActiveTab] = useState<'portada' | 'capitulos' | 'casos' | 'glosario' | 'fuentes' | 'examen'>('portada');
-  const [selectedChapterIndex, setSelectedChapterIndex] = useState<number>(0);
+  const [initialChapterIndex] = useState(() => resolveEditorialChapterIndex(chapters, initialChapterId));
+  const [activeTab, setActiveTab] = useState<'portada' | 'capitulos' | 'casos' | 'glosario' | 'fuentes' | 'examen'>(initialChapterIndex >= 0 ? 'capitulos' : 'portada');
+  const [selectedChapterIndex, setSelectedChapterIndex] = useState<number>(Math.max(0, initialChapterIndex));
   const [activeChapterLayer, setActiveChapterLayer] = useState<'capa1' | 'capa2' | 'capa3'>('capa1');
   const [glossaryFilter, setGlossaryFilter] = useState('');
 
@@ -127,7 +134,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
 
   if (activeTab === 'examen') {
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 p-4">
+      <div className="evo-exam-surface bg-[#07090e] text-zinc-100">
         <EvoTomeExamEngine
           tomoId={tomeId}
           onBackToTomoCover={() => setActiveTab('portada')}
@@ -145,84 +152,51 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#06080d] text-zinc-200 flex flex-col selection:bg-cyan-500/20 selection:text-cyan-200">
-      {/* Header Bar */}
-      <header className="sticky top-0 z-40 bg-[#080b12]/95 backdrop-blur-md border-b border-zinc-800/80 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          {onBack && (
-            <button
-              onClick={onBack}
-              className="p-1.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all text-xs font-mono flex items-center gap-1 cursor-pointer border border-zinc-700/60"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>VOLVER</span>
-            </button>
-          )}
-          <div className="flex items-center gap-2">
-            <span
-              className="w-2.5 h-2.5 rounded-full"
-              style={{ background: primaryColor, boxShadow: `0 0 10px ${primaryColor}` }}
-            />
-            <span className="font-mono text-xs font-bold uppercase tracking-wider text-white">
-              TOMO {meta.number} // {meta.title}
-            </span>
+    <div data-testid={`technical-tome-reader-${tomeId}`} data-active-tab={activeTab} data-chapter-id={currentChapter?.id || ''} data-chapter-index={selectedChapterIndex} className="evo-reader-surface bg-[#06080d] text-zinc-200 selection:bg-cyan-500/20 selection:text-cyan-200">
+      <header className="evo-reader-header">
+        <div className="evo-reader-header__inner">
+          <div className="evo-reader-header__identity">
+            {onBack && <button type="button" onClick={onBack} className="evo-reader-back"><ArrowLeft aria-hidden="true" /><span>Volver</span></button>}
+            <div className="min-w-0"><span>TOMO {meta.number}</span><strong title={meta.title}>{meta.title}</strong></div>
           </div>
+          {customLabAction && <button type="button" onClick={customLabAction.onClick} className="evo-reader-lab-button"><FlaskConical aria-hidden="true" /><span>{customLabAction.label}</span></button>}
         </div>
-
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <nav aria-label={`Secciones del Tomo ${meta.number}`} className="evo-reader-tabs">
           {[
-            { id: 'portada', label: 'PORTADA' },
-            { id: 'capitulos', label: `CAPÍTULOS (${chapters.length})` },
-            { id: 'casos', label: `CASOS (${cases.length})` },
-            { id: 'glosario', label: `GLOSARIO (${glossary.length})` },
-            { id: 'fuentes', label: 'FUENTES' },
-            { id: 'examen', label: 'EXAMEN FINAL' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-zinc-800 text-white shadow-sm border border-zinc-700'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50'
-              }`}
-              style={{
-                borderColor: activeTab === tab.id ? `${primaryColor}60` : undefined,
-                color: activeTab === tab.id ? '#ffffff' : undefined,
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-
-          {customLabAction && (
-            <button
-              onClick={customLabAction.onClick}
-              className="ml-2 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold text-black bg-gradient-to-r from-amber-400 to-amber-300 hover:brightness-110 shadow-[0_0_12px_rgba(251,191,36,0.3)] transition-all cursor-pointer flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{customLabAction.label}</span>
-            </button>
-          )}
-        </div>
+            { id: 'portada', label: 'Portada' },
+            { id: 'capitulos', label: `Capítulos (${chapters.length})` },
+            { id: 'casos', label: `Casos (${cases.length})` },
+            { id: 'glosario', label: `Glosario (${glossary.length})` },
+            { id: 'fuentes', label: 'Fuentes' },
+            { id: 'examen', label: 'Examen final' },
+          ].map(tab => <button key={tab.id} type="button" aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => { setActiveTab(tab.id as typeof activeTab); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={activeTab === tab.id ? 'is-active' : ''}>{tab.label}</button>)}
+        </nav>
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+      <main className="evo-reader-main">
+        <EvoTaskStrip
+          className={`evo-reader-task evo-reader-task--${activeTab}`}
+          location={`Tomos / Tomo ${meta.number} / ${activeTab === 'capitulos' ? `Capítulo ${selectedChapterIndex + 1}` : activeTab}`}
+          objective={activeTab === 'capitulos' ? currentChapter?.title || 'Elegí un capítulo' : activeTab === 'portada' ? `Recorré ${meta.title} por capas de comprensión` : activeTab === 'casos' ? 'Contrastá síntoma, hipótesis y evidencia del caso' : activeTab === 'glosario' ? 'Precisá el vocabulario antes de interpretar' : 'Verificá las fuentes primarias'}
+          next={activeTab === 'capitulos' ? (activeChapterLayer === 'capa1' ? 'Profundizá el detalle técnico en la Capa 2.' : activeChapterLayer === 'capa2' ? 'Abrí la Capa 3 y llevá la hipótesis al banco.' : 'Registrá el resultado y su límite antes de concluir.') : 'Elegí un capítulo para comenzar el recorrido.'}
+          step={activeTab === 'capitulos' ? selectedChapterIndex + 1 : undefined}
+          total={activeTab === 'capitulos' ? chapters.length : undefined}
+          status={<EvoStatusPill tone="blue">{activeTab === 'capitulos' ? `Capa ${activeChapterLayer.slice(-1)} de 3` : `${chapters.length} capítulos`}</EvoStatusPill>}
+        />
         {/* ======================================================== */}
         {/* VIEW 1: PORTADA                                          */}
         {/* ======================================================== */}
         {activeTab === 'portada' && (
           <div className="space-y-8 animate-in fade-in duration-200">
             {/* Hero Cover Card */}
-            <div className="relative rounded-2xl p-6 sm:p-10 border border-zinc-800/80 bg-gradient-to-br from-[#0c101a] via-[#080b12] to-[#05070a] overflow-hidden shadow-2xl">
+            <div className="evo-reader-cover">
               <div
                 className="absolute -top-32 -right-32 w-96 h-96 rounded-full blur-3xl opacity-20 pointer-events-none"
                 style={{ background: primaryColor }}
               />
 
-              <div className="relative z-10 max-w-3xl space-y-6">
+              <div className="evo-reader-cover__copy">
                 <div className="flex items-center gap-2">
                   <span
                     className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold tracking-widest uppercase border"
@@ -271,10 +245,11 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                     className="px-4 py-2.5 rounded-xl font-mono font-bold text-xs tracking-wider uppercase text-white bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 transition-all cursor-pointer flex items-center gap-2"
                   >
                     <Award className="w-4 h-4 text-amber-400" />
-                    <span>EXAMEN DE CERTIFICACIÓN</span>
+                    <span>EVALUAR COMPRENSIÓN</span>
                   </button>
                 </div>
               </div>
+              <EvoTomeKeyArt tomeNumber={meta.number} title={meta.title} subtitle={meta.subtitle} className="evo-reader-cover__art" eager />
             </div>
 
             {/* Quick Index Grid */}
@@ -290,13 +265,15 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {chapters.map((chap, idx) => (
-                  <div
+                  <button
+                    type="button"
                     key={chap.id || idx}
                     onClick={() => {
                       setSelectedChapterIndex(idx);
+                      setActiveChapterLayer('capa1');
                       setActiveTab('capitulos');
                     }}
-                    className="p-4 rounded-xl bg-[#0a0d14] border border-zinc-800/80 hover:border-zinc-700 hover:bg-[#0f1420] transition-all cursor-pointer flex flex-col justify-between group"
+                    className="evo-reader-index-card"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
@@ -315,7 +292,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                       <span>{chap.topicsCovered?.length || 3} temas clave</span>
                       <ChevronRight className="w-3.5 h-3.5 text-zinc-600 group-hover:text-cyan-400 transition-colors" />
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -328,7 +305,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
         {activeTab === 'capitulos' && currentChapter && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-in fade-in duration-200">
             {/* Left Column: Sidebar Chapters List */}
-            <div className="lg:col-span-4 space-y-3">
+            <aside aria-label="Índice de capítulos" className="hidden lg:block lg:col-span-4 space-y-3">
               <div className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-400 px-1">
                 ÍNDICE DE CAPÍTULOS
               </div>
@@ -338,7 +315,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                   return (
                     <button
                       key={chap.id || idx}
-                      onClick={() => setSelectedChapterIndex(idx)}
+                      onClick={() => { setSelectedChapterIndex(idx); setActiveChapterLayer('capa1'); }}
                       className={`w-full text-left p-3 rounded-xl transition-all cursor-pointer flex items-start gap-3 border ${
                         isSelected
                           ? 'bg-[#101624] border-cyan-500/50 shadow-md text-white'
@@ -366,10 +343,14 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </aside>
 
             {/* Right Column: Chapter Detail with 3 Layers */}
-            <div className="lg:col-span-8 space-y-6">
+            <article className="lg:col-span-8 space-y-6" aria-live="polite">
+              <div className="evo-reader-mobile-index">
+                <label htmlFor="reader-chapter-select">Capítulo actual · {selectedChapterIndex + 1} de {chapters.length}</label>
+                <select id="reader-chapter-select" value={selectedChapterIndex} onChange={event => { setSelectedChapterIndex(Number(event.target.value)); setActiveChapterLayer('capa1'); }}>{chapters.map((chapter, index) => <option key={chapter.id || index} value={index}>{String(index + 1).padStart(2, '0')} · {chapter.title}</option>)}</select>
+              </div>
               {/* Chapter Header */}
               <div className="p-6 rounded-2xl bg-[#090c14] border border-zinc-800/90 space-y-3">
                 <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
@@ -404,16 +385,35 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                 )}
 
                 {/* 3 Technical Layers Switcher */}
-                <div className="pt-4 border-t border-zinc-800/80 grid grid-cols-3 gap-2">
+                <div className="evo-reader-layers" role="tablist" aria-label="Capas de lectura">
                   {[
-                    { id: 'capa1', label: '1. ENTENDER (Fundamentos)' },
-                    { id: 'capa2', label: '2. PROFUNDIZAR (Rigor Técnico)' },
-                    { id: 'capa3', label: '3. PRACTICAR (Medición)' },
+                    { id: 'capa1', short: '1. Entender', label: '1. ENTENDER (Fundamentos)' },
+                    { id: 'capa2', short: '2. Profundizar', label: '2. PROFUNDIZAR (Rigor Técnico)' },
+                    { id: 'capa3', short: '3. Practicar', label: '3. PRACTICAR (Medición)' },
                   ].map((layer) => (
                     <button
                       key={layer.id}
-                      onClick={() => setActiveChapterLayer(layer.id as any)}
-                      className={`py-2 px-3 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer text-center ${
+                      id={`reader-layer-tab-${layer.id}`}
+                      role="tab"
+                      aria-selected={activeChapterLayer === layer.id}
+                      aria-controls="reader-layer-panel"
+                      tabIndex={activeChapterLayer === layer.id ? 0 : -1}
+                      onKeyDown={(event) => {
+                        const parent = event.currentTarget.parentElement as HTMLElement | null;
+                        const tabs = Array.from(parent?.querySelectorAll('[role="tab"]') || []) as HTMLButtonElement[];
+                        const current = tabs.indexOf(event.currentTarget);
+                        let next = current;
+                        if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+                        else if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+                        else if (event.key === 'Home') next = 0;
+                        else if (event.key === 'End') next = tabs.length - 1;
+                        else return;
+                        event.preventDefault();
+                        tabs[next]?.click();
+                        tabs[next]?.focus();
+                      }}
+                      onClick={() => setActiveChapterLayer(layer.id as typeof activeChapterLayer)}
+                      className={`${
                         activeChapterLayer === layer.id
                           ? 'bg-zinc-800 text-white border border-zinc-600 shadow-sm'
                           : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200'
@@ -423,21 +423,21 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                         color: activeChapterLayer === layer.id ? primaryColor : undefined,
                       }}
                     >
-                      {layer.label}
+                      <span className="hidden sm:inline">{layer.label}</span><span className="sm:hidden">{layer.short}</span>
                     </button>
                   ))}
                 </div>
               </div>
 
               {/* Layer Content */}
-              <div className="p-6 rounded-2xl bg-[#080b12] border border-zinc-800/80 space-y-4">
+              <div id="reader-layer-panel" role="tabpanel" aria-labelledby={`reader-layer-tab-${activeChapterLayer}`} className="evo-reader-chapter-body">
                 {activeChapterLayer === 'capa1' && (
                   <div className="space-y-4">
                     <div className="flex items-center gap-2 text-xs font-mono font-bold text-cyan-400 uppercase">
                       <Lightbulb className="w-4 h-4" />
                       <span>CAPA 1: EXPLICACIÓN CONCEPTUAL & MODELO MENTAL</span>
                     </div>
-                    <div className="prose prose-invert max-w-none text-xs sm:text-sm text-zinc-300 font-sans leading-relaxed whitespace-pre-line">
+                    <div className="evo-reader-prose">
                       {currentChapter.capa1Explicacion}
                     </div>
                   </div>
@@ -449,7 +449,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                       <Layers className="w-4 h-4" />
                       <span>CAPA 2: DETALLE TÉCNICO, ARQUITECTURA & ESTÁNDARES</span>
                     </div>
-                    <div className="prose prose-invert max-w-none text-xs sm:text-sm text-zinc-300 font-sans leading-relaxed whitespace-pre-line bg-black/30 p-4 rounded-xl border border-zinc-800/70 font-mono">
+                    <div className="evo-reader-prose bg-black/30 p-4 sm:p-6 rounded-xl border border-zinc-800/70">
                       {currentChapter.capa2DetalleTecnico}
                     </div>
                   </div>
@@ -461,7 +461,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                       <Sliders className="w-4 h-4" />
                       <span>CAPA 3: PRÁCTICA DE MEDICIÓN, INSTRUMENTOS & COMPROBACIÓN</span>
                     </div>
-                    <div className="prose prose-invert max-w-none text-xs sm:text-sm text-zinc-300 font-sans leading-relaxed whitespace-pre-line">
+                    <div className="evo-reader-prose">
                       {currentChapter.capa3PracticaMedicion}
                     </div>
                   </div>
@@ -494,6 +494,12 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                         <p className="text-zinc-300">{currentChapter.microformatos.comprobalo}</p>
                       </div>
                     )}
+                    {currentChapter.microformatos.paraTecnicos && (
+                      <div className="p-3 rounded-xl bg-violet-950/20 border border-violet-500/30 text-xs">
+                        <div className="font-mono font-bold text-violet-300 text-[10px] uppercase mb-1">NOTA PARA TÉCNICOS</div>
+                        <p className="text-zinc-300">{currentChapter.microformatos.paraTecnicos}</p>
+                      </div>
+                    )}
                     {currentChapter.microformatos.conclusionEvo && (
                       <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 text-xs">
                         <div className="font-mono font-bold text-emerald-400 text-[10px] uppercase mb-1">
@@ -515,8 +521,18 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                     </div>
                   </div>
                 )}
+                {activeChapterLayer === 'capa3' && (onOpenLab || customLabAction) && (
+                  <div className="evo-reader-bench-cta">
+                    <div><span>PASO AL BANCO</span><strong>{currentChapter.benchTarget?.scenario || 'Contrastá el modelo en una estación controlada.'}</strong><small>Los escenarios se identifican como SIMULATED; no equivalen a una medición de tu PC física.</small></div>
+                    <button type="button" className="evo-button evo-button--primary" onClick={() => currentChapter.benchTarget && onOpenLab ? onOpenLab(currentChapter.benchTarget.labView) : customLabAction ? customLabAction.onClick() : onOpenLab?.()}>Abrir laboratorio<FlaskConical aria-hidden="true" /></button>
+                  </div>
+                )}
               </div>
-            </div>
+              <nav className="evo-reader-chapter-nav" aria-label="Navegación entre capítulos">
+                <button type="button" disabled={selectedChapterIndex === 0} onClick={() => { setSelectedChapterIndex(index => Math.max(0, index - 1)); setActiveChapterLayer('capa1'); }}><ArrowLeft aria-hidden="true" /><span><small>Anterior</small>{selectedChapterIndex > 0 ? chapters[selectedChapterIndex - 1].title : 'Inicio del tomo'}</span></button>
+                {selectedChapterIndex < chapters.length - 1 ? <button type="button" onClick={() => { setSelectedChapterIndex(index => Math.min(chapters.length - 1, index + 1)); setActiveChapterLayer('capa1'); }}><span><small>Siguiente capítulo</small>{chapters[selectedChapterIndex + 1].title}</span><ChevronRight aria-hidden="true" /></button> : <button type="button" onClick={() => setActiveTab('examen')}><span><small>Último paso</small>Evaluar comprensión</span><Award aria-hidden="true" /></button>}
+              </nav>
+            </article>
           </div>
         )}
 
@@ -528,10 +544,10 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold text-white font-display uppercase">
-                  CASOS PERICIALES & INVESTIGACIONES FORENSES
+                  CASOS DE ESTUDIO & INVESTIGACIONES
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Diagnósticos con telemetría medida, descarte sistemático de hipótesis y verificación de raíz.
+                  Recorridos editoriales: síntoma, datos disponibles, hipótesis descartadas y verificación dentro del alcance del caso.
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded text-xs font-mono bg-zinc-900 border border-zinc-800 text-zinc-300">
@@ -539,6 +555,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
               </span>
             </div>
 
+            {cases.length === 0 && <div className="evo-reader-empty"><FileText aria-hidden="true" /><h3>No hay casos publicados en este tomo.</h3><p>Usá los capítulos y el glosario para continuar el estudio.</p></div>}
             <div className="space-y-4">
               {cases.map((c, idx) => (
                 <div
@@ -548,7 +565,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-950/60 border border-cyan-500/40 text-cyan-300">
-                        EXPEDIENTE 0{idx + 1}
+                        CASO 0{idx + 1}
                       </span>
                       <h3 className="font-bold text-sm text-white">{c.title}</h3>
                     </div>
@@ -567,7 +584,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
 
                     <div className="p-3 rounded-xl bg-black/40 border border-zinc-800/70 space-y-1">
                       <span className="font-mono text-[10px] text-cyan-400 uppercase font-bold block">
-                        TELEMETRÍA MEDIDA:
+                        MEDICIÓN / DATOS DEL CASO:
                       </span>
                       <p className="text-zinc-300 font-mono text-[11px]">{c.telemetryMeasured}</p>
                     </div>
@@ -581,7 +598,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
 
                     <div className="p-3 rounded-xl bg-black/40 border border-zinc-800/70 space-y-1">
                       <span className="font-mono text-[10px] text-emerald-400 uppercase font-bold block">
-                        CAUSA RAÍZ DEMOSTRADA:
+                        CAUSA RAÍZ DEL CASO:
                       </span>
                       <p className="text-zinc-300">{c.rootCause}</p>
                     </div>
@@ -634,6 +651,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
               </div>
             </div>
 
+            {glossary.length === 0 && <div className="evo-reader-empty"><BookOpen aria-hidden="true" /><h3>Este tomo todavía no publica un glosario separado.</h3></div>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {glossary
                 .filter(
@@ -687,6 +705,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
               </p>
             </div>
 
+            {sources.length === 0 && <div className="evo-reader-empty"><ExternalLink aria-hidden="true" /><h3>No hay referencias externas registradas.</h3><p>Las afirmaciones sin fuente publicada no deben tratarse como especificación normativa.</p></div>}
             <div className="space-y-3">
               {sources.map((src: any, idx) => {
                 const title = typeof src === 'string' ? src : src.title || src.name || `Fuente ${idx + 1}`;
@@ -711,6 +730,7 @@ export const EvoTechnicalTomeReader: React.FC<EvoTechnicalTomeReaderProps> = ({
                         href={url}
                         target="_blank"
                         rel="noreferrer"
+                        aria-label={`Abrir fuente: ${title}`}
                         className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors"
                       >
                         <ExternalLink className="w-4 h-4" />

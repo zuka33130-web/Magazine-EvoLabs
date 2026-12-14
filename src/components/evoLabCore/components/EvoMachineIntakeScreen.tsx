@@ -34,7 +34,12 @@ import {
 import { Machine } from '../types';
 import { HardwareSensorService, SiliconSensorReport } from '../services/hardwareSensorService';
 import { MachineAdapter } from '../services/machineAdapter';
-import { EvoCaseRepository } from '../services/caseRepository';
+import { useOptionalEvoOperating } from '../../../evoLab/EvoOperatingContext';
+import {
+  MachineWorkspaceRepository,
+  cloneMachineWorkspaceRecord,
+  updateWorkspaceDraft,
+} from '../../../evoLab/machineWorkspace';
 import type { AgentHealth } from '../services/evoAgentClient';
 import { EvoDataCore } from '../../../evoDataCore';
 import { useLabAestheticMode } from '../../../utils/labAestheticMode';
@@ -51,6 +56,7 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
   onSelectSavedMachine,
 }) => {
   const { isElite } = useLabAestheticMode();
+  const operating = useOptionalEvoOperating();
   const [isImporting, setIsImporting] = useState(false);
   const [agentHealth, setAgentHealth] = useState<AgentHealth | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
@@ -60,21 +66,19 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
   const [showDevFixtures, setShowDevFixtures] = useState<boolean>(false);
   const [savedMachines, setSavedMachines] = useState<Machine[]>([]);
 
-  // Load saved machines and verify initial EVO Local Agent status on 127.0.0.1:43921
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('evo_lab_core_saved_machines_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setSavedMachines(parsed);
-      }
-    } catch (err) {
-      console.warn('Error reading saved machines:', err);
+    if (operating) {
+      setSavedMachines(operating.machines.map(record => record.draft));
+      return;
     }
+    const repository = new MachineWorkspaceRepository();
+    const records = repository.load();
+    if (records.length) repository.save(records);
+    setSavedMachines(records.map(record => record.draft));
+  }, [operating, operating?.machines]);
 
-    // Ping EVO Local Agent on mount
-    checkAgentStatus();
-  }, []);
+  // Verify initial EVO Local Agent status on 127.0.0.1:43921.
+  useEffect(() => { checkAgentStatus(); }, []);
 
   const checkAgentStatus = async () => {
     try {
@@ -147,22 +151,35 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
 
   const handleDeleteSaved = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const updated = savedMachines.filter((m) => m.id !== id);
-    setSavedMachines(updated);
-    localStorage.setItem('evo_lab_core_saved_machines_v1', JSON.stringify(updated));
+    if (operating) {
+      operating.removeVirtualMachine(id);
+      return;
+    }
+    const repository = new MachineWorkspaceRepository();
+    const records = repository.load();
+    const target = records.find(record => record.ref.machineId === id);
+    if (!target || target.ref.kind === 'PHYSICAL') return;
+    const updated = records.filter(record => record.ref.machineId !== id);
+    repository.save(updated);
+    setSavedMachines(updated.map(record => record.draft));
   };
 
   const handleDuplicateSaved = (machine: Machine, e: React.MouseEvent) => {
     e.stopPropagation();
-    const duplicated: Machine = {
-      ...machine,
-      id: `MCH-DUP-${Date.now()}`,
-      alias: `${machine.alias} (Copia)`,
-      updatedAt: new Date().toISOString(),
-    };
-    const updated = [duplicated, ...savedMachines];
-    setSavedMachines(updated);
-    localStorage.setItem('evo_lab_core_saved_machines_v1', JSON.stringify(updated));
+    const alias = `${machine.alias || 'PC'} · Copia virtual`;
+    if (operating) {
+      operating.cloneMachine(machine.id, alias);
+      return;
+    }
+    const repository = new MachineWorkspaceRepository();
+    const records = repository.load();
+    const source = records.find(record => record.ref.machineId === machine.id);
+    if (!source) return;
+    const fork = cloneMachineWorkspaceRecord(source.draft);
+    const cloned = updateWorkspaceDraft(fork, { ...fork.draft, alias });
+    const updated = repository.upsert(records, cloned);
+    repository.save(updated);
+    setSavedMachines(updated.map(record => record.draft));
   };
 
   // 5 Explicit Test Fixtures as requested in prompt requirement 36
@@ -494,9 +511,9 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
   ];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-10 font-mono-tech select-none animate-in fade-in duration-300 py-6">
+    <div className="evo-core-intake max-w-6xl mx-auto space-y-6 sm:space-y-10 font-mono-tech animate-in fade-in duration-300 py-2 sm:py-6">
       {/* HERO SECTION */}
-      <div className="rounded-3xl border border-zinc-800 bg-gradient-to-b from-[#0f1422] to-[#090c13] p-8 sm:p-12 shadow-2xl relative overflow-hidden">
+      <div className="rounded-3xl border border-zinc-800 bg-gradient-to-b from-[#0f1422] to-[#090c13] evo-core-intake__hero p-5 sm:p-8 lg:p-12 shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="max-w-3xl space-y-3 mb-8">
@@ -554,9 +571,11 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
         {/* PRIMARY HERO CARDS */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* OPTION 1: IMPORTAR ESTA PC (STRICTLY CONNECTS TO EVO LOCAL AGENT) */}
-          <div
+          <button
+            type="button"
+            disabled={isImporting}
             onClick={handleImportThisPcFlow}
-            className={`p-6 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-5 group shadow-lg relative overflow-hidden ${
+            className={`w-full text-left disabled:opacity-60 p-6 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-5 group shadow-lg relative overflow-hidden ${
               agentHealth
                 ? 'border-emerald-500/40 bg-emerald-950/20 hover:bg-emerald-950/30 hover:border-emerald-400'
                 : 'border-cyan-500/40 bg-cyan-950/20 hover:bg-cyan-950/30 hover:border-cyan-400'
@@ -603,7 +622,7 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
                   IMPORTAR ESTA PC
                 </h3>
                 <p className="text-xs text-zinc-300 font-sans-editorial leading-relaxed mt-1">
-                  Consulta el servicio local en <strong className="text-white">http://127.0.0.1:43921</strong> y extrae la telemetría real de Windows (Win32_Processor, BaseBoard, BIOS, PhysicalMemory, VideoController, Discos y Red) con procedencia <code className="text-cyan-300">SYSTEM_REPORTED</code> y cero componentes inventados.
+                  Consulta el servicio local en <strong className="text-white">http://127.0.0.1:43921</strong> y registra el inventario reportado por Windows (Win32_Processor, BaseBoard, BIOS, PhysicalMemory, VideoController, Discos y Red) con procedencia <code className="text-cyan-300">SYSTEM_REPORTED</code> y cero componentes inventados.
                 </p>
               </div>
             </div>
@@ -616,12 +635,13 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
               <span>{isImporting ? 'CONECTANDO CON AGENTE (127.0.0.1:43921)...' : 'IMPORTAR DESDE EVO LOCAL AGENT'}</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
-          </div>
+          </button>
 
           {/* OPTION 2: CREAR / CARGAR OTRA PC */}
-          <div
+          <button
+            type="button"
             onClick={onCreateNewPc}
-            className="p-6 rounded-2xl border border-purple-500/40 bg-purple-950/20 hover:bg-purple-950/30 hover:border-purple-400 transition-all cursor-pointer flex flex-col justify-between space-y-5 group shadow-lg"
+            className="w-full text-left p-6 rounded-2xl border border-purple-500/40 bg-purple-950/20 hover:bg-purple-950/30 hover:border-purple-400 transition-all cursor-pointer flex flex-col justify-between space-y-5 group shadow-lg"
           >
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -647,11 +667,11 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
               <span>ABRIR CONSTRUCTOR EN BLANCO</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
-          </div>
+          </button>
         </div>
 
         {/* QUICK SENSOR RUNTIME DIAGNOSTIC LINK (NON-INTRUSIVE) */}
-        <div className="mt-4 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
+        <div className="mt-4 pt-4 border-t border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-zinc-400">
           <span className="font-mono text-[11px] text-zinc-500">
             ¿Querés ver qué expone tu navegador sin importar hardware completo?
           </span>
@@ -681,6 +701,10 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
               <div
                 key={m.id}
                 onClick={() => onSelectSavedMachine(m)}
+                role="button"
+                tabIndex={0}
+                aria-label={`Evaluar ${m.alias}`}
+                onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSelectSavedMachine(m); } }}
                 className="p-4 rounded-2xl border border-zinc-800 bg-[#0d1017] hover:border-zinc-700 hover:bg-[#111520] transition-all cursor-pointer flex flex-col justify-between space-y-3 group"
               >
                 <div className="space-y-1">
@@ -693,7 +717,7 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-zinc-400 font-sans-editorial truncate">
-                    {m.cpu?.model} • {m.gpu?.model} • {m.ram?.sizeGb}GB RAM
+                    {m.cpu?.model || 'CPU UNKNOWN'} • {m.gpu?.model || 'GPU UNKNOWN'} • {m.ram?.sizeGb !== null && m.ram?.sizeGb !== undefined ? `${m.ram.sizeGb} GB RAM` : 'RAM UNKNOWN'}
                   </p>
                 </div>
 
@@ -702,16 +726,19 @@ export const EvoMachineIntakeScreen: React.FC<EvoMachineIntakeScreenProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleDuplicateSaved(m, e)}
-                      className="p-1 hover:text-cyan-400 transition-colors"
+                      className="h-9 w-9 inline-flex items-center justify-center rounded-lg hover:bg-zinc-800 hover:text-cyan-400 transition-colors"
                       title="Duplicar esta Machine"
+                      aria-label={`Duplicar ${m.alias}`}
                     >
                       <Copy className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={(e) => handleDeleteSaved(m.id, e)}
-                      className="p-1 hover:text-red-400 transition-colors"
-                      title="Eliminar de guardadas"
+                      disabled={m.isDetected}
+                      className="h-9 w-9 inline-flex items-center justify-center rounded-lg hover:bg-zinc-800 hover:text-red-400 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                      title={m.isDetected ? 'PHYSICAL es inventario de sólo lectura; no se elimina como draft' : 'Eliminar borrador virtual'}
+                      aria-label={m.isDetected ? `${m.alias}: inventario físico de sólo lectura` : `Eliminar ${m.alias}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

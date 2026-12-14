@@ -27,6 +27,12 @@ export class DynamicBottleneckEngine {
       hasKnownSpecs?: boolean;
     }
   ): { factor: LimitingFactorKind; reasonEs: string } {
+    if (frame.hasKnownSpecs === false) {
+      return {
+        factor: 'UNKNOWN',
+        reasonEs: 'Faltan especificaciones verificadas de CPU, RAM o GPU para clasificar un limitador global del modelo.',
+      };
+    }
     // 1. Thermal Throttling / Limits (ONLY when headroom is known)
     if (frame.isGpuThrottling || (frame.gpuThermalHeadroomC !== null && frame.gpuThermalHeadroomC <= 1.0)) {
       return {
@@ -104,7 +110,6 @@ export class DynamicBottleneckEngine {
     }
 
     if (
-      frame.hasKnownSpecs === false ||
       (frame.cpuThermalHeadroomC === null &&
         frame.psuHeadroomPct === null &&
         frame.vramPressurePct === null &&

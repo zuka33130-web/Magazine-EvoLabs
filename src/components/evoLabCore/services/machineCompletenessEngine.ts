@@ -16,8 +16,8 @@ import {
 
 export class MachineCompletenessEngine {
   /**
-   * Evaluates if a given machine configuration satisfies all physical, electrical,
-   * firmware, and workload prerequisites to be considered complete and safe to ignite.
+   * Evaluates minimum declarations/conflicts for entering a VIRTUAL lab.
+   * It never certifies physical ignition, PSU sufficiency, BIOS or thermal safety.
    */
   static evaluateCompleteness(
     components: {
@@ -52,7 +52,7 @@ export class MachineCompletenessEngine {
         label: 'Placa Base / Motherboard',
         severity: 'REQUIRED',
         status: 'PRESENT',
-        rationale: `Instalada: ${motherboard.model} (${motherboard.specsSummary.match(/Socket\s*:\s*([\w\d-]+)/i)?.[1] || 'Socket Definido'}).`,
+        rationale: `Instalada: ${motherboard.model} (Socket: ${motherboard.specsSummary.match(/Socket\s*:\s*([\w\d-]+)/i)?.[1] || (typeof motherboard.specifications?.socket === 'string' ? motherboard.specifications.socket : 'UNKNOWN')}).`,
       });
     } else {
       audits.push({
@@ -66,23 +66,19 @@ export class MachineCompletenessEngine {
     }
 
     // 2. CPU (Always Required)
-    let cpuHasIGpu = false;
+    let cpuHasIGpu: boolean | null = null;
     let cpuModelName = '';
     if (cpu) {
       cpuModelName = cpu.model;
-      // Evaluate if CPU has integrated graphics
-      // In our catalog, 'hasIGPU: true' or check model name / specsSummary
-      const specsSummary = cpu.specsSummary.toLowerCase();
-      const hasIGpuKeyword = specsSummary.includes('igpu') || specsSummary.includes('uhd') || specsSummary.includes('iris') || specsSummary.includes('integrada');
-      const isWithoutIGpu = specsSummary.includes('requiere gpu') || specsSummary.includes('sin gráficos') || /f$|kf$|5700x3d|5600x|5800x|3600/i.test(cpu.model);
-      cpuHasIGpu = hasIGpuKeyword && !isWithoutIGpu;
+      // Only a structured declaration counts; SKU suffix/name never proves iGPU.
+      cpuHasIGpu = typeof cpu.specifications?.hasIGPU === 'boolean' ? cpu.specifications.hasIGPU : null;
 
       audits.push({
         subsystem: 'cpu',
         label: 'Procesador (CPU)',
         severity: 'REQUIRED',
         status: 'PRESENT',
-        rationale: `Instalado: ${cpu.model}. ${cpuHasIGpu ? 'Posee gráficos integrados (iGPU).' : 'Carece de iGPU nativa.'}`,
+        rationale: `Instalado: ${cpu.model}. ${cpuHasIGpu === true ? 'iGPU declarada.' : cpuHasIGpu === false ? 'Sin iGPU declarada.' : 'Presencia de iGPU UNKNOWN.'}`,
       });
     } else {
       audits.push({
@@ -102,7 +98,7 @@ export class MachineCompletenessEngine {
         label: 'Memoria RAM',
         severity: 'REQUIRED',
         status: 'PRESENT',
-        rationale: `Instalada: ${ram.model} (${ram.specsSummary.match(/(\d+)\s*GB/i)?.[1] || 'Capacidad'} GB).`,
+        rationale: `Instalada: ${ram.model} (${ram.specsSummary.match(/(\d+)\s*GB/i)?.[1] ? `${ram.specsSummary.match(/(\d+)\s*GB/i)![1]} GB declarados` : 'capacidad UNKNOWN'}).`,
       });
     } else {
       audits.push({
@@ -116,20 +112,15 @@ export class MachineCompletenessEngine {
     }
 
     // 4. GPU (CONDITIONAL: REQUIRED if CPU has no iGPU, or if workload mandates dedicated graphics)
-    const heavyWorkloadMandatesGpu = workloads?.some((w) =>
-      w.category === 'AAA_GAMING' ||
-      w.category === '3D_CAD' ||
-      w.category === 'VIDEO_EDITING' ||
-      w.gpuPerformanceIndexRequired >= 40
-    );
+    const heavyWorkloadMandatesGpu = workloads?.some((w) => w.requiresDedicatedGpu === true);
 
     if (gpu) {
       audits.push({
         subsystem: 'gpu',
         label: 'Placa de Video (GPU)',
-        severity: cpuHasIGpu ? 'OPTIONAL' : 'REQUIRED',
+        severity: cpuHasIGpu === true ? 'OPTIONAL' : 'REQUIRED',
         status: 'PRESENT',
-        rationale: `Instalada: ${gpu.model} (${gpu.specsSummary.match(/(\d+)\s*GB/i)?.[1] || 'VRAM'} GB VRAM).`,
+        rationale: `Instalada: ${gpu.model} (${gpu.specsSummary.match(/(\d+)\s*GB/i)?.[1] ? `${gpu.specsSummary.match(/(\d+)\s*GB/i)![1]} GB VRAM declarados` : 'VRAM UNKNOWN'}).`,
       });
     } else {
       if (!cpu && !gpu) {
@@ -141,7 +132,7 @@ export class MachineCompletenessEngine {
           rationale: 'Falta salida de video. Sin CPU definida ni GPU discreta, la máquina no puede entregar señal a un display.',
         });
         ignitionBlockers.push('Falta subsistema de video (GPU o CPU con iGPU).');
-      } else if (cpu && !cpuHasIGpu) {
+      } else if (cpu && cpuHasIGpu === false) {
         audits.push({
           subsystem: 'gpu',
           label: 'Placa de Video (GPU Dedicada)',
@@ -156,16 +147,22 @@ export class MachineCompletenessEngine {
           label: 'Placa de Video (GPU)',
           severity: 'REQUIRED',
           status: 'MISSING',
-          rationale: 'Los objetivos de carga seleccionados (Gaming AAA / 3D / Render) requieren aceleración gráfica dedicada por encima de una iGPU básica.',
+          rationale: 'Al menos un objetivo declara requiresDedicatedGpu=true; una iGPU no satisface ese requisito explícito.',
         });
         ignitionBlockers.push('El objetivo de carga seleccionado exige GPU dedicada.');
+      } else if (cpu && cpuHasIGpu === null) {
+        audits.push({
+          subsystem: 'gpu', label: 'Salida de video (iGPU UNKNOWN / dGPU)', severity: 'REQUIRED', status: 'MISSING',
+          rationale: 'La CPU no declara hasIGPU booleano y no hay dGPU seleccionada. Seleccionar GPU o documentar iGPU explícita; no se deduce por modelo.',
+        });
+        ignitionBlockers.push('Salida de video UNKNOWN: declará iGPU explícita en la CPU o seleccioná una GPU dedicada.');
       } else {
         audits.push({
           subsystem: 'gpu',
           label: 'Placa de Video (GPU Dedicada)',
           severity: 'OPTIONAL',
           status: 'NOT_APPLICABLE',
-          rationale: 'Opcional: El procesador posee gráficos integrados suficientes para video básico, ofimática y multimedia.',
+          rationale: 'Opcional para presencia de salida: la CPU declara iGPU. Su idoneidad/rendimiento para cada carga permanece sujeto a benchmark.',
         });
       }
     }
@@ -185,7 +182,7 @@ export class MachineCompletenessEngine {
         label: 'Unidad de Almacenamiento',
         severity: 'REQUIRED',
         status: 'MISSING',
-        rationale: 'Falta Almacenamiento (SSD / NVMe / SATA). La máquina no tendrá medio de booteo para el sistema operativo.',
+        rationale: 'Falta registrar un medio principal/bootable para auditar sistema operativo en el laboratorio virtual. No se presupone boot de red/USB ni medio físico ausente.',
       });
       ignitionBlockers.push('Falta unidad de almacenamiento principal (SSD/NVMe).');
     }
@@ -197,7 +194,7 @@ export class MachineCompletenessEngine {
         label: 'Fuente de Poder (PSU)',
         severity: isLaptopOrMiniPc ? 'OPTIONAL' : 'REQUIRED',
         status: 'PRESENT',
-        rationale: `Instalada: ${psu.model} (${psu.specsSummary.match(/(\d+)\s*W/i)?.[1] || 'Watts'}W).`,
+        rationale: `Instalada: ${psu.model} (${psu.specsSummary.match(/(\d+)\s*W/i)?.[1] ? `${psu.specsSummary.match(/(\d+)\s*W/i)![1]} W declarados` : 'rating W UNKNOWN'}).`,
       });
     } else {
       if (isLaptopOrMiniPc) {
@@ -244,7 +241,7 @@ export class MachineCompletenessEngine {
           label: 'Sistema de Refrigeración (Cooler)',
           severity: 'REQUIRED',
           status: 'MISSING',
-          rationale: 'Falta Disipador de CPU. Encender un procesador moderno sin disipación térmica provoca apagado de emergencia inmediato por PROCHOT (thermal trip a 105°C).',
+          rationale: 'Falta declarar disipación de CPU para el modelo de laboratorio virtual. No se simula encendido ni se afirma un tiempo/umbral universal de apagado; el límite depende del SKU, firmware y montaje.',
         });
         ignitionBlockers.push('Falta seleccionar Disipador de CPU (Cooler).');
       }

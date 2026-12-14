@@ -1,67 +1,61 @@
 // ============================================================================
-// EVO LABS // METROLOGÍA DE MEMORIA RAM & LATENCIA FÍSICA (SINGLE SOURCE OF TRUTH)
+// EVO LABS // CÁLCULO TEÓRICO DE tCL Y ANCHO PHY DE MEMORIA
+// tCL no es latencia total del subsistema ni demuestra un cuello de botella.
 // ============================================================================
 
 export interface RamLatencyInput {
-  frequencyMhz: number; // MT/s or MHz (e.g., 3200, 6000, 7200)
-  cl: number;           // CAS Latency (e.g., 16, 18, 30, 36)
-  tRcd?: number;        // RAS to CAS Delay (optional)
-  tRp?: number;         // Row Precharge Delay (optional)
-  tRas?: number;        // Active to Precharge Delay (optional)
+  frequencyMhz: number; // Nombre histórico: la fórmula recibe tasa de transferencia en MT/s.
+  cl: number;           // CAS Latency explícita en ciclos.
+  tRcd?: number;
+  tRp?: number;
+  tRas?: number;
   channelTopology?: 'single' | 'dual' | 'quad';
 }
 
+export type TclReferenceBand = 'LOW_TCL_REFERENCE' | 'MID_TCL_REFERENCE' | 'HIGH_TCL_REFERENCE' | 'UNKNOWN';
+
 export interface RamLatencyResult {
-  absoluteLatencyNs: number;
-  tCkNs: number;
-  evaluation: 'OPTIMAL' | 'ACCEPTABLE' | 'BOTTLENECK';
+  absoluteLatencyNs: number | null; // Nombre histórico: valor teórico de tCL, no latencia total medida.
+  tCkNs: number | null;
+  evaluation: TclReferenceBand;
   evaluationText: string;
-  bandwidthGBs: number;
-  isBottleneck: boolean;
+  bandwidthGBs: number | null; // PHY teórico decimal, no ancho efectivo.
+  /** @deprecated No implica cuello de botella; conservado temporalmente para compatibilidad de tipos. */
+  isBottleneck?: never;
 }
 
-/**
- * Fórmula física canónica: Latencia Absoluta (ns) = (CL * 2000) / Frecuencia(MT/s)
- * Tiempo de ciclo tCK (ns) = 2000 / Frecuencia(MT/s)
- */
+/** tCL teórico (ns) = CL × 2000 / MT/s; tCK (ns) = 2000 / MT/s. */
 export function calculateRamLatency(input: RamLatencyInput): RamLatencyResult {
-  const { frequencyMhz, cl, channelTopology = 'dual' } = input;
-  
-  if (!frequencyMhz || frequencyMhz <= 0) {
+  const { frequencyMhz, cl, channelTopology } = input;
+  const channels = channelTopology === 'single' ? 1 : channelTopology === 'dual' ? 2 : channelTopology === 'quad' ? 4 : null;
+  if (!Number.isFinite(frequencyMhz) || frequencyMhz <= 0 || !Number.isFinite(cl) || cl <= 0) {
     return {
-      absoluteLatencyNs: 0,
-      tCkNs: 0,
-      evaluation: 'BOTTLENECK',
-      evaluationText: 'SIN FRECUENCIA VÁLIDA',
-      bandwidthGBs: 0,
-      isBottleneck: true,
+      absoluteLatencyNs: null,
+      tCkNs: null,
+      evaluation: 'UNKNOWN',
+      evaluationText: 'UNKNOWN — ingresá MT/s y CL válidos',
+      bandwidthGBs: null,
     };
   }
 
   const absoluteLatencyNs = +((cl * 2000) / frequencyMhz).toFixed(2);
   const tCkNs = +(2000 / frequencyMhz).toFixed(3);
-  const channelMultiplier = channelTopology === 'single' ? 1 : channelTopology === 'dual' ? 2 : 4;
-  const bandwidthGBs = +((frequencyMhz * 8 * channelMultiplier) / 1000).toFixed(1);
-  const isBottleneck = absoluteLatencyNs > 13.5;
-
-  let evaluation: 'OPTIMAL' | 'ACCEPTABLE' | 'BOTTLENECK' = 'ACCEPTABLE';
-  let evaluationText = 'NOMINAL ACEPTABLE (10.0 - 13.5 ns)';
-
-  if (absoluteLatencyNs < 10.0) {
-    evaluation = 'OPTIMAL';
-    evaluationText = 'ÓPTIMO / SUB-10ns (LATENCIA EXCELENTE)';
-  } else if (isBottleneck) {
-    evaluation = 'BOTTLENECK';
-    evaluationText = 'CRÍTICO / CUELLO DE BOTELLA (>13.5 ns)';
+  const bandwidthGBs = channels === null ? null : +((frequencyMhz * 8 * channels) / 1000).toFixed(1);
+  if (absoluteLatencyNs < 10) {
+    return {
+      absoluteLatencyNs, tCkNs, bandwidthGBs, evaluation: 'LOW_TCL_REFERENCE',
+      evaluationText: 'REFERENCIA tCL < 10 ns · sólo CAS teórico, no latencia total ni garantía de fluidez',
+    };
   }
-
+  if (absoluteLatencyNs <= 13.5) {
+    return {
+      absoluteLatencyNs, tCkNs, bandwidthGBs, evaluation: 'MID_TCL_REFERENCE',
+      evaluationText: 'REFERENCIA tCL 10–13,5 ns · comparar timings completos y carga A/B',
+    };
+  }
   return {
-    absoluteLatencyNs,
-    tCkNs,
-    evaluation,
-    evaluationText,
-    bandwidthGBs,
-    isBottleneck,
+    absoluteLatencyNs, tCkNs, bandwidthGBs, evaluation: 'HIGH_TCL_REFERENCE',
+    evaluationText: 'REFERENCIA tCL > 13,5 ns · no declara cuello de botella sin medir el sistema',
   };
 }
 

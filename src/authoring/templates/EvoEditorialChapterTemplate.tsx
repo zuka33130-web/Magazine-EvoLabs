@@ -14,6 +14,7 @@ import { EvoAssessmentTemplate } from './EvoAssessmentTemplate';
 import { EvoEvidenceResultTemplate } from './EvoEvidenceResultTemplate';
 
 interface EvoEditorialChapterTemplateProps {
+  onOpenEvidenceWorkspace?: () => void;
   chapter: ChapterSchema;
   onCompleteChapter?: () => void;
   onNextChapter?: () => void;
@@ -23,9 +24,11 @@ export const EvoEditorialChapterTemplate: React.FC<EvoEditorialChapterTemplatePr
   chapter,
   onCompleteChapter,
   onNextChapter,
+  onOpenEvidenceWorkspace,
 }) => {
   const [completedCheckpoints, setCompletedCheckpoints] = useState<Record<string, boolean>>({});
 
+  const isExample = chapter.origin === 'TEMPLATE_EXAMPLE';
   const allCheckpointsPassed =
     chapter.checkpoints.length === 0 ||
     chapter.checkpoints.every((chk) => completedCheckpoints[chk.id] === true);
@@ -132,8 +135,9 @@ export const EvoEditorialChapterTemplate: React.FC<EvoEditorialChapterTemplatePr
           <BookOpen className="w-4 h-4" />
           <span>CAPÍTULO {chapter.chapterNumber.toString().padStart(2, '0')} // {chapter.type}</span>
           <span className="text-zinc-600">•</span>
-          <span className="text-zinc-400">Lectura estimada: {chapter.readingTimeMin} min</span>
+          <span className="text-zinc-400">Lectura estimada: {chapter.readingTimeMin === null ? 'sin estimar' : `${chapter.readingTimeMin} min`}</span>
         </div>
+        {isExample && <div className="w-fit rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold text-amber-300">FIXTURE DE PLANTILLA · SIN ACREDITACIÓN</div>}
         <h1 className="text-2xl font-black text-white font-mono tracking-tight">{chapter.title}</h1>
         <p className="text-sm text-zinc-300 font-sans italic">{chapter.subtitle}</p>
 
@@ -166,13 +170,13 @@ export const EvoEditorialChapterTemplate: React.FC<EvoEditorialChapterTemplatePr
       )}
 
       {/* Evidence Generated */}
-      {chapter.evidenceGenerated && chapter.evidenceGenerated.length > 0 && (
+      {allCheckpointsPassed && chapter.evidenceGenerated && chapter.evidenceGenerated.length > 0 && (
         <div className="space-y-4 pt-6 border-t border-zinc-800">
           <h3 className="text-sm font-bold text-emerald-400 font-mono uppercase tracking-wider">
-            Evidencia Obtenida en este Capítulo
+            {isExample ? 'Ejemplo de artefacto · no persistido ni acreditativo' : 'Definiciones de evidencia del capítulo'}
           </h3>
           {chapter.evidenceGenerated.map((ev) => (
-            <EvoEvidenceResultTemplate key={ev.id} evidence={ev} />
+            <EvoEvidenceResultTemplate key={ev.id} evidence={ev} onOpenEvidenceWorkspace={onOpenEvidenceWorkspace} />
           ))}
         </div>
       )}

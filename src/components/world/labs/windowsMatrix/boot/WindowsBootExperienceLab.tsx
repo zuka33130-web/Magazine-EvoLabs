@@ -176,7 +176,7 @@ export const WindowsBootExperienceLab: React.FC<WindowsBootExperienceLabProps> =
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2">
           {/* Inject Failure Dropdown */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto min-w-0 max-w-full">
             <select
               value={activeFailureId || ''}
               onChange={(e) => {
@@ -187,7 +187,8 @@ export const WindowsBootExperienceLab: React.FC<WindowsBootExperienceLabProps> =
                   setFailureTriggered(false);
                 }
               }}
-              className="px-3 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/50 border border-rose-500/40 text-rose-300 text-xs font-bold transition-all cursor-pointer focus:outline-none"
+              aria-label="Inyectar falla en el escenario simulado de arranque"
+              className="w-full sm:w-auto sm:max-w-[320px] min-w-0 truncate px-3 py-1.5 rounded-xl bg-rose-950/40 hover:bg-rose-900/50 border border-rose-500/40 text-rose-300 text-xs font-bold transition-all cursor-pointer focus:outline-none"
             >
               <option value="">[ INYECTAR FALLA ]</option>
               {INJECTABLE_BOOT_FAILURES.map((f) => (
@@ -221,7 +222,8 @@ export const WindowsBootExperienceLab: React.FC<WindowsBootExperienceLabProps> =
           <button
             type="button"
             onClick={handleRestart}
-            className="p-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 transition-colors cursor-pointer"
+            className="h-9 w-9 shrink-0 p-0 inline-flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 transition-colors cursor-pointer"
+            aria-label="Reiniciar arranque desde Power-On"
             title="Reiniciar arranque desde Power-On"
           >
             <RotateCcw className="w-4 h-4" />
@@ -376,7 +378,7 @@ export const WindowsBootExperienceLab: React.FC<WindowsBootExperienceLabProps> =
             const hasFailure = Boolean(s.injectableFailure);
 
             let dotClass = 'bg-zinc-800 hover:bg-zinc-700';
-            if (isCurrent) dotClass = 'bg-cyan-400 ring-2 ring-cyan-400 shadow-[0_0_8px_#00d2ff] w-4';
+            if (isCurrent) dotClass = 'bg-cyan-400 ring-2 ring-cyan-400 shadow-[0_0_8px_#00d2ff]';
             else if (isPassed) dotClass = 'bg-cyan-900';
 
             return (
@@ -388,8 +390,12 @@ export const WindowsBootExperienceLab: React.FC<WindowsBootExperienceLabProps> =
                   setFailureTriggered(false);
                 }}
                 title={`${s.sequenceNumber}. ${s.name}`}
-                className={`h-2.5 rounded-full transition-all cursor-pointer ${dotClass} ${isCurrent ? 'w-5' : 'w-2.5'}`}
-              />
+                aria-label={`Ir a ${s.sequenceNumber}. ${s.name}`}
+                aria-current={isCurrent ? 'step' : undefined}
+                className="h-8 w-8 shrink-0 p-0 inline-flex items-center justify-center rounded-full bg-transparent hover:bg-zinc-800/70 transition-colors cursor-pointer"
+              >
+                <span aria-hidden="true" className={`block h-2.5 rounded-full transition-all ${dotClass} ${isCurrent ? 'w-5' : 'w-2.5'}`} />
+              </button>
             );
           })}
         </div>

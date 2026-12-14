@@ -29,6 +29,7 @@ export class AgentCapabilitiesProvider {
         telemetryStreaming: false,
         windowsServicesAudit: process.platform === 'win32',
         reversibleServiceExperiments: process.platform === 'win32',
+        durableServiceJournal: process.platform === 'win32',
         secureSessionToken: true,
         originValidation: true,
         shellExecutionDisabled: true,

@@ -66,7 +66,10 @@ export class AgentSecurityManager {
       const hostname = parsed.hostname.toLowerCase();
 
       const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
-      const isAllowedExact = AgentSecurityManager.ALLOWED_EXACT_ORIGINS.has(originBase);
+      const configuredOrigins = (process.env.EVO_AGENT_ALLOWED_ORIGINS || '')
+        .split(',').map(item => item.trim()).filter(Boolean);
+      const isAllowedExact = AgentSecurityManager.ALLOWED_EXACT_ORIGINS.has(originBase)
+        || configuredOrigins.some(item => { try { return new URL(item).origin === originBase && item === originBase; } catch { return false; } });
 
       if (isLocalHost || isAllowedExact) {
         return { allowed: true, originBase };
@@ -133,6 +136,8 @@ export class AgentSecurityManager {
     if (m === 'GET' && cleanPath === '/v1/telemetry') return true;
     if (m === 'POST' && cleanPath === '/v1/telemetry/start') return true;
     if (m === 'POST' && cleanPath === '/v1/telemetry/stop') return true;
+    if (m === 'GET' && cleanPath === '/v1/services') return true;
+    if (m === 'POST' && cleanPath === '/v1/services/experiment') return true;
     return false;
   }
 

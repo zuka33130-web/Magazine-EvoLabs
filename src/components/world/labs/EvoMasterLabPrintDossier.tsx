@@ -22,6 +22,10 @@ import {
 import { UserHardwarePassport } from '../../../types';
 
 export interface EvoMasterLabPrintData {
+  schemaVersion: 'EVO_SIMULATED_DOSSIER_V1';
+  scenarioClass: 'SIMULATED_REFERENCE';
+  modelId: string;
+  scopeNotice: string;
   timestamp: string;
   sessionId: string;
   isPericial: boolean;
@@ -42,7 +46,7 @@ export interface EvoMasterLabPrintData {
     status: string;
     bandwidthGBs: number;
     topology: string;
-    totalLatencyNs: number;
+    totalLatencyNs: number | null;
   };
   gpu: {
     name: string;
@@ -52,27 +56,28 @@ export interface EvoMasterLabPrintData {
     lanes: string;
     bandwidthGBs: number;
     isBifurcated: boolean;
-    saturationRiskPct: number;
+    saturationRiskPct: number | null;
   };
   thermal: {
-    cpuTemp: number;
-    vrmTemp: number;
-    isThrottling: boolean;
-    isOtpCutoff: boolean;
-    pasteDegradationIndex: number;
+    cpuTemp: number | null;
+    vrmTemp: number | null;
+    isThrottling: boolean | null;
+    isOtpCutoff: boolean | null;
+    pasteDegradationIndex: number | null;
     pasteLifeCycle: string;
   };
   performance: {
     targetFps: number;
-    onePercentLowFps: number;
-    onePercentDeltaPct: number;
-    spikeFrametimeMs: number;
+    onePercentLowFps: number | null;
+    onePercentDeltaPct: number | null;
+    spikeFrametimeMs: number | null;
   };
   abExperiment: {
+    executed: boolean;
     protocol: string;
-    varianceThresholdPct: number;
+    varianceThresholdPct: number | null;
     verdict: string;
-    isSignificant: boolean;
+    isSignificant: boolean | null;
   };
   sha256Hash: string;
 }
@@ -86,8 +91,8 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
   data,
   pageId = 'evo-master-lab-a4-dossier',
 }) => {
-  const isLatencyOptimal = data.ram.absoluteLatencyNs <= 10.0;
-  const isLatencyAcceptable = data.ram.absoluteLatencyNs <= 13.5;
+  const isLowTclReference = data.ram.absoluteLatencyNs <= 10.0;
+  const isMidTclReference = data.ram.absoluteLatencyNs <= 13.5;
 
   return (
     <article
@@ -106,7 +111,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
         + 210×297mm // A4 PORTRAIT // ISO 216
       </div>
       <div className="absolute top-2 right-3 text-[8px] font-mono-tech text-zinc-600 select-none pointer-events-none hidden sm:block print:hidden">
-        EVO LABS METROLOGY SYSTEM // 300 DPI +
+        EVO LABS // SIMULATED_REFERENCE // NO HOST CAPTURE
       </div>
 
       {/* ========================================================================= */}
@@ -121,18 +126,18 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-xs bg-amber-400" />
               <span className="font-display font-black text-sm tracking-wider text-white uppercase">
-                EVO LABS // INFORME DE METROLOGÍA PERICIAL
+                EVO LABS // DOSSIER DE ESCENARIO SIMULATED
               </span>
             </div>
             <span className="text-[9.5px] text-zinc-400 tracking-wider block mt-0.5">
-              DIVISIÓN DE ARQUITECTURA DE SILICIO & DIAGNÓSTICO FORENSE DE KERNEL
+              MODELO DE REFERENCIA · SIN SENSORES NI CERTIFICACIÓN DEL HOST
             </span>
           </div>
         </div>
 
         <div className="flex flex-col items-end gap-1 text-[9px]">
           <span className="px-2 py-0.5 rounded text-[8.5px] font-bold bg-amber-400/15 text-amber-300 border border-amber-400/40 uppercase tracking-wider">
-            {data.isPericial ? 'MODO PERICIAL (SYSINTERNALS)' : 'MODO ESENCIAL (AUDITORÍA BASAL)'}
+            SIMULATED · {data.isPericial ? 'UI PERICIAL' : 'MODO ESENCIAL'}
           </span>
           <span className="text-zinc-500 font-mono">
             {data.timestamp}
@@ -152,12 +157,9 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
             <span className="text-amber-300 font-mono font-bold text-[11px]">{data.sessionId}</span>
           </div>
           <div className="flex items-center gap-3 text-[10px]">
-            <span className="text-zinc-400">ESTÁNDAR: <strong className="text-white">JEDEC JESD79 & PCI-SIG</strong></span>
+            <span className="text-zinc-400">CLASE: <strong className="text-amber-300">SIMULATED_REFERENCE</strong></span>
             <span className="text-zinc-600">|</span>
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" />
-              VERIFICADO POR LABORATORIO
-            </span>
+            <span className="text-amber-300 font-bold">NO ES MEDICIÓN DEL HOST</span>
           </div>
         </div>
 
@@ -215,11 +217,11 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
                   <span>2. MEMORIA RAM & LATENCIA</span>
                 </div>
                 <span className={`text-[8.5px] px-1.5 py-0.2 rounded font-bold ${
-                  isLatencyOptimal
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                    : isLatencyAcceptable
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                  isLowTclReference
+                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/40'
+                    : isMidTclReference
+                    ? 'bg-sky-500/15 text-sky-300 border border-sky-500/40'
+                    : 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
                 }`}>
                   {data.ram.status}
                 </span>
@@ -227,7 +229,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
 
               <div className="space-y-1 text-[10.5px]">
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
-                  <span className="text-zinc-500 text-[10px]">FRECUENCIA EFECTIVA:</span>
+                  <span className="text-zinc-500 text-[10px]">TASA CONFIGURADA DEL ESCENARIO:</span>
                   <span className="text-white font-bold">{data.ram.frequencyMt} MT/s (tCL {data.ram.cl})</span>
                 </div>
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
@@ -235,7 +237,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
                   <span className="text-zinc-300">{data.ram.tCkNs} ns</span>
                 </div>
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5 bg-cyan-950/20 px-1 rounded">
-                  <span className="text-cyan-300 text-[10px] font-bold">LATENCIA REAL ABSOLUTA:</span>
+                  <span className="text-cyan-300 text-[10px] font-bold">tCL TEÓRICO (CAS):</span>
                   <span className="text-cyan-300 font-bold">{data.ram.absoluteLatencyNs} ns</span>
                 </div>
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
@@ -244,7 +246,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500 text-[10px]">LATENCIA TOTAL SISTEMA:</span>
-                  <span className="text-zinc-300">~{data.ram.totalLatencyNs} ns (IMC + Core)</span>
+                  <span className="text-zinc-300">{data.ram.totalLatencyNs === null ? 'UNKNOWN' : `~${data.ram.totalLatencyNs} ns`}</span>
                 </div>
               </div>
             </div>
@@ -294,7 +296,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
             </div>
 
             <div className="mt-2 pt-1.5 border-t border-zinc-800/70 text-[9px] text-zinc-400 font-sans-editorial">
-              Soporte ReBAR y codificación de paquetes 128b/130b.
+              128b/130b; GB/s decimales por dirección antes de overhead TLP/DLLP. ReBAR no inferido.
             </div>
           </div>
 
@@ -307,38 +309,38 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
                   <span>4. TERMODINÁMICA & FASES VRM</span>
                 </div>
                 <span className="text-[8.5px] px-1.5 py-0.2 rounded bg-rose-500/10 text-rose-300 border border-rose-500/30">
-                  FLIR TÉRMICO
+                  SIN SENSORES · UNKNOWN
                 </span>
               </div>
 
               <div className="space-y-1 text-[10.5px]">
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
                   <span className="text-zinc-500 text-[10px]">TEMPERATURA DIE CPU:</span>
-                  <span className="text-white font-bold">{data.thermal.cpuTemp} °C</span>
+                  <span className="text-white font-bold">{data.thermal.cpuTemp === null ? 'UNKNOWN' : `${data.thermal.cpuTemp} °C (SIM)`}</span>
                 </div>
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
                   <span className="text-zinc-500 text-[10px]">TEMPERATURA FASES VRM:</span>
-                  <span className="text-amber-300 font-bold">{data.thermal.vrmTemp} °C (16+2+1)</span>
+                  <span className="text-amber-300 font-bold">{data.thermal.vrmTemp === null ? 'UNKNOWN' : `${data.thermal.vrmTemp} °C (SIM)`}</span>
                 </div>
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
                   <span className="text-zinc-500 text-[10px]">ESTADO THROTTLING / OTP:</span>
-                  <span className={data.thermal.isThrottling ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
-                    {data.thermal.isThrottling ? 'ACTIVO (Pérdida Reloj)' : 'NOMINAL // SIN THROTTLE'}
+                  <span className={data.thermal.isThrottling === null ? 'text-zinc-400 font-bold' : data.thermal.isThrottling ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                    {data.thermal.isThrottling === null ? 'UNKNOWN' : data.thermal.isThrottling ? 'ACTIVO (SIM)' : 'SIN THROTTLE (SIM)'}
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-zinc-800/50 pb-0.5">
                   <span className="text-zinc-500 text-[10px]">DEGRADACIÓN TÉRMICA TIM:</span>
-                  <span className="text-zinc-300">{data.thermal.pasteDegradationIndex} / 100</span>
+                  <span className="text-zinc-300">{data.thermal.pasteDegradationIndex === null ? 'UNKNOWN' : `${data.thermal.pasteDegradationIndex} / 100 (SIM)`}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500 text-[10px]">CICLO DE VIDA PASTA:</span>
-                  <span className="text-emerald-300">{data.thermal.pasteLifeCycle}</span>
+                  <span className="text-zinc-400 text-right">{data.thermal.pasteLifeCycle}</span>
                 </div>
               </div>
             </div>
 
             <div className="mt-2 pt-1.5 border-t border-zinc-800/70 text-[9px] text-zinc-400 font-sans-editorial">
-              Curva de histéresis calibrada y monitoreo PROCHOT#.
+              Sin captura térmica ni canal PROCHOT# en este dossier de referencia.
             </div>
           </div>
 
@@ -350,7 +352,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
             <div className="flex items-center gap-2">
               <Activity className="w-3.5 h-3.5 text-cyan-400" />
               <span className="text-xs font-bold text-cyan-300 uppercase">
-                5. PREDICCIÓN DE FRAME-PACING & RESULTADOS DE ENSAYO CIENTÍFICO A/B
+                5. OBJETIVO DE ESCENARIO, FRAME-PACING Y ESTADO A/B
               </span>
             </div>
             <span className="text-[9px] px-2 py-0.2 rounded font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 uppercase">
@@ -365,17 +367,17 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
             </div>
             <div className="p-2 rounded bg-black/50 border border-zinc-800">
               <span className="text-zinc-500 text-[9px] block">1% LOW (PISO REAL)</span>
-              <span className="text-emerald-400 font-bold text-xs mt-0.5 block">
-                {data.performance.onePercentLowFps} FPS ({data.performance.onePercentDeltaPct >= 0 ? '+' : ''}{data.performance.onePercentDeltaPct}%)
+              <span className="text-zinc-300 font-bold text-xs mt-0.5 block">
+                {data.performance.onePercentLowFps === null ? 'UNKNOWN' : `${data.performance.onePercentLowFps} FPS (SIM)`}
               </span>
             </div>
             <div className="p-2 rounded bg-black/50 border border-zinc-800">
               <span className="text-zinc-500 text-[9px] block">JITTER / PICO FRAMETIME</span>
-              <span className="text-cyan-300 font-bold text-xs mt-0.5 block">~{data.performance.spikeFrametimeMs} ms</span>
+              <span className="text-zinc-300 font-bold text-xs mt-0.5 block">{data.performance.spikeFrametimeMs === null ? 'UNKNOWN' : `~${data.performance.spikeFrametimeMs} ms (SIM)`}</span>
             </div>
             <div className="p-2 rounded bg-black/50 border border-zinc-800">
               <span className="text-zinc-500 text-[9px] block">UMBRAL DE VARIANZA</span>
-              <span className="text-amber-300 font-bold text-xs mt-0.5 block">&gt; {data.abExperiment.varianceThresholdPct.toFixed(2)}% (Físico)</span>
+              <span className="text-amber-300 font-bold text-xs mt-0.5 block">{data.abExperiment.executed && data.abExperiment.varianceThresholdPct !== null ? `${data.abExperiment.varianceThresholdPct.toFixed(2)}%` : 'NO EJECUTADO'}</span>
             </div>
           </div>
         </div>
@@ -386,31 +388,33 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-400" />
               <span className="text-xs font-bold text-amber-300 uppercase">
-                6. CONFORMIDAD NORMATIVA INDUSTRIAL & SELLO CRIPTOGRÁFICO SHA-256
+                6. PROCEDENCIA DEL REGISTRO & DIGEST SHA-256 DEL PAYLOAD
               </span>
             </div>
             <span className="text-[9px] text-zinc-400 font-mono">
-              FIRMA PERICIAL DETERMINISTA
+              INTEGRIDAD LOCAL · NO FIRMA
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-[10px]">
             <div className="space-y-1 text-zinc-300 font-sans-editorial leading-tight">
-              <p>
-                • <strong>NORMA JEDEC (JESD79):</strong> Conforme. Parámetros tCL, tRCD, tRP y tRAS validados dentro de las tolerancias de sincronismo de bus de silicio.
-              </p>
-              <p>
-                • <strong>NORMA PCI-SIG:</strong> Conforme. Integridad de señal diferencial, codificación de paquetes y ancho de banda verificado.
-              </p>
+              <p><strong>ALCANCE:</strong> {data.scopeNotice}</p>
+              {data.passport ? (
+                <p className="mt-1 font-mono text-[9px]">
+                  <strong>ANEXO {data.passport.recordOrigin ?? 'LEGACY_UNVERIFIED'}:</strong> {data.passport.provenance ?? 'UNKNOWN'} · ID {data.passport.machineId ?? 'NO ACREDITADO'}<br />
+                  CPU {data.passport.cpuModel ?? 'UNKNOWN'} · GPU {data.passport.gpuModel ?? 'UNKNOWN'}<br />
+                  RAM {data.passport.ramTotalGB ?? data.passport.ramCapacityGb ?? data.passport.ramSizeGb ?? 'UNKNOWN'} GB · canales {data.passport.ramChannels ?? 'UNKNOWN'}
+                </p>
+              ) : <p className="mt-1">Sin registro PHYSICAL o USER_RECORD adjunto.</p>}
             </div>
 
             <div className="p-2 rounded-lg bg-black/70 border border-amber-500/30 flex flex-col justify-between space-y-1">
               <div className="flex items-center justify-between text-[9px] text-amber-400 font-bold">
                 <span className="flex items-center gap-1">
                   <Hash className="w-3 h-3" />
-                  HASH DE INTEGRIDAD SHA-256:
+                  SHA-256 PAYLOAD CANÓNICO:
                 </span>
-                <span className="text-emerald-400 text-[8px] uppercase">SELLO VÁLIDO</span>
+                <span className="text-emerald-400 text-[8px] uppercase">DIGEST LOCAL</span>
               </div>
               <div className="text-[9px] font-mono text-zinc-300 break-all bg-zinc-950 p-1.5 rounded border border-zinc-800/80">
                 {data.sha256Hash}
@@ -437,7 +441,7 @@ export const EvoMasterLabPrintDossier: React.FC<EvoMasterLabPrintDossierProps> =
 
         <div className="flex items-center gap-2 text-zinc-400">
           <Award className="w-3 h-3 text-amber-400" />
-          <span>DOCUMENTO CERTIFICADO // VALIDEZ FORENSE LOCAL</span>
+          <span>ESCENARIO SIMULATED // SIN VALIDEZ PERICIAL</span>
         </div>
       </footer>
     </article>

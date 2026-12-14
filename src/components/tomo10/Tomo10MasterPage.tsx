@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
+import { useEvoSubViewBack, type EvoSubViewBackHandlerRef } from '../navigation/useEvoSubViewBack';
 import { EvoTechnicalTomeReader } from '../tomes/EvoTechnicalTomeReader';
 import { TOMO_10_METADATA, TOMO_10_CHAPTERS, TOMO_10_CASE_STUDIES, TOMO_10_GLOSSARY, TOMO_10_SOURCES } from '../../data/tomo10Data';
 import { EvoAiSystemsLab } from '../labs/tomo10/EvoAiSystemsLab';
 
 interface Tomo10MasterPageProps {
   onBack?: () => void;
+  initialChapterId?: string;
+  subViewBackHandlerRef?: EvoSubViewBackHandlerRef;
 }
 
-export const Tomo10MasterPage: React.FC<Tomo10MasterPageProps> = ({ onBack }) => {
+export const Tomo10MasterPage: React.FC<Tomo10MasterPageProps> = ({ onBack, initialChapterId, subViewBackHandlerRef }) => {
   const [showLab, setShowLab] = useState(false);
+  useEvoSubViewBack(subViewBackHandlerRef, showLab, () => setShowLab(false));
 
   if (showLab) {
     return (
-      <div className="fixed inset-0 z-50 bg-black overflow-y-auto p-4">
+      <div className="evo-framework-shell bg-[#07090e]">
         <EvoAiSystemsLab onClose={() => setShowLab(false)} />
       </div>
     );
@@ -35,6 +39,7 @@ export const Tomo10MasterPage: React.FC<Tomo10MasterPageProps> = ({ onBack }) =>
       sources={TOMO_10_SOURCES}
       themeColor={TOMO_10_METADATA.accentColor}
       onBack={onBack}
+      initialChapterId={initialChapterId}
       customLabAction={{
         label: 'AI SYSTEMS LAB',
         onClick: () => setShowLab(true),

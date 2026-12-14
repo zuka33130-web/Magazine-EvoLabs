@@ -38,8 +38,9 @@ export interface ThermalDataPoint {
   optThrottling: boolean;
 }
 
-// Telemetría empírica de curva térmica en sesión de benchmark continuo (120 segundos)
-// Arquitectura: Intel Core i3-1220P (Alder Lake-U, 2 P-Cores + 8 E-Cores, 12 Hilos, 10nm ESF, PL1=15W, PL2=28W)
+// Serie didáctica fija [SIMULATED], no telemetría ni sensores del host.
+// Escenario ilustrativo asociado a la referencia i3-1220P; no acredita PL1/PL2, undervolt ni throttling real.
+export const THERMAL_SERIES_PROVENANCE = 'SIMULATED' as const;
 export const THERMAL_TELEMETRY_SERIES: ThermalDataPoint[] = [
   { timeSec: 0, timeLabel: '0s', stockTemp: 42, stockClock: 1.5, stockPower: 6, stockThrottling: false, optTemp: 38, optClock: 1.5, optPower: 5, optThrottling: false },
   { timeSec: 10, timeLabel: '10s', stockTemp: 64, stockClock: 4.4, stockPower: 28, stockThrottling: false, optTemp: 52, optClock: 4.2, optPower: 22, optThrottling: false },
@@ -73,107 +74,65 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
   const [activeCurveView, setActiveCurveView] = useState<'both' | 'stock' | 'opt'>('both');
 
   const dict = useMemo(() => {
-    switch (lang) {
-      case 'en':
-        return {
-          title: 'CPU Thermal History & Throttling Telemetry',
-          subtitle: 'Real-time Silicon Analysis // 120s Sustained Benchmark',
-          stockLine: 'Stock OEM Profile (Factory)',
-          optLine: 'EVO Ring 0 Profile (Optimized)',
-          throttleLimitLabel: 'Throttling Threshold (85°C)',
-          prochotLabel: 'PROCHOT Max (100°C)',
-          optimalZoneLabel: 'Target Thermal Zone (<70°C)',
-          viewMode: 'View Mode:',
-          viewBoth: 'Compare Both',
-          viewStock: 'Stock Factory Only',
-          viewOpt: 'EVO Optimized Only',
-          currentStatus: 'Active Status:',
-          throttlingDetected: 'THROTTLING DETECTED',
-          throttlingAvoided: 'THERMAL STABILITY PRESERVED',
-          throttlingDescStock:
-            'At t=30s under sustained load, package temperature crosses 85°C. Intel Dynamic Tuning kicks in, forcing clock down from 4.4 GHz to 2.1 GHz (-52% performance loss) causing 1% Low micro-stuttering.',
-          throttlingDescOpt:
-            'With undervolt offset and calibrated PL1/PL2 power ceiling, thermal envelope stays clamped at ~67°C. Zero thermal throttling events; sustained 3.9 GHz across all P-Cores.',
-          metricPeakTemp: 'Peak Temp',
-          metricThrottlingStart: 'Throttling Onset',
-          metricClockDrop: 'Clock Penalty',
-          metricBusStability: 'Bus Stability',
-          closeBtn: 'Close Telemetry Monitor',
-          applyOptimization: 'Apply 1-Touch Optimization',
-          restoreFactory: 'Restore Factory Profile',
-          legendTemp: 'Temperature (°C)',
-          legendClock: 'Frequency (GHz)',
-          legendPower: 'Package Power (W)',
-        };
-      case 'pt':
-        return {
-          title: 'Histórico Térmico & Telemetria de Throttling da CPU',
-          subtitle: 'Análise de Silício em Tempo Real // Benchmark Contínuo 120s',
-          stockLine: 'Perfil Stock OEM (Fábrica)',
-          optLine: 'Perfil EVO Ring 0 (Otimizado)',
-          throttleLimitLabel: 'Limite de Throttling (85°C)',
-          prochotLabel: 'PROCHOT Máx (100°C)',
-          optimalZoneLabel: 'Zona Térmica Ideal (<70°C)',
-          viewMode: 'Modo de Visualização:',
-          viewBoth: 'Comparar Ambos',
-          viewStock: 'Apenas Stock de Fábrica',
-          viewOpt: 'Apenas Otimizado EVO',
-          currentStatus: 'Estado Atual:',
-          throttlingDetected: 'THROTTLING TÉRMICO DETECTADO',
-          throttlingAvoided: 'ESTABILIDADE TÉRMICA ASSEGURADA',
-          throttlingDescStock:
-            'Aos 30s de carga contínua, a temperatura atinge 85°C. O controlador térmico reduz os clocks de 4.4 GHz para 2.1 GHz (-52% de perda), gerando micro-travamentos no 1% Low.',
-          throttlingDescOpt:
-            'Com ajuste de tensão e limite calibrado de PL1/PL2, a temperatura permanece estável em ~67°C. Zero eventos de estrangulamento térmico e clock estável de 3.9 GHz nos P-Cores.',
-          metricPeakTemp: 'Temp. Máxima',
-          metricThrottlingStart: 'Início do Throttling',
-          metricClockDrop: 'Queda de Frequência',
-          metricBusStability: 'Estabilidade do Bus',
-          closeBtn: 'Fechar Monitor de Telemetria',
-          applyOptimization: 'Aplicar Otimização em 1 Toque',
-          restoreFactory: 'Restaurar Perfil de Fábrica',
-          legendTemp: 'Temperatura (°C)',
-          legendClock: 'Frequência (GHz)',
-          legendPower: 'Consumo do Pacote (W)',
-        };
-      default:
-        return {
-          title: 'Historial Térmico & Telemetría de Throttling del CPU',
-          subtitle: 'Análisis Pericial de Silicio // Benchmark Sostenido 120s',
-          stockLine: 'Perfil Stock OEM (Fábrica)',
-          optLine: 'Perfil EVO Ring 0 (Optimizado)',
-          throttleLimitLabel: 'Umbral de Throttling (85°C)',
-          prochotLabel: 'PROCHOT Máx (100°C)',
-          optimalZoneLabel: 'Zona Térmica Óptima (<70°C)',
-          viewMode: 'Modo de Curva:',
-          viewBoth: 'Comparar Ambas',
-          viewStock: 'Solo Perfil Stock',
-          viewOpt: 'Solo EVO Optimizado',
-          currentStatus: 'Estado de Silicio:',
-          throttlingDetected: 'THROTTLING TÉRMICO DETECTADO',
-          throttlingAvoided: 'ESTABILIDAD TÉRMICA PRESERVADA',
-          throttlingDescStock:
-            'A los 30s bajo carga sostenida, la temperatura del paquete supera los 85°C. El controlador térmico de Intel reduce los relojes de 4.4 GHz a 2.1 GHz (-52% de pérdida), degradando severamente el 1% Low.',
-          throttlingDescOpt:
-            'Con curva de voltaje y límite calibrado de PL1/PL2, el encapsulado permanece encapsulado en ~67°C. Cero eventos de estrangulamiento térmico y 3.9 GHz sostenidos en P-Cores.',
-          metricPeakTemp: 'Temp. Pico',
-          metricThrottlingStart: 'Inicio Throttling',
-          metricClockDrop: 'Pérdida de Reloj',
-          metricBusStability: 'Estabilidad Bus',
-          closeBtn: 'Cerrar Monitor de Telemetría',
-          applyOptimization: 'Aplicar Optimización en 1 Toque',
-          restoreFactory: 'Restaurar Perfil de Fábrica',
-          legendTemp: 'Temperatura (°C)',
-          legendClock: 'Frecuencia (GHz)',
-          legendPower: 'Potencia de Paquete (W)',
-        };
-    }
+    const common = {
+      throttleLimitLabel: lang === 'en' ? 'Didactic model threshold (85°C)' : lang === 'pt' ? 'Limite didático do modelo (85°C)' : 'Umbral didáctico del modelo (85°C)',
+      viewMode: lang === 'en' ? 'Curve view:' : lang === 'pt' ? 'Modo de curva:' : 'Modo de curva:',
+      viewBoth: lang === 'en' ? 'Compare scenarios' : lang === 'pt' ? 'Comparar cenários' : 'Comparar escenarios',
+      viewStock: lang === 'en' ? 'Base scenario' : lang === 'pt' ? 'Cenário base' : 'Escenario base',
+      viewOpt: lang === 'en' ? 'Alternative scenario' : lang === 'pt' ? 'Cenário alternativo' : 'Escenario alternativo',
+      currentStatus: lang === 'en' ? 'Selected simulated scenario:' : lang === 'pt' ? 'Cenário simulado selecionado:' : 'Escenario simulado seleccionado:',
+      metricPeakTemp: lang === 'en' ? 'Modeled peak' : lang === 'pt' ? 'Pico modelado' : 'Pico modelado',
+      metricThrottlingStart: lang === 'en' ? 'Threshold crossing in series' : lang === 'pt' ? 'Cruzamento do limite na série' : 'Cruce del umbral en la serie',
+      metricClockDrop: lang === 'en' ? 'Modeled clock floor' : lang === 'pt' ? 'Piso de clock modelado' : 'Piso de reloj modelado',
+      metricBusStability: lang === 'en' ? 'Host sensor evidence' : lang === 'pt' ? 'Evidência de sensores do host' : 'Evidencia de sensores del host',
+      closeBtn: lang === 'en' ? 'Close scenario' : lang === 'pt' ? 'Fechar cenário' : 'Cerrar escenario',
+      applyOptimization: lang === 'en' ? 'View alternative scenario (does not modify PC)' : lang === 'pt' ? 'Ver cenário alternativo (não modifica o PC)' : 'Ver escenario alternativo (no modifica el PC)',
+      restoreFactory: lang === 'en' ? 'Return to base scenario (UI only)' : lang === 'pt' ? 'Voltar ao cenário base (só UI)' : 'Volver al escenario base (sólo UI)',
+      referenceHardware: 'i3-1220P · 120 s · SIMULATED',
+      activeRecord: lang === 'en' ? 'Active record (not the series source)' : lang === 'pt' ? 'Registro ativo (não é a fonte da série)' : 'Registro activo (no es la fuente de la serie)',
+    };
+    if (lang === 'en') return {
+      ...common,
+      title: 'Simulated Reference Thermal Scenario',
+      subtitle: 'ILLUSTRATIVE MODEL // NOT HOST TELEMETRY OR SENSORS',
+      stockLine: 'Base scenario [SIMULATED]',
+      optLine: 'Modeled-policy scenario [SIMULATED]',
+      optimalZoneLabel: 'Illustrative zone below 70°C (not a host target)',
+      throttlingDetected: 'BASE MODEL CROSSES DIDACTIC THRESHOLD',
+      throttlingAvoided: 'ALTERNATIVE MODEL · NOT MEASURED',
+      throttlingDescStock: 'In this fixed series, the modeled curve crosses 85°C at t=30 s and its clock falls to 2.0 GHz. It illustrates a hypothesis; it does not detect throttling or measure performance loss on your PC.',
+      throttlingDescOpt: 'This alternative curve is a visual assumption. The toggle changes React state only: it does not apply undervolt, PL1/PL2, affinity or firmware changes and cannot guarantee zero throttling.',
+    };
+    if (lang === 'pt') return {
+      ...common,
+      title: 'Cenário Térmico SIMULADO de Referência',
+      subtitle: 'MODELO ILUSTRATIVO // NÃO É TELEMETRIA NEM SENSOR DO HOST',
+      stockLine: 'Cenário base [SIMULATED]',
+      optLine: 'Cenário de políticas modeladas [SIMULATED]',
+      optimalZoneLabel: 'Zona ilustrativa abaixo de 70°C (não é meta do host)',
+      throttlingDetected: 'MODELO BASE CRUZA O LIMITE DIDÁTICO',
+      throttlingAvoided: 'MODELO ALTERNATIVO · NÃO MEDIDO',
+      throttlingDescStock: 'Nesta série fixa, a curva modelada cruza 85°C em t=30 s e o clock cai a 2,0 GHz. Ilustra uma hipótese; não detecta throttling nem mede perda de desempenho no seu PC.',
+      throttlingDescOpt: 'Esta curva alternativa é uma suposição visual. O botão só altera o estado React: não aplica undervolt, PL1/PL2, afinidade ou firmware e não garante ausência de throttling.',
+    };
+    return {
+      ...common,
+      title: 'Escenario Térmico SIMULADO de Referencia',
+      subtitle: 'MODELO ILUSTRATIVO // NO ES TELEMETRÍA NI SENSOR DEL HOST',
+      stockLine: 'Escenario base [SIMULATED]',
+      optLine: 'Escenario de políticas modeladas [SIMULATED]',
+      optimalZoneLabel: 'Zona ilustrativa < 70°C (no es objetivo verificado del host)',
+      throttlingDetected: 'EL MODELO BASE SUPERA EL UMBRAL DIDÁCTICO',
+      throttlingAvoided: 'MODELO ALTERNATIVO · NO MEDIDO',
+      throttlingDescStock: 'En esta serie fija, la curva modelada supera 85°C en t=30 s y su reloj baja a 2,0 GHz. Ilustra una hipótesis; no detecta throttling ni mide pérdida de rendimiento en tu PC.',
+      throttlingDescOpt: 'Esta curva alternativa es una suposición visual. El botón sólo cambia estado React: no aplica undervolt, PL1/PL2, afinidad ni firmware y no puede garantizar cero throttling.',
+    };
   }, [lang]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label={dict.title} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md animate-fade-in overflow-y-auto">
       <div className="relative w-full max-w-5xl bg-[#07090d] border border-slate-800/90 rounded-3xl p-5 sm:p-8 shadow-2xl shadow-cyan-950/30 my-auto text-slate-100 max-h-[92vh] overflow-y-auto scrollbar-thin">
         {/* Cabecera del Modal */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-slate-800/80">
@@ -186,8 +145,11 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
                 <span className="text-[10px] font-mono uppercase tracking-widest text-cyan-400 font-semibold">
                   {dict.subtitle}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-mono">
-                  {cpuName}
+                <span className="px-2 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/40 text-purple-200 text-[10px] font-mono">
+                  {dict.referenceHardware}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px] font-mono" title={dict.activeRecord}>
+                  {dict.activeRecord}: {cpuName}
                 </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-light tracking-tight text-white mt-0.5">
@@ -310,9 +272,9 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
                               </div>
                               <div className="text-[10px]">
                                 {data.stockThrottling ? (
-                                  <span className="text-rose-400 font-bold">⚠️ THROTTLING ACTIVO (-52% IPC)</span>
+                                  <span className="text-rose-400 font-bold">⚠️ SUPERA EL UMBRAL DEL MODELO</span>
                                 ) : (
-                                  <span className="text-slate-400">Normal (Boost inicial)</span>
+                                  <span className="text-slate-400">Bajo el umbral del modelo</span>
                                 )}
                               </div>
                             </div>
@@ -321,7 +283,7 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
                           {(activeCurveView === 'both' || activeCurveView === 'opt') && (
                             <div className="space-y-0.5 text-emerald-300 pt-1 border-t border-slate-800">
                               <div className="font-semibold flex justify-between">
-                                <span>EVO Ring 0:</span>
+                                <span>Escenario modelado:</span>
                                 <span>{data.optTemp}°C</span>
                               </div>
                               <div className="text-[11px] text-slate-400 flex justify-between">
@@ -329,7 +291,7 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
                                 <span>{data.optClock} GHz | {data.optPower}W</span>
                               </div>
                               <div className="text-[10px] text-emerald-400 font-medium">
-                                ✓ Fluidez Estable (Sin Throttling)
+                                Curva bajo el umbral en esta serie; no garantiza el host
                               </div>
                             </div>
                           )}
@@ -349,20 +311,6 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
                   label={{
                     value: dict.throttleLimitLabel,
                     fill: '#f43f5e',
-                    fontSize: 10,
-                    position: 'insideTopRight',
-                  }}
-                />
-
-                {/* Línea de Límite Crítico PROCHOT (100°C) */}
-                <ReferenceLine
-                  y={100}
-                  stroke="#ef4444"
-                  strokeWidth={1}
-                  strokeDasharray="2 2"
-                  label={{
-                    value: dict.prochotLabel,
-                    fill: '#ef4444',
                     fontSize: 10,
                     position: 'insideTopRight',
                   }}
@@ -399,7 +347,7 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-2 mt-2 pt-3 border-t border-slate-900 text-[11px] font-mono text-slate-400">
             <span className="text-slate-500">
-              * Datos empíricos recopilados a 22°C ambiente con un solo heatpipe de laptop compacta.
+              * Serie fija [SIMULATED] para explicar curvas; no recopilada de este equipo ni acompañada de dataset crudo/ambiente verificado.
             </span>
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1 text-emerald-400">
@@ -414,7 +362,7 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
           </div>
         </div>
 
-        {/* Comparativa Pericial de Métricas de Impacto */}
+        {/* Comparativa de la serie fija [SIMULATED] */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
           <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/80">
             <div className="text-[10px] uppercase font-mono text-slate-500">{dict.metricPeakTemp}</div>
@@ -423,7 +371,7 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
               <span className="text-xs text-slate-500">vs</span>
               <span className="text-xl font-mono text-emerald-400 font-semibold">68°C</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono">-26°C Delta Térmico</span>
+            <span className="text-[10px] text-emerald-400 font-mono">-26°C en el modelo · no medido</span>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/80">
@@ -431,9 +379,9 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-xl font-mono text-rose-400 font-light">30s</span>
               <span className="text-xs text-slate-500">vs</span>
-              <span className="text-base font-mono text-emerald-400 font-semibold">NUNCA</span>
+              <span className="text-base font-mono text-emerald-400 font-semibold">NO EN ESTA SERIE</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono">0 Caídas de Reloj</span>
+            <span className="text-[10px] text-emerald-400 font-mono">0 eventos en la serie fija · no garantía</span>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/80">
@@ -443,21 +391,17 @@ export const EvoThermalHistoryModal: React.FC<EvoThermalHistoryModalProps> = ({
               <span className="text-xs text-slate-500">vs</span>
               <span className="text-xl font-mono text-emerald-400 font-semibold">3.9 GHz</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono">+95% Frecuencia Sostenida</span>
+            <span className="text-[10px] text-emerald-400 font-mono">+95% relativo en el modelo · no generalizable</span>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800/80">
             <div className="text-[10px] uppercase font-mono text-slate-500">{dict.metricBusStability}</div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-base font-mono text-amber-400 font-light">Inestable</span>
-              <span className="text-xs text-slate-500">vs</span>
-              <span className="text-base font-mono text-cyan-300 font-semibold">100% DDR5</span>
-            </div>
-            <span className="text-[10px] text-cyan-400 font-mono">1% Low Estabilizado</span>
+            <div className="text-xl font-mono text-slate-300 font-light mt-1">UNKNOWN</div>
+            <span className="text-[10px] text-slate-400 font-mono">Requiere sensores + PresentMon/ETW del host</span>
           </div>
         </div>
 
-        {/* Diagnóstico Pericial Contextual */}
+        {/* Lectura contextual del escenario; no diagnóstico del host */}
         <div className="p-5 rounded-2xl bg-slate-950/90 border border-slate-800/90 mt-5 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
           <div className="space-y-1 max-w-2xl">
             <div className="flex items-center gap-2">

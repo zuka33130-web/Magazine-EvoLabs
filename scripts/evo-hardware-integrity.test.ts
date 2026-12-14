@@ -9,6 +9,7 @@ import { EvoDataCoreService } from '../src/evoDataCore/services/EvoDataCore.ts';
 import { TelemetryIntegrityService } from '../src/components/evoLabCore/services/telemetryIntegrityService.ts';
 import { handleLiveScanRequest } from '../src/server/liveScanHandler.ts';
 import { WindowsInventoryCollector } from '../evo-agent/src/inventory.ts';
+import { summarizeBuildCosts } from '../src/components/evoLabCore/services/buildCostSummary.ts';
 
 const CTX = { sessionId: 'HARDWARE-CONTRACT-TEST', sequence: 1, nowMs: Date.parse('2026-12-12T12:00:00Z') };
 
@@ -148,7 +149,7 @@ test('transformación WMI del agente no inventa OS, arquitectura, SPD, SSD ni GP
   assert.equal(inventory.primaryGpu.isDedicated, null);
   assert.equal(inventory.primaryGpu.adapterRAM_GB, null);
   assert.equal(inventory.primaryDisk.storageType, 'UNKNOWN');
-  assert.equal(inventory.network[0].speedBps, 0);
+  assert.equal(inventory.network[0].speedBps, null);
 });
 
 test('totales parciales de RAM/discos son UNKNOWN y una temperatura de 0 °C sigue siendo una medición válida', () => {
@@ -168,7 +169,7 @@ test('totales parciales de RAM/discos son UNKNOWN y una temperatura de 0 °C sig
       { model: 'Disco conocido', sizeGB: 500, provenance: 'SYSTEM_REPORTED' },
       { model: 'Disco sin capacidad', sizeGB: null, provenance: 'UNKNOWN' },
     ],
-    temperatures: { cpuPackageCelsius: 0 },
+    temperatures: { cpuPackageCelsius: { value: 0, unit: '°C', provenance: 'MEASURED', validity: 'VALID', source: 'evo-agent:TEST_STRUCTURED_SENSOR', timestampUtc: '2026-12-12T11:59:59Z' }, gpuCoreCelsius: 0 },
   }, CTX);
 
   assert.equal(snapshot.ram.totalGb.value, null);
@@ -178,13 +179,15 @@ test('totales parciales de RAM/discos son UNKNOWN y una temperatura de 0 °C sig
   assert.equal(snapshot.gpu.vramGb.value, null, 'AdapterRAM sin dedicación comprobada no se presenta como VRAM');
   assert.equal(snapshot.temperatures.cpuPackageCelsius.value, 0);
   assert.equal(snapshot.temperatures.cpuPackageCelsius.provenance, 'MEASURED');
+  assert.equal(snapshot.temperatures.gpuCoreCelsius.value, null, 'a bare zero without sensor evidence stays UNKNOWN');
+  assert.equal(snapshot.temperatures.gpuCoreCelsius.validity, 'ERROR');
 });
 
-test('JSON CIM pasa por EvoDataCore, separa configured/SPD y no fabrica DDR, iGPU ni canales', () => {
+test('JSON CIM importado queda USER_RECORD puro, no toca DataCore REAL ni fabrica DDR, iGPU ni canales', () => {
   const core = new EvoDataCoreService({} as any);
   let emitted: any = null;
   core.subscribe('EVO_HARDWARE_UPDATED', (snapshot) => { emitted = snapshot; });
-  const snapshot = core.ingestHardwarePayload({
+  const snapshot = core.normalizeImportedHardwarePayload({
     Protocol: 'EVO_WINDOWS_TELEMETRY_V2',
     Timestamp: '2026-12-12T11:59:00Z',
     CPU: { Model: 'CPU CIM de contrato', Cores: 8, LogicalProcessors: 16 },
@@ -199,8 +202,15 @@ test('JSON CIM pasa por EvoDataCore, separa configured/SPD y no fabrica DDR, iGP
   });
 
   assert.equal(snapshot.error, null);
-  assert.equal(emitted, snapshot);
+  assert.equal(emitted, null, 'USER_RECORD nunca emite EVO_HARDWARE_UPDATED');
+  assert.equal(snapshot.agentConnected, false);
+  assert.equal(snapshot.cpu.model.provenance, 'USER_ENTERED');
+  assert.match(snapshot.cpu.model.source, /^user-record:/);
+  assert.equal(Object.values(snapshot.fields).some(field => ['SYSTEM_REPORTED', 'MEASURED', 'BROWSER_REPORTED'].includes(field.provenance)), false);
   const machine = snapshot.canonicalMachine!;
+  assert.equal(machine.source, 'IMPORTED'); assert.equal(machine.isDetected, false);
+  assert.equal(machine.overallProvenance, 'USER_ENTERED'); assert.equal(machine.cpu.provenance, 'USER_ENTERED');
+  assert.match(machine.id, /^MCH-IMPORT-/);
   assert.equal(machine.ram.configuredSpeedMts, 4800);
   assert.equal(machine.ram.spdSpeedMts, null);
   assert.equal(machine.ramModules?.[0].speedMts, null);
@@ -233,4 +243,56 @@ test('ruta web histórica devuelve 410 JSON sin ejecutar captura del host', asyn
   assert.equal(payload.hardware, null);
   assert.equal(payload.machine, null);
   assert.deepEqual(payload.clientErrorCodes, ['AGENT_NOT_CONNECTED', 'PAIRING_REQUIRED', 'PLATFORM_UNSUPPORTED', 'CAPTURE_FAILED']);
+});
+
+test('presupuesto sin piezas permanece EMPTY/UNKNOWN y nunca fabrica $0', () => {
+  const costs = summarizeBuildCosts([]);
+  for (const part of [costs.total, costs.owned, costs.toBuy]) {
+    assert.equal(part.status, 'EMPTY');
+    assert.equal(part.valueUsd, null);
+    assert.equal(part.itemCount, 0);
+  }
+});
+
+test('presupuesto con precios UNKNOWN conserva subtotal conocido pero niega total y compra', () => {
+  const costs = summarizeBuildCosts([
+    { estimatedPriceUsd: undefined, ownershipState: 'TO_BUY' },
+    { estimatedPriceUsd: 120, ownershipState: 'SELECTED' },
+    { estimatedPriceUsd: Number.NaN, ownershipState: 'PLANNED' },
+    { estimatedPriceUsd: -1, ownershipState: 'TO_BUY' },
+  ]);
+  assert.equal(costs.total.valueUsd, null);
+  assert.equal(costs.total.status, 'PARTIAL_UNKNOWN');
+  assert.equal(costs.total.knownSubtotalUsd, 120);
+  assert.equal(costs.total.unknownPriceCount, 3);
+  assert.equal(costs.owned.valueUsd, 0, 'sin piezas OWNED el ahorro owned es cero conocido');
+  assert.equal(costs.toBuy.valueUsd, null);
+  assert.equal(costs.toBuy.knownSubtotalUsd, 120);
+});
+
+test('presupuesto distingue cero declarado de ausencia y calcula compra aunque valor OWNED sea UNKNOWN', () => {
+  const costs = summarizeBuildCosts([
+    { estimatedPriceUsd: 100, ownershipState: 'OWNED' },
+    { estimatedPriceUsd: undefined, ownershipState: 'OWNED' },
+    { estimatedPriceUsd: 250, ownershipState: 'TO_BUY' },
+    { estimatedPriceUsd: 0, ownershipState: 'PLANNED' },
+  ]);
+  assert.equal(costs.total.valueUsd, null);
+  assert.equal(costs.total.knownSubtotalUsd, 350);
+  assert.equal(costs.owned.valueUsd, null);
+  assert.equal(costs.owned.knownSubtotalUsd, 100);
+  assert.equal(costs.toBuy.valueUsd, 250);
+  assert.equal(costs.toBuy.status, 'KNOWN');
+  assert.equal(costs.toBuy.knownPriceCount, 2, 'un precio cero declarado sí está resuelto');
+});
+
+test('presupuesto todo OWNED tiene compra $0 conocida aunque el valor histórico sea UNKNOWN', () => {
+  const costs = summarizeBuildCosts([
+    { estimatedPriceUsd: undefined, ownershipState: 'OWNED' },
+    { estimatedPriceUsd: 300, ownershipState: 'OWNED' },
+  ]);
+  assert.equal(costs.total.valueUsd, null);
+  assert.equal(costs.owned.valueUsd, null);
+  assert.equal(costs.toBuy.valueUsd, 0);
+  assert.equal(costs.toBuy.status, 'KNOWN');
 });

@@ -1,16 +1,21 @@
-import React, { useState, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import {
   EvoLabZone,
   UserHardwarePassport,
   EvoNarrativeProfile,
 } from '../../types';
 import { executeToolById, executeTomoById } from '../../utils/evoToolRouter';
+import { useOptionalEvoLearning } from '../../education/EvoLearningContext';
+import { EVO_CURRICULUM } from '../../education/curriculumBlueprint';
+import { evaluateSchoolLevelProgress, type SchoolLevelEditorialProgress } from '../../education/schoolLevelProgress';
 import { ForensicBenchTarget } from '../common/EvoTomoDossierModal';
 import { EVO_WORLD_ZONES } from '../../data/evoWorldData';
 import { VOLUMES_COLLECTION } from '../../data/collections';
 import { EVO_TOMES_EXPANDED_DATA } from '../../data/evoTomesExpandedData';
 import { EvoTomeCardExpanded } from './EvoTomeCardExpanded';
 import { EvoHomeExperience } from '../home/EvoHomeExperience';
+import { EvoStatusPill, EvoTaskStrip } from '../system/EvoPrimitives';
+import { useEvoOperating } from '../../evoLab/EvoOperatingContext';
 import { EvoQuickSearchBar } from './EvoQuickSearchBar';
 import { EvoPublicLabsCatalog } from '../public/EvoPublicLabsCatalog';
 import { getPracticeLab, PracticeTarget } from '../../data/evoCatalog';
@@ -37,7 +42,6 @@ import { EvoTelemetryHUD } from './labs/EvoTelemetryHUD';
 import { EvoLabConsole } from './labs/EvoLabConsole';
 import { EvoOperatingModeSelector } from '../common/EvoOperatingModeSelector';
 import { EvoLearningGuideModal } from '../common/EvoLearningGuideModal';
-import { EvoAutoDetectPcModal } from '../common/EvoAutoDetectPcModal';
 import {
   isChapter01Complete,
   isChapter02Complete,
@@ -55,7 +59,6 @@ import { EvoSkillGraphService, SkillGraphNode } from '../../services/evoSkillGra
 import { EvoAdaptivePathService } from '../../services/evoAdaptivePath';
 import { EvoNextBestActionBanner } from '../common/EvoNextBestActionBanner';
 import { EvoCaseResolverModal } from '../common/EvoCaseResolverModal';
-import { EvoDigitalTwinViewerModal } from '../common/EvoDigitalTwinViewerModal';
 import { EvoForensicReportModal } from '../common/EvoForensicReportModal';
 import { EvoTechnicalDossierModal } from '../common/EvoTechnicalDossierModal';
 import { EvoWhyThisModal } from '../common/EvoWhyThisModal';
@@ -124,6 +127,7 @@ import {
 } from 'lucide-react';
 import { useEvoData } from '../../evoDataCore';
 import { MachineAdapter } from '../evoLabCore/services/machineAdapter';
+import { sanitizeHardwarePassport, savePhysicalHardwarePassport } from '../../services/hardwareRecordStorage';
 
 export interface EvoWorldMapProps {
   passport: UserHardwarePassport | null;
@@ -134,6 +138,8 @@ export interface EvoWorldMapProps {
   activeProfile?: EvoNarrativeProfile;
   onChangeProfile?: (profile: EvoNarrativeProfile) => void;
   onOpenTomo?: (tomoId: string) => void;
+  onOpenLearning?: () => void;
+  onOpenLatencyCalculator?: () => void;
   onNavigateBootLab?: () => void;
   onNavigateHotSwapLab?: (panel?: 'sandbox' | 'gaming' | 'architecture' | 'hardware' | 'software' | 'telemetry' | 'matrix' | 'all') => void;
   onNavigateWindowsMatrixLab?: (scenario?: string) => void;
@@ -386,6 +392,8 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   activeProfile = 'investigador',
   onChangeProfile = () => {},
   onOpenTomo = (_tomoId: string) => {},
+  onOpenLearning,
+  onOpenLatencyCalculator,
   onNavigateBootLab,
   onNavigateHotSwapLab,
   onNavigateWindowsMatrixLab,
@@ -418,13 +426,14 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   const [activeIntention, setActiveIntention] = useState<MainIntention>(initialIntention);
   const [diagnoseTab, setDiagnoseTab] = useState<DiagnoseSubTab>(() => initialZoneId ? 'consola' : 'expedientes');
   const { canAccess, openUpgradeModal, isFreeUser } = useEvoAccess();
+  const operating = useEvoOperating();
   const [selectedLevelNumber, setSelectedLevelNumber] = useState<number | null>(null);
   const [selectedTomeProfile, setSelectedTomeProfile] = useState<EvoTomePedagogicalProfile | null>(null);
   const [selectedLabGuide, setSelectedLabGuide] = useState<EvoLabPedagogicalGuide | null>(null);
   const [isLevel0IntroOpen, setIsLevel0IntroOpen] = useState<boolean>(false);
-  const [isAutoDetectOpen, setIsAutoDetectOpen] = useState<boolean>(false);
+  const openAutoDetect = useCallback(() => { window.dispatchEvent(new CustomEvent('evo_open_autodetect')); }, []);
   const [isCaseResolverOpen, setIsCaseResolverOpen] = useState<boolean>(false);
-  const [isDigitalTwinOpen, setIsDigitalTwinOpen] = useState<boolean>(false);
+  const openDigitalTwin = useCallback(() => window.dispatchEvent(new CustomEvent('evo_open_digital_twin')), []);
   const [isForensicReportOpen, setIsForensicReportOpen] = useState<boolean>(false);
   const [isTechnicalDossierOpen, setIsTechnicalDossierOpen] = useState<boolean>(false);
   const [isContentFactoryOpen, setIsContentFactoryOpen] = useState<boolean>(false);
@@ -442,20 +451,18 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   } | null>(null);
 
   const effectivePassport = useMemo<UserHardwarePassport | null>(() => {
-    const agentMachine =
-      evoData.snapshot?.hardware && !evoData.snapshot.hardware.error
-        ? evoData.snapshot.hardware.canonicalMachine
-        : null;
-    if (agentMachine && agentMachine.overallProvenance !== 'UNKNOWN') {
-      const agentPassport = MachineAdapter.toHardwarePassport(agentMachine);
-      if (!passport) return agentPassport;
-      const agentTs = Date.parse(agentPassport.capturedAt || '');
-      const propTs = Date.parse(passport.capturedAt || '');
-      if (Number.isFinite(agentTs) && (!Number.isFinite(propTs) || agentTs >= propTs)) {
-        return agentPassport;
-      }
-    }
-    return passport;
+    const fallbackPassport = passport?.recordOrigin === 'PHYSICAL_AGENT'
+      ? sanitizeHardwarePassport(passport, 'PHYSICAL_AGENT')
+      : passport ? sanitizeHardwarePassport(passport, 'USER_RECORD') : null;
+    const agentMachine = evoData.snapshot?.hardware && !evoData.snapshot.hardware.error
+      ? evoData.snapshot.hardware.canonicalMachine : null;
+    if (!agentMachine || agentMachine.overallProvenance === 'UNKNOWN') return fallbackPassport;
+    const agentPassport = sanitizeHardwarePassport(MachineAdapter.toHardwarePassport(agentMachine), 'PHYSICAL_AGENT');
+    if (!agentPassport) return fallbackPassport;
+    if (!fallbackPassport) return agentPassport;
+    const agentTs = Date.parse(agentPassport.capturedAt || '');
+    const propTs = Date.parse(fallbackPassport.capturedAt || '');
+    return Number.isFinite(agentTs) && (!Number.isFinite(propTs) || agentTs >= propTs) ? agentPassport : fallbackPassport;
   }, [evoData.snapshot?.hardware, passport]);
 
   const handleRefreshDetection = async () => {
@@ -467,11 +474,11 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
     try {
       const hwSnapshot = await evoData.getHardware({ forceRefresh: true });
       if (!hwSnapshot.error && hwSnapshot.canonicalMachine) {
-        const refreshedPassport = MachineAdapter.toHardwarePassport(hwSnapshot.canonicalMachine);
+        const refreshedPassport = sanitizeHardwarePassport(MachineAdapter.toHardwarePassport(hwSnapshot.canonicalMachine), 'PHYSICAL_AGENT');
+        if (!refreshedPassport) throw new Error('PHYSICAL_PASSPORT_STALE_OR_INVALID');
         MachineAdapter.saveActiveMachine(hwSnapshot.canonicalMachine);
         try {
-          localStorage.setItem('evo_c01_specs', JSON.stringify(refreshedPassport));
-          window.dispatchEvent(new Event('evo_hardware_updated'));
+          savePhysicalHardwarePassport(refreshedPassport);
         } catch {
           // ignore storage errors
         }
@@ -487,13 +494,13 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         status: 'info',
         message: `Agente local sin conexión (${hwSnapshot.error || '127.0.0.1:43921'}). Abrimos el panel para emparejar agente, pegar WMI o sondear navegador.`,
       });
-      setIsAutoDetectOpen(true);
+      openAutoDetect();
     } catch (err: any) {
       setDetectionFeedback({
         status: 'error',
         message: err?.message || 'Error consultando EVO Local Agent. Podés usar PowerShell/navegador desde el panel.',
       });
-      setIsAutoDetectOpen(true);
+      openAutoDetect();
     } finally {
       setIsRefreshingDetection(false);
     }
@@ -517,9 +524,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
     selectedLevelNumber !== null ||
     selectedLabGuide !== null ||
     isLevel0IntroOpen ||
-    isAutoDetectOpen ||
     isCaseResolverOpen ||
-    isDigitalTwinOpen ||
     isForensicReportOpen ||
     isTechnicalDossierOpen ||
     isContentFactoryOpen ||
@@ -557,14 +562,6 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         }
         if (isCaseResolverOpen) {
           setIsCaseResolverOpen(false);
-          return true;
-        }
-        if (isDigitalTwinOpen) {
-          setIsDigitalTwinOpen(false);
-          return true;
-        }
-        if (isAutoDetectOpen) {
-          setIsAutoDetectOpen(false);
           return true;
         }
         if (isForensicReportOpen) {
@@ -614,8 +611,6 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
     selectedLevelNumber,
     isLevel0IntroOpen,
     isCaseResolverOpen,
-    isDigitalTwinOpen,
-    isAutoDetectOpen,
     isForensicReportOpen,
     isTechnicalDossierOpen,
     isContentFactoryOpen,
@@ -630,20 +625,16 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
 
   // Event listeners para apertura canónica y herramientas técnicas desacopladas
   useEffect(() => {
-    const handleOpenAutoDetect = () => setIsAutoDetectOpen(true);
     const handleOpenCaseResolver = () => setIsCaseResolverOpen(true);
-    const handleOpenDigitalTwin = () => setIsDigitalTwinOpen(true);
     const handleOpenForensicReport = () => setIsForensicReportOpen(true);
     const handleOpenContentFactory = () => setIsContentFactoryOpen(true);
     const handleOpenTransferChallenge = () => setIsTransferModalOpen(true);
-    const handleOpenLatencyCalc = () => setIsLatencyCalculatorOpen(true);
+    const handleOpenLatencyCalc = () => { if (!onOpenLatencyCalculator) setIsLatencyCalculatorOpen(true); };
     const handleOpenBuildArchitect = () => setIsBuildArchitectOpen(true);
     const handleOpenTechnicalDossier = () => setIsTechnicalDossierOpen(true);
     const handleOpenMethodGuide = () => setIsMethodGuideOpen(true);
 
-    window.addEventListener('evo_open_autodetect', handleOpenAutoDetect);
     window.addEventListener('evo_open_case_resolver', handleOpenCaseResolver);
-    window.addEventListener('evo_open_digital_twin', handleOpenDigitalTwin);
     window.addEventListener('evo_open_forensic_report', handleOpenForensicReport);
     window.addEventListener('evo_open_content_factory', handleOpenContentFactory);
     window.addEventListener('evo_open_transfer_challenge', handleOpenTransferChallenge);
@@ -653,9 +644,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
     window.addEventListener('evo_open_method_guide', handleOpenMethodGuide);
 
     return () => {
-      window.removeEventListener('evo_open_autodetect', handleOpenAutoDetect);
       window.removeEventListener('evo_open_case_resolver', handleOpenCaseResolver);
-      window.removeEventListener('evo_open_digital_twin', handleOpenDigitalTwin);
       window.removeEventListener('evo_open_forensic_report', handleOpenForensicReport);
       window.removeEventListener('evo_open_content_factory', handleOpenContentFactory);
       window.removeEventListener('evo_open_transfer_challenge', handleOpenTransferChallenge);
@@ -664,7 +653,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       window.removeEventListener('evo_open_technical_dossier', handleOpenTechnicalDossier);
       window.removeEventListener('evo_open_method_guide', handleOpenMethodGuide);
     };
-  }, []);
+  }, [onOpenLatencyCalculator]);
 
   // Evidence Engine State
   const [selectedCapabilityId, setSelectedCapabilityId] = useState<string | null>(null);
@@ -721,7 +710,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
     } else if (actionKey === 'open_cases') {
       setIsCaseResolverOpen(true);
     } else if (actionKey === 'audit_pc') {
-      setIsAutoDetectOpen(true);
+      openAutoDetect();
     } else if (actionKey === 'view_dossier') {
       setActiveIntention('progreso');
     } else if (onNavigateTomo01) {
@@ -822,7 +811,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       if (isTomo01FullyDone) {
         lastActivity = {
           levelNumber: 2,
-          levelTitle: 'NIVEL 2: WINDOWS Y KERNEL',
+          levelTitle: 'NIVEL 2: ENTENDER WINDOWS Y EL ARRANQUE',
           tomoNumber: '02',
           title: 'Tomo 02 // La Biblia Negra de Windows',
           detail: 'Completaste el Tomo 01 con examen aprobado. Tu próximo paso es explorar el kernel NT y arquitectura de Windows.',
@@ -997,6 +986,34 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
     }
   }, [passport, onOpenTomo, onNavigateMagazine, onNavigateBootLab, onOpenCaseHistory]);
 
+  const learning = useOptionalEvoLearning();
+  const schoolLevelsProgress = useMemo<Record<number, SchoolLevelEditorialProgress>>(() => {
+    const legacyStudiedUnitIds = new Set<string>();
+    const tomo01Units = EVO_CURRICULUM.modules.find(module => module.tomeId === '01')?.unitIds
+      .map(id => EVO_CURRICULUM.units.find(unit => unit.id === id)).filter(Boolean) || [];
+    const chapterFlags = [realProgress.isC01Done, realProgress.isC02Done, realProgress.isC03Done, realProgress.isC04Done, realProgress.isC05Done, realProgress.isC06Done, realProgress.isC07Done];
+    chapterFlags.forEach((done, index) => { if (done && tomo01Units[index]) legacyStudiedUnitIds.add(tomo01Units[index].id); });
+    try {
+      const tomo02Progress = JSON.parse(localStorage.getItem('evo_tomo02_progress') || '{}') as Record<string, string>;
+      EVO_CURRICULUM.units.filter(unit => unit.id.startsWith('unit:tomo-02:')).forEach(unit => {
+        if (unit.sourceChapterId && tomo02Progress[unit.sourceChapterId] === 'completed') legacyStudiedUnitIds.add(unit.id);
+      });
+    } catch { /* Corrupt legacy progress remains non-crediting and is not treated as study. */ }
+    const introSeen = (() => {
+      try { return localStorage.getItem('evo_academia_intro_dismissed') === 'true' || localStorage.getItem('evo_intro_seen') === 'true'; }
+      catch { return false; }
+    })();
+    return Object.fromEntries(EVO_SCHOOL_LEVELS.map(level => [level.levelNumber, evaluateSchoolLevelProgress({
+      level,
+      curriculum: EVO_CURRICULUM,
+      allEvidence: learning?.allEvidence || [],
+      evaluations: learning?.evaluations || {},
+      legacyStudiedUnitIds,
+      hasLegacyActivity: (level.levelNumber === 2 && realProgress.isBootLabDone) || (level.levelNumber === 3 && realProgress.savedCases.length > 0),
+      introSeen,
+    })]));
+  }, [learning?.allEvidence, learning?.evaluations, realProgress, isLevel0IntroOpen]);
+
   // Handler universal para abrir un tomo
   const handleOpenTomoDirectly = (tomoNumber: string) => {
     executeTomoById(tomoNumber, {
@@ -1045,6 +1062,10 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
 
   // Master Tool execution handler routing all 34 tools BY TOOL.ID using canonical router
   const handleExecuteMasterTool = (tool: EvoToolDefinition) => {
+    if (!canAccess({ type: 'tool', toolId: tool.id }).allowed) {
+      openUpgradeModal(tool.name);
+      return;
+    }
     executeToolById(tool.id, {
       setCurrentView: (view) => {
         if (view === 'boot-lab' && onNavigateBootLab) onNavigateBootLab();
@@ -1063,7 +1084,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       setMatrixInitialScenario: (scenario) => {
         if (onNavigateWindowsMatrixLab) onNavigateWindowsMatrixLab(scenario);
       },
-      setShowDiscoveryModal: (_val) => setIsAutoDetectOpen(true),
+      setShowDiscoveryModal: (_val) => openAutoDetect(),
       setShowCoverageDashboard: (_val) => {
         if (onOpenCoverageDashboard) onOpenCoverageDashboard();
         else if (onNavigateLabCore) onNavigateLabCore();
@@ -1072,11 +1093,11 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         if (onOpenLiveScanAudit) onOpenLiveScanAudit();
       },
       openCaseResolver: () => setIsCaseResolverOpen(true),
-      openDigitalTwin: () => setIsDigitalTwinOpen(true),
+      openDigitalTwin,
       openForensicReport: () => setIsForensicReportOpen(true),
       openContentFactory: () => setIsContentFactoryOpen(true),
       openTransferChallenge: () => setIsTransferModalOpen(true),
-      openLatencyCalculator: () => setIsLatencyCalculatorOpen(true),
+      openLatencyCalculator: onOpenLatencyCalculator || (() => setIsLatencyCalculatorOpen(true)),
       openBuildArchitect: () => setIsBuildArchitectOpen(true),
       openDossierModal: (tId) => {
         if (onOpenDossier) onOpenDossier(tId);
@@ -1097,7 +1118,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       case 'chapter': onNavigatePracticeChapter?.(target.chapter); break;
       case 'modal':
         if (target.modal === 'cases') setIsCaseResolverOpen(true);
-        if (target.modal === 'twin') setIsDigitalTwinOpen(true);
+        if (target.modal === 'twin') openDigitalTwin();
         if (target.modal === 'transfer') setIsTransferModalOpen(true);
         break;
       case 'embedded':
@@ -1119,7 +1140,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   }, [initialPracticeLabId]);
 
   return (
-    <div className="relative w-full min-h-[calc(100vh-65px)] evo-global-ambient-bg text-[#f4f4f5] overflow-x-hidden font-sans-editorial flex flex-col justify-between select-none">
+    <div className="relative w-full min-h-[calc(100vh-65px)] evo-global-ambient-bg text-[#f4f4f5] overflow-x-hidden font-sans-editorial flex flex-col justify-between">
       {/* Fondo Global Unificado: #07090E con cuadrícula 26x26px estática compartida */}
       <div
         className="fixed inset-0 pointer-events-none z-0"
@@ -1190,7 +1211,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       {/* ========================================================================= */}
       {/* FRANJA DE BÚSQUEDA RÁPIDA GLOBAL (TOMOS, LABS, EXPEDIENTES, HERRAMIENTAS)  */}
       {/* ========================================================================= */}
-      <div className="relative z-30 max-w-[1280px] mx-auto w-full px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
+      <div className="relative z-30 max-w-[1280px] mx-auto w-full px-4 sm:px-6 lg:px-8 pt-9 sm:pt-10">
         <EvoQuickSearchBar
           onOpenTomo={(tomoNum) => handleOpenTomoDirectly(tomoNum)}
           onOpenLab={(actionKey, subParam) => handleExecuteLabAction(actionKey, subParam)}
@@ -1199,52 +1220,14 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         />
       </div>
 
-      {/* ========================================================================= */}
-      {/* CONSOLE_OPERATIVE_HUD // FRANJA COMPACTA SECUNDARIA (NO DOMINANTE)        */}
-      {/* ========================================================================= */}
       {activeIntention !== 'campus' && (
-        <div className="relative z-20 max-w-[1280px] mx-auto w-full px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
-          <div className="rounded-xl bg-[#090b11]/80 border border-zinc-900/90 px-3.5 py-2.5 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-2.5 font-mono-tech text-xs">
-            {/* Izquierda: Ubicación y Estado */}
-            <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap text-[11px]">
-              <div className="flex items-center gap-1.5 font-bold uppercase text-zinc-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse shrink-0" />
-                <span className="text-[10px] text-zinc-500">SYS_HUD</span>
-              </div>
-              <span className="text-zinc-700 hidden sm:inline">|</span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-zinc-500 text-[10px] uppercase font-bold">UBICACIÓN:</span>
-                <span className="text-zinc-200 font-bold uppercase">
-                  {activeIntention === 'escuela' || activeIntention === 'biblioteca' ? 'TOMOS // TOMOS Y PUBLICACIONES' :
-                   activeIntention === 'laboratorios' ? 'LABORATORIOS // BANCOS INTERACTIVOS' :
-                   activeIntention === 'diagnosticar' ? 'ANALIZAR MI PC // EVO CORE' :
-                   activeIntention === 'herramientas' ? 'HERRAMIENTAS // INSTRUMENTAL' :
-                   activeIntention === 'como-usar' ? 'CÓMO USAR EVO // METODOLOGÍA & GUÍA' :
-                   activeIntention === 'planes' ? 'PLANES // ACCESO Y PRECIOS' :
-                   'MI EVO // EXPEDIENTE'}
-                </span>
-              </div>
-              <span className="text-zinc-700 hidden sm:inline">|</span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-zinc-500 text-[10px] uppercase font-bold">ESTADO:</span>
-                <span className="text-emerald-400 font-bold uppercase">ACTIVO</span>
-              </div>
-            </div>
-
-            {/* Derecha: Siguiente Acción */}
-            <div className="flex items-center gap-2 text-[11px] pt-1.5 md:pt-0 border-t md:border-t-0 border-zinc-900/60">
-              <span className="text-amber-400 font-bold text-[10px] uppercase shrink-0">SIGUIENTE ACCIÓN:</span>
-              <span className="text-zinc-300 truncate max-w-[280px] sm:max-w-xs">
-                {activeIntention === 'escuela' || activeIntention === 'biblioteca' ? 'Abrir Tomo o acceder a Lab' :
-                 activeIntention === 'laboratorios' ? 'Medir variables en simulación' :
-                 activeIntention === 'diagnosticar' ? 'Revisar hipótesis y auditar silicio' :
-                 activeIntention === 'herramientas' ? 'Abrir instrumental técnico' :
-                 activeIntention === 'como-usar' ? 'Explorar el método y la guía paso a paso' :
-                 activeIntention === 'planes' ? 'Elegir plan o compra de tomos' :
-                 'Verificar acreditaciones y pasaporte'}
-              </span>
-            </div>
-          </div>
+        <div className="relative z-20 mx-auto w-full max-w-[1280px] px-4 pt-3 sm:px-6 sm:pt-4 lg:px-8">
+          <EvoTaskStrip
+            location={`Campus EVO / ${activeIntention === 'escuela' || activeIntention === 'biblioteca' ? 'Tomos' : activeIntention === 'laboratorios' ? 'Laboratorios' : activeIntention === 'diagnosticar' ? 'Analizar mi PC' : activeIntention === 'herramientas' ? 'Herramientas' : activeIntention === 'como-usar' ? 'Cómo usar EVO' : activeIntention === 'planes' ? 'Planes' : 'Mi EVO'}`}
+            objective={activeIntention === 'diagnosticar' ? 'Separá síntoma, hipótesis y evidencia antes de intervenir.' : activeIntention === 'laboratorios' ? 'Elegí una estación y declará el escenario de prueba.' : activeIntention === 'herramientas' ? 'Elegí un instrumento según la pregunta técnica.' : 'Revisá tu estado actual y elegí el próximo paso.'}
+            next={activeIntention === 'escuela' || activeIntention === 'biblioteca' ? 'Abrí un tomo o consultá su ficha pedagógica.' : activeIntention === 'diagnosticar' ? 'Vinculá una PC o trabajá con un reporte declarado.' : activeIntention === 'laboratorios' ? 'Medí, compará y guardá la evidencia.' : activeIntention === 'progreso' || activeIntention === 'mievo' ? 'Verificá qué competencias tienen evidencia registrada.' : 'Completá la acción principal de esta sección.'}
+            status={<EvoStatusPill tone={operating.mode === 'REAL' ? 'success' : 'warning'}>{operating.mode}</EvoStatusPill>}
+          />
         </div>
       )}
 
@@ -1253,6 +1236,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       {/* ========================================================================= */}
       {activeIntention === 'campus' && (
         <EvoHomeExperience
+          onOpenLearning={onOpenLearning}
           onNavigateAprender={() => {
             setActiveIntention('escuela');
             window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1289,14 +1273,14 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           onNavigateWindowsMatrixLab={onNavigateWindowsMatrixLab}
           onNavigateLabCore={onNavigateLabCore}
           onNavigateHotSwapLab={onNavigateHotSwapLab}
-          onOpenDigitalTwin={() => setIsDigitalTwinOpen(true)}
+          onOpenDigitalTwin={openDigitalTwin}
           onExecuteTool={handleExecuteMasterTool}
           passport={passport}
         />
       )}
 
       {/* ========================================================================= */}
-      {/* 2. SECCIÓN: ESCUELA EVO (RUTA POR NIVELES 0 AL 6)                         */}
+      {/* 2. SECCIÓN: ESCUELA EVO (RUTA POR NIVELES 0 AL 8)                         */}
       {/* ========================================================================= */}
       {/* RUTA POR NIVELES DESACTIVADA // TOMOS MUESTRA DIRECTAMENTE LOS 12 TOMOS */}
       {false && (
@@ -1311,7 +1295,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                 </h2>
               </div>
               <p className="evo-body-secondary">
-                Orden pedagógico recomendado por niveles (0 al 6). EVO te indica qué aprender y qué hacer después.
+                Orden pedagógico recomendado por niveles (0 al 8). EVO te indica qué aprender y qué hacer después.
               </p>
             </div>
 
@@ -1403,7 +1387,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
             </div>
           </div>
 
-          {/* LISTA DE NIVELES PEDAGÓGICOS (0 A 6) */}
+          {/* LISTA DE NIVELES PEDAGÓGICOS (0 A 8) */}
           <div className="space-y-4">
             {EVO_SCHOOL_LEVELS.filter((lvl) => lvl.levelNumber > 0).map((level) => {
               const isSelected = selectedLevelNumber === level.levelNumber;
@@ -1559,7 +1543,8 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         }
 
         return (
-          <div className="relative z-10 flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 space-y-10 transition-all duration-300">
+          <div className="relative z-10 flex-1 max-w-[1240px] mx-auto w-full px-4 sm:px-6 py-8 space-y-10 transition-all duration-300">
+            {onOpenLearning && <button type="button" onClick={onOpenLearning} className="group flex w-full flex-col justify-between gap-4 rounded-3xl border border-cyan-400/25 bg-gradient-to-r from-cyan-400/[0.08] via-[#0c1018] to-amber-400/[0.06] p-5 text-left transition hover:border-cyan-400/50 sm:flex-row sm:items-center sm:p-6"><div><span className="font-mono-tech text-[10px] uppercase tracking-widest text-cyan-300">EVO EDUCATION V1 · NUEVA CAPA CURRICULAR</span><h3 className="mt-2 font-display text-xl font-black text-white">No sólo leer un tomo: comprender, experimentar y demostrar.</h3><p className="mt-1 text-xs leading-5 text-zinc-400">Ciclo causal de memoria y térmica · 16 especializaciones · grafo trazable · evidencias con procedencia.</p></div><span className="shrink-0 rounded-xl bg-cyan-400 px-4 py-2.5 font-mono-tech text-[10px] font-black text-zinc-950">ENTRAR AL CICLO →</span></button>}
             
             {/* 1. HEADER EDITORIAL */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-900 pb-5">
@@ -1687,7 +1672,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           {practiceLab && <EvoPracticeLabView key={practiceLab.id} lab={practiceLab} passport={passport}
             onBack={() => setPracticeLabId(null)} onOpenTomo={onOpenTomo} />}
           <div hidden={Boolean(practiceLab)}>
-            <EvoPublicLabsCatalog onOpenRegisteredLab={openPracticeLab} />
+            <EvoPublicLabsCatalog contextLabel="Campus EVO" onOpenRegisteredLab={openPracticeLab} />
           </div>
         </div>
       )}
@@ -1696,27 +1681,27 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       {/* 5. SECCIÓN: ANALIZAR MI PC // DIAGNÓSTICO REAL & EVO CORE                  */}
       {/* ========================================================================= */}
       {activeIntention === 'diagnosticar' && (
-        <div className="relative z-10 flex-1 max-w-[1280px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6 select-none font-mono-tech">
+        <div className="relative z-10 flex-1 max-w-[1280px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6 font-mono-tech">
           
           {/* Header Interno Simplificado & Limpio */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/80 pb-5">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-mono-tech tracking-widest text-purple-400 uppercase font-black block">
-                  ANALIZAR MI PC // DIAGNÓSTICO REAL SOBRE TU HARDWARE
+                  ANALIZAR MI PC // DIAGNÓSTICO CON PROCEDENCIA
                 </span>
                 <span className="text-[9px] px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/60 text-purple-200 font-bold">
-                  PROPIETARIO CANÓNICO
+                  ESPACIO DE DIAGNÓSTICO
                 </span>
               </div>
               <h1 className="font-display font-black text-2xl sm:text-3xl text-white uppercase tracking-tight">
                 ANALIZAR MI PC
               </h1>
               <p className="text-xs sm:text-sm font-mono-tech font-bold text-purple-300 uppercase tracking-wide">
-                DETECCIÓN, TELEMETRÍA, EVO CORE E INFORMES TÉCNICOS.
+                DETECCIÓN, TELEMETRÍA E INFORMES CON ALCANCE VISIBLE.
               </p>
               <p className="text-xs sm:text-sm text-zinc-300 font-sans-editorial max-w-2xl leading-relaxed">
-                Diagnóstico técnico real basado en tu hardware detectado. Sin datos simulados ni evaluaciones didácticas.
+                Las lecturas físicas requieren Windows y un agente emparejado. Si una fuente no entrega evidencia válida se declara UNKNOWN; los escenarios didácticos permanecen en Laboratorios.
               </p>
             </div>
 
@@ -1734,7 +1719,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
             <button type="button" onClick={() => setDiagnoseTab('observability')}
               className="w-full text-left p-4 rounded-xl bg-[#19232d] border border-[#667e92] text-slate-100 hover:bg-[#243340] focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-300 cursor-pointer"
               aria-expanded={diagnoseTab === 'observability'}>
-              <span className="block text-sm font-bold">EVO LIVE TELEMETRY PRO →</span>
+              <span className="block text-sm font-bold">EVO LIVE TELEMETRY →</span>
               <span className="block mt-1 text-xs text-slate-300">Observabilidad local · métricas, fuentes e integridad de medición</span>
             </button>
 
@@ -1749,7 +1734,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               className="w-full text-left p-4 rounded-xl bg-[#15201d] border border-emerald-500/40 text-slate-100 hover:bg-[#1b2c27] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300 cursor-pointer md:col-span-2"
               aria-expanded={diagnoseTab === 'evidence'}>
               <span className="block text-sm font-bold text-emerald-300">LABORATORIO DE EVIDENCIA A–D →</span>
-              <span className="block mt-1 text-xs text-slate-300">Inventario con procedencia · LIVE UTC · diagnóstico explicado · A/B real reversible</span>
+              <span className="block mt-1 text-xs text-slate-300">Inventario con procedencia · LIVE UTC · diagnóstico explicado · A/B con alcance y reversibilidad declarados</span>
             </button>
           </div>
           {diagnoseTab === 'observability' ? (
@@ -1765,24 +1750,24 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               <EvoEvidenceLab onBack={() => setDiagnoseTab('expedientes')} />
             </Suspense>
           ) : <>
-          {/* Banner Principal: ACÁ NO SIMULAMOS. ACÁ ANALIZAMOS TU EQUIPO. */}
+          {/* Banner Principal: CADA DATO DECLARA DE DÓNDE SALE. */}
           <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-[#170e24] via-[#0e1017] to-[#080a11] border border-purple-500/30 shadow-xl">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
               <div className="lg:col-span-7 space-y-2.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
                   <span className="text-[10px] font-mono-tech text-purple-300 font-black uppercase tracking-widest">
-                    PRINCIPIO DE EVIDENCIA REAL EVO LABS
+                    CRITERIO DE EVIDENCIA EVO LABS
                   </span>
                   <span className="text-[9px] px-2 py-0.5 rounded bg-purple-950/80 border border-purple-700/60 text-purple-200 font-bold">
                     PROCEDENCIA ESTRICTA
                   </span>
                 </div>
                 <h3 className="font-display font-black text-lg sm:text-xl text-white uppercase tracking-tight">
-                  ACÁ NO SIMULAMOS. ACÁ ANALIZAMOS TU EQUIPO.
+                  CADA DATO DECLARA DE DÓNDE SALE.
                 </h3>
                 <p className="text-xs text-zinc-300 font-sans-editorial leading-relaxed max-w-xl">
-                  Cada diagnóstico clasifica rigurosamente la procedencia de los datos: <strong className="text-purple-300 font-mono">REPORTED_SYSTEM</strong> (WMI/Driver), <strong className="text-emerald-300 font-mono">MEASURED</strong> (Telemetría live) o <strong className="text-zinc-400 font-mono">UNKNOWN</strong> si no hay medición disponible.
+                  <strong className="text-purple-300 font-mono">SYSTEM_REPORTED / PHYSICAL_AGENT</strong> identifican inventario o muestras del sistema y agente; <strong className="text-cyan-300 font-mono">USER_RECORD / USER_ENTERED</strong> declaran datos aportados por vos; <strong className="text-zinc-400 font-mono">UNKNOWN</strong> evita concluir cuando falta medición.
                 </p>
               </div>
 
@@ -1813,7 +1798,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                     className="flex-1 px-4 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 font-mono-tech text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <FileSearch className="w-4 h-4 text-cyan-400" />
-                    <span>INFORME PERICIAL</span>
+                    <span>GENERAR INFORME</span>
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tech text-zinc-400 px-1">
@@ -1831,7 +1816,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setIsAutoDetectOpen(true)}
+                    onClick={() => openAutoDetect()}
                     className="text-purple-300 hover:text-purple-200 underline cursor-pointer"
                   >
                     Abrir asistente manual / WMI
@@ -1865,10 +1850,8 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           {/* Tarjeta de Pasaporte de Hardware Detectado */}
           {effectivePassport ? (() => {
             const prov = effectivePassport.provenance || 'UNKNOWN';
-            const isVerified =
-              Boolean(effectivePassport.isVerified) ||
-              prov === 'SYSTEM_REPORTED' ||
-              prov === 'MEASURED';
+            const isSystemSource = prov === 'SYSTEM_REPORTED' || prov === 'PHYSICAL_AGENT' || (prov === 'MEASURED' && effectivePassport.isVerified === true);
+            const isUserRecord = prov === 'USER_RECORD' || prov === 'USER_ENTERED';
             const threads = effectivePassport.logicalProcessors ?? effectivePassport.threads;
             const cores = effectivePassport.cores;
             const ramGb =
@@ -1885,25 +1868,27 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                   <span className="text-xs text-purple-300 font-bold uppercase flex items-center gap-2">
                     <ShieldCheck
                       className={`w-4 h-4 ${
-                        isVerified ? 'text-emerald-400' : 'text-sky-400'
+                        isSystemSource ? 'text-emerald-400' : 'text-sky-400'
                       }`}
                     />
                     PASAPORTE TÉCNICO REGISTRADO // PROCEDENCIA: {prov}
                   </span>
                   <span
                     className={`text-[10px] px-2 py-0.5 rounded border font-bold ${
-                      isVerified
+                      isSystemSource
                         ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
                         : prov === 'BROWSER_REPORTED'
                         ? 'text-sky-300 bg-sky-500/10 border-sky-500/30'
                         : 'text-amber-300 bg-amber-500/10 border-amber-500/30'
                     }`}
                   >
-                    {isVerified
-                      ? '● VERIFICADO WMI/AGENTE'
+                    {isSystemSource
+                      ? '● SISTEMA / AGENTE'
                       : prov === 'BROWSER_REPORTED'
                       ? '● PARCIAL (NAVEGADOR)'
-                      : '● PROCEDENCIA NO VERIFICADA'}
+                      : isUserRecord
+                      ? '● REGISTRO DECLARADO'
+                      : '● PROCEDENCIA UNKNOWN'}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -1972,7 +1957,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setIsAutoDetectOpen(true)}
+                onClick={() => openAutoDetect()}
                 className="px-3.5 py-1.5 rounded-lg bg-purple-500 text-black hover:bg-purple-400 font-bold uppercase transition-all shrink-0 cursor-pointer shadow-md"
               >
                 DETECTAR AHORA
@@ -1998,19 +1983,19 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                       diag-autodetect-pc
                     </span>
                     <span className="text-[8px] font-mono px-1.5 py-0.2 rounded bg-zinc-900 text-emerald-400 border border-zinc-800">
-                      REPORTED_SYSTEM
+                      SYSTEM_REPORTED
                     </span>
                   </div>
                   <h4 className="font-display font-bold text-sm text-white group-hover:text-purple-300 transition-colors">
                     Detección Directa de Hardware
                   </h4>
                   <p className="text-xs text-zinc-400 font-sans-editorial leading-relaxed">
-                    Captura WMI sin agentes de CPU, GPU, RAM, Motherboard y Build de Windows NT.
+                    Inventario mediante EVO Local Agent o importación de un reporte PowerShell con procedencia USER_RECORD.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsAutoDetectOpen(true)}
+                  onClick={() => openAutoDetect()}
                   className="w-full py-2 px-3 rounded-lg bg-zinc-900 hover:bg-purple-500 hover:text-black text-purple-300 font-mono text-xs font-bold uppercase transition-all flex items-center justify-center gap-1.5 cursor-pointer mt-auto"
                 >
                   <span>EJECUTAR DETECCIÓN</span>
@@ -2459,7 +2444,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       )}
 
       {/* ========================================================================= */}
-      {/* 6. SECCIÓN: MI EVO // IDENTIDAD TÉCNICA Y EXPEDIENTE PROFESIONAL          */}
+      {/* 6. SECCIÓN: MI EVO // PROGRESO Y EVIDENCIAS          */}
       {/* ========================================================================= */}
       {(activeIntention === 'progreso' || activeIntention === 'mievo') && (
         <div className="relative z-10 flex-1 max-w-5xl mx-auto w-full px-4 sm:px-8 py-8 space-y-6">
@@ -2468,11 +2453,11 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               <div className="flex items-center gap-2">
                 <Trophy className="w-6 h-6 text-amber-400" />
                 <h2 className="evo-page-title">
-                  MI EVO // IDENTIDAD TÉCNICA Y EXPEDIENTE PROFESIONAL
+                  MI EVO // PROGRESO Y EVIDENCIAS
                 </h2>
               </div>
               <p className="evo-body-secondary italic">
-                “Tu trayectoria pericial demostrada con evidencia empírica.” Habilidades comprobadas, certificaciones y expedientes.
+                Tu recorrido registrado: capítulos, comprobaciones, habilidades con evidencia y expedientes.
               </p>
             </div>
 
@@ -2482,7 +2467,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
               className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-black font-mono-tech text-xs font-bold uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-amber-500/20 shrink-0"
             >
               <Award className="w-4 h-4 text-black" />
-              <span>EXPEDIENTE TÉCNICO COMPLETO (FASE 06) →</span>
+              <span>ABRIR EXPEDIENTE TÉCNICO →</span>
             </button>
           </div>
 
@@ -2876,41 +2861,33 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
                 ESTADO POR NIVELES // RUTA FORMATIVA EVO
               </span>
               <span className="text-[10px] text-zinc-500 font-mono-tech">
-                DATOS REALES GUARDADOS
+                EDICIÓN + EVIDENCIA GUARDADA
               </span>
             </div>
 
+            <p className="text-[11px] leading-5 text-zinc-500">Edición disponible ≠ estudio registrado ≠ teoría aprobada ≠ competencia demostrada. Los contadores de competencias provienen de EvoLearningEngine.</p>
             <div className="space-y-2">
               {EVO_SCHOOL_LEVELS.map((lvl) => {
-                let statusLabel: 'INICIADO' | 'EN CURSO' | 'COMPLETADO' | 'EN DESARROLLO' = 'EN CURSO';
-                if (lvl.levelNumber === 0) statusLabel = 'INICIADO';
-                else if (lvl.levelNumber === 1) statusLabel = realProgress.isTomo01FullyDone ? 'COMPLETADO' : realProgress.isC01Done ? 'EN CURSO' : 'INICIADO';
-                else if (lvl.levelNumber === 2) statusLabel = realProgress.isBootLabDone ? 'COMPLETADO' : 'EN CURSO';
-                else statusLabel = 'EN DESARROLLO';
-
+                const progress = schoolLevelsProgress[lvl.levelNumber];
+                const statusLabel = progress?.statusLabel || 'EN DESARROLLO';
+                const badgeClass = statusLabel === 'VALIDADO REAL'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : statusLabel === 'DEMOSTRADO · SIM'
+                    ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                    : statusLabel === 'TEORÍA REGISTRADA'
+                      ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                      : statusLabel === 'EN CURSO'
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        : statusLabel === 'DISPONIBLE' || statusLabel === 'GUÍA VISTA'
+                          ? 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+                          : 'bg-zinc-900 text-zinc-500 border-zinc-800';
                 return (
-                  <div
-                    key={lvl.id}
-                    className="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800 flex items-center justify-between gap-3 text-xs font-mono-tech"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-bold text-white shrink-0">NIVEL {lvl.levelNumber}:</span>
-                      <span className="text-zinc-300 font-sans-editorial truncate">{lvl.title}</span>
+                  <div key={lvl.id} className="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono-tech" data-level-number={lvl.levelNumber} data-level-status={statusLabel}>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2.5 min-w-0"><span className="font-bold text-white shrink-0">NIVEL {lvl.levelNumber}:</span><span className="text-zinc-300 font-sans-editorial truncate">{lvl.title}</span></div>
+                      <p className="text-[10px] leading-4 text-zinc-500">{progress?.editorialLabel}</p>
                     </div>
-
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 border ${
-                        statusLabel === 'COMPLETADO'
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                          : statusLabel === 'EN CURSO'
-                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                          : statusLabel === 'INICIADO'
-                          ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
-                          : 'bg-zinc-900 text-zinc-500 border-zinc-800'
-                      }`}
-                    >
-                      {statusLabel}
-                    </span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 border self-start sm:self-auto ${badgeClass}`}>{statusLabel}</span>
                   </div>
                 );
               })}
@@ -2969,6 +2946,8 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       {activeIntention === 'herramientas' && (
         <div className="relative z-10 flex-1 max-w-7xl mx-auto w-full px-4 sm:px-8 py-6 space-y-6">
           <EvoPublicToolsCatalog
+            contextLabel="Campus EVO"
+            onOpenLabs={() => setActiveIntention('laboratorios')}
             onExecuteToolAction={handleExecuteMasterTool}
           />
         </div>
@@ -3010,6 +2989,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
       {activeIntention === 'planes' && (
         <div className="relative z-10 flex-1 max-w-7xl mx-auto w-full px-4 sm:px-8 py-6 space-y-6">
           <EvoPublicPricing
+            contextLabel="Campus EVO"
             onSelectPlan={(_planId) => {
               setActiveIntention('progreso');
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3393,16 +3373,10 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
 
               <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
                 <span className="text-xs font-bold text-white font-mono-tech uppercase block">
-                  LOS 7 NIVELES RECOMENDADOS
+                  LOS {EVO_SCHOOL_LEVELS.length} NIVELES RECOMENDADOS
                 </span>
                 <div className="space-y-1 text-xs text-zinc-300">
-                  <div><strong>Nivel 0:</strong> Cómo usar EVO LABS (Metodología y herramientas)</div>
-                  <div><strong>Nivel 1:</strong> Conocer la PC (Tomo 01 // Hardware & Silicio)</div>
-                  <div><strong>Nivel 2:</strong> Windows y Arranque (Tomo 02 & Tomo 08 // 35 estados)</div>
-                  <div><strong>Nivel 3:</strong> Diagnóstico y Reparación (Tomo 03 & Tomo 04)</div>
-                  <div><strong>Nivel 4:</strong> Redes y Seguridad (Tomo 05 & Tomo 06)</div>
-                  <div><strong>Nivel 5:</strong> Rendimiento y Gaming (Tomo 07 // Metrología)</div>
-                  <div><strong>Nivel 6:</strong> Sistemas, Kernel y Forense (Tomo 09 & Tomo 10)</div>
+                  {EVO_SCHOOL_LEVELS.map(level => <div key={level.id}><strong>Nivel {level.levelNumber}:</strong> {level.title}{level.tomos.length ? ` (${level.tomos.map(tomo => `Tomo ${tomo}`).join(' + ')})` : ' · Metodología y herramientas'}</div>)}
                 </div>
               </div>
             </div>
@@ -3508,12 +3482,6 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         onClose={() => setIsCaseResolverOpen(false)}
       />
 
-      {/* Interactive Digital Twin Modal */}
-      <EvoDigitalTwinViewerModal
-        isOpen={isDigitalTwinOpen}
-        onClose={() => setIsDigitalTwinOpen(false)}
-      />
-
       {/* Forensic Engine Modal */}
       <EvoForensicReportModal
         isOpen={isForensicReportOpen}
@@ -3533,19 +3501,18 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         onClose={() => setInspectingClaim(null)}
       />
 
-      {/* Auto Detect PC Modal */}
-      <EvoAutoDetectPcModal
-        isOpen={isAutoDetectOpen}
-        onClose={() => setIsAutoDetectOpen(false)}
-        onHardwareDetected={(hw) => {
-          if (onHardwareDetected) onHardwareDetected(hw);
-        }}
-      />
-
       {/* Content & Lab Factory Modal */}
       <EvoContentFactoryModal
         isOpen={isContentFactoryOpen}
         onClose={() => setIsContentFactoryOpen(false)}
+        onOpenEvidenceWorkspace={onOpenLearning ? () => {
+          setIsContentFactoryOpen(false);
+          const url = new URL(window.location.href);
+          url.searchParams.set('view', 'learning');
+          url.searchParams.set('tab', 'workspace');
+          window.history.replaceState(window.history.state, '', url);
+          onOpenLearning();
+        } : undefined}
       />
 
       {/* EVO METHOD Guide Modal */}

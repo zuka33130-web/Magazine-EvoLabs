@@ -1,3 +1,5 @@
+import type { CanonicalDataProvenance } from '../../evoDataCore/types/provenance.types';
+
 // ============================================================================
 // EVO LABS DIGITAL COMPUTER LAB — CORE V1 DATA CONTRACTS & INTERFACES
 // Philosophy: "NO SE ADIVINA. SE MIDE."
@@ -234,15 +236,18 @@ export interface WorkloadTarget {
   id: string;
   name: string;
   category: 'ESPORTS_GAMING' | 'AAA_GAMING' | 'VIDEO_EDITING' | '3D_CAD' | 'PROGRAMMING' | 'OFFICE_MULTITASK';
-  targetResolution: '1080p' | '1440p' | '4K';
-  targetFps: number;
-  qualityPreset: 'LOW_COMPETITIVE' | 'MEDIUM' | 'HIGH' | 'ULTRA_RAYTRACING';
+  targetResolution: '1080p' | '1440p' | '4K' | 'NOT_APPLICABLE';
+  targetFps: number | null;
+  qualityPreset: 'LOW_COMPETITIVE' | 'MEDIUM' | 'HIGH' | 'ULTRA_RAYTRACING' | 'APPLICATION_PROJECT';
   workloadSize?: 'CASUAL' | 'PROFESSIONAL' | 'STUDIO_HEAVY';
   multitaskingDemands: 'SINGLE_APP' | 'STREAMING_OBS' | 'BACKGROUND_VMS_CONTAINERS';
   minimumCpuCores: number;
   minimumRamGb: number;
-  minimumVramGb: number;
-  gpuPerformanceIndexRequired: number; // 0 to 100
+  minimumVramGb: number | null;
+  requiresDedicatedGpu: boolean;
+  requiresHardwareEncoder?: boolean;
+  /** @deprecated Legacy persisted field; never emitted or evaluated. Not a universal GPU metric. */
+  gpuPerformanceIndexRequired?: number;
   storageTypeRequired: 'NVMe M.2' | 'ANY_SSD' | 'HDD_ALLOWED';
 }
 
@@ -291,6 +296,8 @@ export interface Machine {
   isDetected: boolean;
   detectedAt?: string;
   overallProvenance: EpistemicProvenance;
+  /** Canonical additive label; legacy overallProvenance remains readable. */
+  canonicalProvenance?: CanonicalDataProvenance;
   readyState?: MachineReadyState;
   budget?: BudgetProfile;
   workloadTargets?: WorkloadTarget[];
@@ -396,7 +403,7 @@ export interface TechnicalEvidence {
   provenance: EpistemicProvenance;
   source: string;
   timestamp: string;
-  confidencePct: number;
+  confidencePct: number | null;
   verdictNote: string;
   rawDetails?: Record<string, any>;
 }
@@ -457,12 +464,16 @@ export interface DirectedThermalTest {
   instructions: string;
   expectedMetric: string;
   observedResult?: {
-    peakTempC: number;
-    ambientTempC: number;
-    throttlingDetected: boolean;
-    fanSaturationPct: number;
-    clockRetentionPct: number;
-    vrmTempEstimateC: number;
+    peakTempC: number | null;
+    ambientTempC: number | null;
+    throttlingDetected: boolean | null;
+    fanSaturationPct: number | null;
+    clockRetentionPct: number | null;
+    /** Direct attributed sensor only; never a software-estimated VRM temperature. */
+    vrmTempC?: number | null;
+    provenance: 'MEASURED' | 'CALIBRATED';
+    source: string;
+    recordedAt?: string;
   };
   hypothesisImpact: {
     targetNodeId: string;
@@ -485,7 +496,7 @@ export interface ThermalCausalReport {
     description: string;
     nodeKind: CausalNodeKind;
   }[];
-  historicalTelemetryStatus: 'AVAILABLE' | 'NOT_AVAILABLE_RECONSTRUCTED';
+  historicalTelemetryStatus: 'AVAILABLE' | 'CURRENT_SAMPLE_ONLY' | 'NOT_AVAILABLE' | /** @deprecated inventory is not reconstruction */ 'NOT_AVAILABLE_RECONSTRUCTED';
   reconstructionBasis: string[];
   guidedInquiry: GuidedThermalQuestion[];
   directedTests: DirectedThermalTest[];
@@ -493,7 +504,7 @@ export interface ThermalCausalReport {
     action: string;
     priority: 'CRITICAL' | 'HIGH' | 'RECOMMENDED';
     expectedDeltaC: string;
-    estimatedCostUsd: number;
+    estimatedCostUsd: number | null;
     rationale: string;
   }[];
   healthModel: {
@@ -665,10 +676,13 @@ export interface CompatibilityCheck {
 export interface CompatibilityReport {
   overallStatus: 'COMPATIBLE' | 'COMPATIBLE_AFTER_BIOS_UPDATE' | 'INCOMPATIBLE' | 'UNKNOWN';
   checks: CompatibilityCheck[];
-  totalPowerDrawW: number;
-  psuMarginW: number;
-  psuSufficient: boolean | 'UNKNOWN';
-  coolingSufficient: boolean | 'UNKNOWN';
+  /** Nominal catalog sum (+75 W convention), never measured DC/peak power. */
+  totalPowerDrawW: number | null;
+  /** Rating minus nominal sum only; never certified transient/DC headroom. */
+  psuMarginW: number | null;
+  psuSufficient: false | 'UNKNOWN';
+  coolingSufficient: false | 'UNKNOWN';
+  powerBudgetNoteEs: string;
 }
 
 export interface BuildComponentItem {
@@ -692,6 +706,8 @@ export interface BuildComponentItem {
   valueRationale: string;
   sources?: string[];
   lastVerifiedAt?: string;
+  /** Editorial/local snapshot date; NOT a verification timestamp. */
+  catalogSnapshotAt?: string;
   variantRequiredForPhysicalCompatibility?: boolean;
   conflictingSources?: { source: string; claim: string }[];
 }

@@ -2,6 +2,10 @@ import type { SystemSnapshot } from '../evoDataCore/types/system.types';
 import type { ServicesCategorySnapshot } from '../evoDataCore/types/process.types';
 import type { DataProvenance, DataValidity, UniversalDataField } from '../evoDataCore/types/provenance.types';
 import type { AgentServiceExperimentOptions, AgentServiceExperimentResponse } from '../components/evoLabCore/services/evoAgentClient';
+import {
+  createClientTransactionId, findNormalizedService,
+  type ServiceTransactionJournal, type ServiceTransactionOwner, type ServiceTransactionRecord,
+} from './serviceTransactionJournal';
 
 export const EVIDENCE_LIMITS = {
   maxObservations: 180,
@@ -265,7 +269,7 @@ export function diagnoseObservations(observations: LiveObservation[], workload =
   const diskHigh = sustainedRatio(observations, 'disk.activity', 90);
   const read = metricStats(observations, 'disk.readLatency');
   const write = metricStats(observations, 'disk.writeLatency');
-  if (diskHigh.ratio >= 0.8 && ((read.p95 ?? 0) >= 20 || (write.p95 ?? 0) >= 20)) {
+  if (diskHigh.ratio >= 0.8 && ((read.p95 !== null && read.p95 >= 20) || (write.p95 !== null && write.p95 >= 20))) {
     findings.push({
       id: 'storage-coincidence', level: 'ATTENTION', title: 'Actividad y latencia de almacenamiento coinciden',
       observation: `${Math.round(diskHigh.ratio * 100)}% de muestras con actividad ≥90%; latencia P95 lectura ${read.p95 === null ? 'UNKNOWN' : `${round(read.p95)} ms`}, escritura ${write.p95 === null ? 'UNKNOWN' : `${round(write.p95)} ms`}.`,
@@ -393,7 +397,13 @@ export interface ServiceExperimentReport {
   comparison: ReturnType<typeof compareWindows>;
   serviceWorkingSetMb: { initial: number | null; changed: number | null; restored: number | null };
   rollback: { attempted: boolean; verified: boolean; finalState: string; finalStartMode: string; method: string };
-  status: 'COMPLETE' | 'ROLLED_BACK_AFTER_ERROR' | 'ROLLBACK_UNVERIFIED';
+  status: 'COMPLETE' | 'ROLLED_BACK_AFTER_ERROR' | 'ROLLBACK_UNVERIFIED' | 'ABORTED_BEFORE_MUTATION';
+  journal: {
+    clientTransactionId: string;
+    phase: ServiceTransactionRecord['phase'] | 'NOT_PREPARED';
+    verification: ServiceTransactionRecord['terminalVerification'];
+    lastError: string | null;
+  };
   errors: string[];
 }
 
@@ -401,6 +411,9 @@ export interface ExperimentOrchestratorDeps {
   captureWindow: (phase: 'BEFORE' | 'AFTER', durationMs: number, signal: AbortSignal) => Promise<LiveObservation[]>;
   apply: (serviceName: string, action: 'STOP' | 'START', options?: AgentServiceExperimentOptions) => Promise<AgentServiceExperimentResponse | null>;
   getServices: () => Promise<ServicesCategorySnapshot>;
+  transactionJournal: ServiceTransactionJournal;
+  transactionOwner?: ServiceTransactionOwner;
+  onTransaction?: (record: ServiceTransactionRecord) => void;
   now?: () => number;
 }
 
@@ -420,6 +433,7 @@ export async function runServiceABExperiment(
 ): Promise<ServiceExperimentReport> {
   const now = deps.now ?? Date.now;
   const startedAtUtc = new Date(now()).toISOString();
+  const clientTransactionId = createClientTransactionId('ab');
   const errors: string[] = [];
   let before: WindowSummary | null = null, after: WindowSummary | null = null;
   let experimentId: string | null = null, autoRollbackAtUtc: string | null = null;
@@ -428,6 +442,18 @@ export async function runServiceABExperiment(
   let initialState = 'UNKNOWN', initialStartMode = 'UNKNOWN', displayName = config.serviceName;
   let workingSet: ServiceExperimentReport['serviceWorkingSetMb'] = { initial: null, changed: null, restored: null };
   let primaryError: unknown = null;
+  let transaction: ServiceTransactionRecord | null = null;
+  let restoredSnapshot: ServicesCategorySnapshot | null = null;
+  const journal = deps.transactionJournal;
+  const syncTransaction = () => {
+    transaction = journal.get(clientTransactionId);
+    if (transaction) {
+      experimentId = transaction.experimentId;
+      autoRollbackAtUtc = transaction.autoRollbackAtUtc;
+      deps.onTransaction?.(transaction);
+    }
+    return transaction;
+  };
 
   try {
     if (!ALLOWED_AB_SERVICES.some(name => name.toLowerCase() === config.serviceName.toLowerCase())) throw new Error('SERVICE_NOT_ALLOWLISTED');
@@ -435,12 +461,16 @@ export async function runServiceABExperiment(
     if (config.intervalMs < 1000 || config.intervalMs > 10_000) throw new Error('INVALID_EXPERIMENT_INTERVAL');
     if (!config.stableWorkloadDeclared || !config.workload.trim()) throw new Error('REPRODUCIBLE_WORKLOAD_REQUIRED');
     signal.throwIfAborted();
-    onPhase('VERIFYING');
-    const services = await deps.getServices();
-    const selected = findService(services, config.serviceName);
+    onPhase('VERIFYING', 'Reconciliando journal previo antes de capturar A');
+    const reconciliation = await journal.reconcile({ getServices: deps.getServices, apply: deps.apply });
+    if (reconciliation.deferred.length) throw new Error('EXPERIMENT_ACTIVE_IN_OTHER_TAB');
+    if (reconciliation.unverified.length) throw new Error('SERVICE_TRANSACTION_UNVERIFIED');
+    const services = reconciliation.snapshot;
+    if (services.error) throw new Error(services.error);
+    const selected = findNormalizedService(services, config.serviceName);
     if (!selected || !selected.experimentAllowed) throw new Error('SERVICE_NOT_AVAILABLE_OR_ALLOWLISTED');
-    initialState = selected.state.value ?? 'UNKNOWN';
-    initialStartMode = selected.startMode.value ?? 'UNKNOWN';
+    initialState = selected.state.validity === 'VALID' ? selected.state.value ?? 'UNKNOWN' : 'UNKNOWN';
+    initialStartMode = selected.startMode.validity === 'VALID' ? selected.startMode.value ?? 'UNKNOWN' : 'UNKNOWN';
     displayName = selected.displayName;
     workingSet.initial = selected.workingSetMb.validity === 'VALID' ? selected.workingSetMb.value : null;
     if (!/^(running|stopped)$/i.test(initialState)) throw new Error(`SERVICE_INITIAL_STATE_NOT_TESTABLE:${initialState}`);
@@ -448,53 +478,106 @@ export async function runServiceABExperiment(
     onPhase('BEFORE', `Estado A: ${initialState}`);
     before = summarizeWindow(await deps.captureWindow('BEFORE', config.durationMs, signal));
     signal.throwIfAborted();
-    onPhase('APPLYING', `${action} ${selected.name}`);
-    const changed = await deps.apply(selected.name, action, { autoRollbackMs: Math.min(180_000, config.durationMs + 90_000) });
-    if (!changed?.success || !changed.experimentId) throw new Error('SERVICE_CHANGE_OR_LEASE_NOT_CONFIRMED');
-    experimentId = changed.experimentId;
-    autoRollbackAtUtc = changed.autoRollbackAtUtc ?? null;
-    workingSet.changed = changed.after?.state.toLowerCase() === 'stopped' ? 0 : (changed.after?.workingSetMb ?? null);
-    onPhase('AFTER', `Estado B: ${changed.after?.state || 'UNKNOWN'}`);
+    onPhase('APPLYING', `${action} ${selected.name} · PREPARED → lease`);
+    const started = await journal.start({
+      serviceName: selected.name,
+      action,
+      owner: deps.transactionOwner ?? 'EVIDENCE_AB',
+      leaseMs: Math.min(180_000, config.durationMs + 90_000),
+      expectedInitialState: initialState,
+      expectedInitialStartMode: initialStartMode,
+      clientTransactionId,
+    }, { getServices: deps.getServices, apply: deps.apply });
+    transaction = started.record;
+    deps.onTransaction?.(transaction);
+    experimentId = transaction.experimentId;
+    autoRollbackAtUtc = transaction.autoRollbackAtUtc;
+    const changedService = started.response?.after ?? findNormalizedService(started.snapshot, selected.name);
+    const changedState = changedService && 'state' in changedService
+      ? (typeof changedService.state === 'string' ? changedService.state : changedService.state.value)
+      : null;
+    const changedWorkingSet = started.response?.after
+      ? started.response.after.workingSetMb
+      : findNormalizedService(started.snapshot, selected.name)?.workingSetMb.value ?? null;
+    workingSet.changed = changedState?.toLowerCase() === 'stopped' ? 0 : changedWorkingSet;
+    transaction = journal.markPhase(clientTransactionId, 'OBSERVING');
+    deps.onTransaction?.(transaction);
+    onPhase('AFTER', `Estado B: ${changedState || 'UNKNOWN'}${started.adoptedAfterUncertainApply ? ' · lease adoptado tras respuesta incierta' : ''}`);
     after = summarizeWindow(await deps.captureWindow('AFTER', config.durationMs, signal));
   } catch (error) {
     primaryError = error;
     errors.push(error instanceof Error ? error.message : String(error));
   } finally {
-    if (experimentId) {
+    try { syncTransaction(); }
+    catch (error) { errors.push(`JOURNAL_READ: ${String(error)}`); }
+    if (transaction) {
       rollbackAttempted = true;
-      onPhase('ROLLING_BACK');
-      try {
-        const restored = await deps.apply(config.serviceName, action === 'STOP' ? 'START' : 'STOP', { rollbackExperimentId: experimentId });
-        if (!restored?.success) throw new Error('ROLLBACK_NOT_CONFIRMED');
-        workingSet.restored = restored.after?.state.toLowerCase() === 'stopped' ? 0 : (restored.after?.workingSetMb ?? null);
-      } catch (error) {
-        errors.push(`ROLLBACK_REQUEST: ${error instanceof Error ? error.message : String(error)}; el agente conserva/reintenta su temporizador automático.`);
+      if (transaction.phase !== 'RESTORED') {
+        onPhase('ROLLING_BACK');
+        try {
+          const restored = await journal.restore(transaction, { getServices: deps.getServices, apply: deps.apply });
+          transaction = restored.record;
+          restoredSnapshot = restored.snapshot;
+          deps.onTransaction?.(transaction);
+          const restoredService = findNormalizedService(restored.snapshot, config.serviceName);
+          workingSet.restored = restoredService?.state.value?.toLowerCase() === 'stopped'
+            ? 0
+            : restored.response?.after?.workingSetMb ?? (restoredService?.workingSetMb.validity === 'VALID' ? restoredService.workingSetMb.value : null);
+        } catch (error) {
+          errors.push(`ROLLBACK_REQUEST: ${error instanceof Error ? error.message : String(error)}; el agente conserva/reintenta su temporizador automático.`);
+          try { syncTransaction(); } catch { /* preserve original rollback error */ }
+        }
       }
     }
   }
 
-  let finalState = 'UNKNOWN', finalStartMode = 'UNKNOWN', rollbackVerified = !rollbackAttempted;
+  let finalState = 'UNKNOWN', finalStartMode = 'UNKNOWN', rollbackVerified = false;
   if (rollbackAttempted) {
     try {
-      const finalServices = await deps.getServices();
-      const finalService = findService(finalServices, config.serviceName);
-      finalState = finalService?.state.value ?? 'UNKNOWN';
-      finalStartMode = finalService?.startMode.value ?? 'UNKNOWN';
+      const finalServices = restoredSnapshot ?? await deps.getServices();
+      const finalService = findNormalizedService(finalServices, config.serviceName);
+      finalState = finalService?.state.validity === 'VALID' ? finalService.state.value ?? 'UNKNOWN' : 'UNKNOWN';
+      finalStartMode = finalService?.startMode.validity === 'VALID' ? finalService.startMode.value ?? 'UNKNOWN' : 'UNKNOWN';
       if (workingSet.restored === null && finalService) workingSet.restored = finalService.workingSetMb.validity === 'VALID' ? finalService.workingSetMb.value : null;
-      rollbackVerified = finalState.toLowerCase() === initialState.toLowerCase() && (initialStartMode === 'UNKNOWN' || finalStartMode === initialStartMode);
+      rollbackVerified = transaction?.phase === 'RESTORED'
+        && Boolean(transaction.terminalVerification)
+        && !finalServices.activeExperiment
+        && finalState.toLowerCase() === initialState.toLowerCase()
+        && (initialStartMode === 'UNKNOWN' || finalStartMode === initialStartMode);
     } catch (error) { errors.push(`FINAL_VERIFICATION: ${String(error)}`); }
+  } else if (!transaction) {
+    // No PREPARED record exists: no mutation POST was issued, so no rollback is owed.
+    // This includes allowlist/config failures where the initial state is still UNKNOWN.
+    finalState = initialState;
+    finalStartMode = initialStartMode;
+    rollbackVerified = true;
   }
-  if (!rollbackAttempted && /^(running|stopped)$/i.test(initialState) && primaryError) {
-    // A failure during BEFORE never changed the service.
-    rollbackVerified = true; finalState = initialState; finalStartMode = initialStartMode;
-  }
-  const status: ServiceExperimentReport['status'] = !rollbackVerified ? 'ROLLBACK_UNVERIFIED' : primaryError ? 'ROLLED_BACK_AFTER_ERROR' : 'COMPLETE';
+  const status: ServiceExperimentReport['status'] = !rollbackVerified
+    ? 'ROLLBACK_UNVERIFIED'
+    : primaryError
+      ? (rollbackAttempted ? 'ROLLED_BACK_AFTER_ERROR' : 'ABORTED_BEFORE_MUTATION')
+      : 'COMPLETE';
   onPhase(status === 'COMPLETE' ? 'COMPLETE' : 'ERROR', status);
+  const method = transaction?.terminalVerification === 'AGENT_LEASE_AND_CIM'
+    ? 'WRITE_AHEAD_JOURNAL + AGENT_LEASE + CIM_STATE + START_MODE_SI_CONOCIDO'
+    : transaction?.terminalVerification === 'AGENT_JOURNAL_AND_CIM'
+      ? 'AGENT_JOURNAL_RECONCILIATION + CIM_STATE + START_MODE_SI_CONOCIDO'
+      : transaction?.terminalVerification === 'CIM_STATE_AND_START_MODE'
+        ? 'UNCERTAIN_HTTP_RECONCILED_BY_CIM_STATE + START_MODE_SI_CONOCIDO'
+        : rollbackAttempted
+          ? 'ROLLBACK_UNVERIFIED_AGENT_TIMER_RETAINED'
+          : 'NO_MUTATION_PREPARED';
   return {
     schemaVersion: 'EVO_SERVICE_AB_V1', serviceName: config.serviceName, displayName, initialState, initialStartMode,
     action, experimentId, autoRollbackAtUtc, startedAtUtc, endedAtUtc: new Date(now()).toISOString(), workload: config.workload.trim(),
     before, after, comparison: compareWindows(before, after, config.stableWorkloadDeclared), serviceWorkingSetMb: workingSet,
-    rollback: { attempted: rollbackAttempted, verified: rollbackVerified, finalState, finalStartMode, method: experimentId ? 'USER_REQUEST + AGENT_AUTO_TIMER + CIM_VERIFY' : 'NO_STATE_CHANGE' },
+    rollback: { attempted: rollbackAttempted, verified: rollbackVerified, finalState, finalStartMode, method },
+    journal: {
+      clientTransactionId,
+      phase: transaction?.phase ?? 'NOT_PREPARED',
+      verification: transaction?.terminalVerification ?? null,
+      lastError: transaction?.lastError ?? null,
+    },
     status, errors,
   };
 }

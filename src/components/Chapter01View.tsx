@@ -40,6 +40,7 @@ import {
   UserPcEvidenceMap,
   PassportJsonSchema
 } from '../types';
+import { saveChapterSpecs } from '../services/hardwareRecordStorage';
 import { REQUIRED_C01_SECTIONS } from '../utils/tomo01Progress';
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
@@ -530,7 +531,7 @@ export const Chapter01View: React.FC<Chapter01ViewProps> = ({
   useEffect(() => {
     try {
       localStorage.setItem('evo_c01_completed', JSON.stringify(Array.from(completedSections)));
-      localStorage.setItem('evo_c01_specs', JSON.stringify(specs));
+      saveChapterSpecs(specs);
       localStorage.setItem('evo_c01_hypothesis', JSON.stringify(hypothesis));
       localStorage.setItem('evo_c01_evidence', JSON.stringify(evidenceMap));
       localStorage.setItem('evo_c01_comparisons', JSON.stringify(comparisonsQueue));

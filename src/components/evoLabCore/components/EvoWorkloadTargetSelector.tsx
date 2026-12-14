@@ -82,7 +82,7 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
       <div className="p-5 rounded-2xl bg-[#0d1017] border border-zinc-800 space-y-2 shadow-xl">
         <div className="flex items-center gap-2">
           <span className="px-2.5 py-0.5 rounded text-[10px] font-black bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 uppercase tracking-wider">
-            ANÁLISIS PERICIAL DE IDONEIDAD
+            REFERENCIAS EDITORIALES DE CARGA
           </span>
           <span className="text-xs text-zinc-500 font-mono">WORKLOAD TARGETS ENGINE</span>
         </div>
@@ -90,7 +90,7 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
           ¿PARA QUÉ VAS A USAR ESTA COMPUTADORA?
         </h2>
         <p className="text-xs text-zinc-400 font-sans-editorial">
-          Elegí uno o múltiples objetivos de uso. EVO validará si el hardware seleccionado no solo enciende (compatibilidad física), sino si tiene la potencia real requerida para sostener la carga.
+          Elegí objetivos para comparar especificaciones declaradas. EVO no certifica encendido físico ni potencia real sostenida: FPS, 1% lows y tiempos de aplicación exigen benchmark en la escena/proyecto concreto.
         </p>
       </div>
 
@@ -99,8 +99,10 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
         {PRESET_WORKLOAD_TARGETS.map((target) => {
           const isSelected = selectedTargets.some((t) => t.id === target.id);
           return (
-            <div
+            <button
+              type="button"
               key={target.id}
+              aria-pressed={isSelected}
               onClick={() => onToggleTarget(target)}
               className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between space-y-2.5 ${
                 isSelected
@@ -131,17 +133,17 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
                 <div className="flex justify-between">
                   <span>Meta de Salida:</span>
                   <span className="font-mono text-zinc-200 font-bold">
-                    {target.targetResolution} @ {target.targetFps} FPS
+                    {target.targetFps === null ? 'BENCHMARK DE APLICACIÓN / PROYECTO' : `${target.targetResolution} @ ${target.targetFps} FPS`}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Requisito Mínimo:</span>
+                  <span>Referencia editorial EVO:</span>
                   <span className="font-mono text-zinc-300">
-                    {target.minimumCpuCores}c • {target.minimumRamGb}GB RAM • {target.minimumVramGb}GB VRAM
+                    {target.minimumCpuCores}c • {target.minimumRamGb}GB RAM{target.minimumVramGb !== null ? ` • ${target.minimumVramGb}GB VRAM` : ''}{target.requiresDedicatedGpu ? ' • dGPU requerida' : ''}
                   </span>
                 </div>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -151,7 +153,7 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
         <div className="space-y-4 pt-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider block">
-              EVALUACIÓN PERICIAL CATEGORIZADA:
+              EVALUACIÓN CATEGORIZADA DE CATÁLOGO:
             </span>
             <span className="text-[10px] text-zinc-500 font-mono">
               {auditReports.length} Objetivo(s) Evaluado(s)
@@ -169,7 +171,7 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
                   className={`text-[9px] px-2 py-0.5 rounded font-black uppercase ${
                     categorizedEval.physicalCompatibility.status === 'COMPATIBLE'
                       ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      : categorizedEval.physicalCompatibility.status === 'INCOMPATIBLE' ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                   }`}
                 >
                   {categorizedEval.physicalCompatibility.status}
@@ -226,7 +228,7 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
           {/* AUDIT OF EACH SELECTED TARGET WITH ESTIMATED PERFORMANCE TIER */}
           <div className="space-y-3 pt-2">
             <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider block">
-              4. IDONEIDAD DE CARGA & ESTIMACIÓN DE DESEMPEÑO POR OBJETIVO:
+              4. REFERENCIAS DECLARADAS · RENDIMIENTO REAL NO MEDIDO:
             </span>
 
             {auditReports.map((report) => (
@@ -245,23 +247,22 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
                       </span>
                     </div>
                     <span className="text-[11px] text-zinc-400 font-sans-editorial block">
-                      Estimación: <strong className="text-cyan-300">{report.performanceEstimateLabel}</strong>
+                      Rendimiento: <strong className="text-zinc-300">{report.performanceEstimateLabel}</strong>
                     </span>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     <span
                       className={`text-[10px] px-2.5 py-0.5 rounded font-black uppercase ${
-                        report.suitabilityStatus === 'OPTIMAL'
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                          : report.suitabilityStatus === 'MEETS_RECOMMENDED'
+                        report.suitabilityStatus === 'MEETS_DECLARED_REFERENCES'
                           ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                          : report.suitabilityStatus === 'MEETS_MINIMUM'
+                          : report.suitabilityStatus === 'BELOW_DECLARED_REFERENCES'
                           ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                          : 'bg-red-500/20 text-red-300 border border-red-500/40'
+                          : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
                       }`}
+                      title="Porcentaje de referencias con datos suficientes; no es score de FPS ni idoneidad física"
                     >
-                      {report.suitabilityStatus} ({report.suitabilityScore}%)
+                      {report.suitabilityStatus} · cobertura {report.referenceCoveragePct}%
                     </span>
                   </div>
                 </div>
@@ -271,22 +272,25 @@ export const EvoWorkloadTargetSelector: React.FC<EvoWorkloadTargetSelectorProps>
                 </p>
 
                 {/* Spec checks bar */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-zinc-900 text-[10px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-zinc-900 text-[10px]">
                   {report.specChecks.map((chk, i) => (
                     <div
                       key={i}
                       className={`p-2 rounded-xl border space-y-0.5 ${
-                        chk.passed
-                          ? 'border-emerald-500/30 bg-emerald-950/10 text-emerald-300'
-                          : 'border-red-500/30 bg-red-950/10 text-red-300'
+                        chk.status === 'PASS'
+                          ? 'border-cyan-500/30 bg-cyan-950/10 text-cyan-300'
+                          : chk.status === 'BELOW_REFERENCE' ? 'border-amber-500/30 bg-amber-950/10 text-amber-300'
+                          : 'border-zinc-700 bg-zinc-900/40 text-zinc-300'
                       }`}
                     >
-                      <div className="flex items-center justify-between font-bold">
+                      <div className="flex items-center justify-between gap-2 font-bold">
                         <span>{chk.name}</span>
-                        {chk.passed ? (
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                        {chk.status === 'PASS' ? (
+                          <CheckCircle2 className="w-3 h-3 text-cyan-400 shrink-0" />
+                        ) : chk.status === 'BELOW_REFERENCE' ? (
+                          <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
                         ) : (
-                          <XCircle className="w-3 h-3 text-red-400" />
+                          <HelpCircle className="w-3 h-3 text-zinc-400 shrink-0" />
                         )}
                       </div>
                       <span className="text-[9px] block text-zinc-400 truncate" title={chk.present}>

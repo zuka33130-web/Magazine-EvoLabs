@@ -27,6 +27,7 @@ import {
   Key,
 } from 'lucide-react';
 import { Tomo02MasterPage } from './Tomo02MasterPage';
+import { resolveEditorialChapterIndex } from '../../education/editorialNavigation';
 import {
   TOMO_02_META,
   TOMO_02_FOLDERS,
@@ -99,6 +100,7 @@ interface Tomo02MagazineViewProps {
   initialPage?: number;
   initialSubView?: Tomo02SubView;
   initialSectorNumber?: string;
+  initialChapterId?: string;
 }
 
 type ViewMode = 'continuous' | 'single';
@@ -184,9 +186,12 @@ export const Tomo02MagazineView: React.FC<Tomo02MagazineViewProps> = ({
   initialPage = 1,
   initialSubView,
   initialSectorNumber,
+  initialChapterId,
 }) => {
+  const [initialModuleIndex] = useState(() => resolveEditorialChapterIndex(TOMO_02_MODULES, initialChapterId));
   // Sub-view management
   const [subView, setSubView] = useState<Tomo02SubView>(() => {
+    if (initialModuleIndex >= 0 && !initialSubView) return 'reader';
     try {
       const p = new URLSearchParams(window.location.search);
       // Los enlaces antiguos del magazine redirigen a la Biblia Virtual.
@@ -201,7 +206,7 @@ export const Tomo02MagazineView: React.FC<Tomo02MagazineViewProps> = ({
 
   const [selectedSectorNumber, setSelectedSectorNumber] = useState(getAdvancedSector(initialSectorNumber || safeStorage.getItem('evo_tomo02_last_sector') || '')?.number || '11');
 
-  const [selectedModuleIndex, setSelectedModuleIndex] = useState<number>(0);
+  const [selectedModuleIndex, setSelectedModuleIndex] = useState<number>(Math.max(0, initialModuleIndex));
 
   // Real progress state initialized from safeStorage
   const [moduleProgress, setModuleProgress] = useState<ModuleProgressStatus>(() => {
@@ -878,7 +883,7 @@ export const Tomo02MagazineView: React.FC<Tomo02MagazineViewProps> = ({
 
   if (subView === 'reader') {
     return (
-      <div className="min-h-screen bg-[#060709] text-zinc-100 flex flex-col font-sans-editorial px-4 sm:px-6">
+      <div data-testid="tomo02-module-reader" data-chapter-id={TOMO_02_MODULES[selectedModuleIndex]?.id || ''} data-chapter-index={selectedModuleIndex} className="min-h-screen bg-[#060709] text-zinc-100 flex flex-col font-sans-editorial px-4 sm:px-6">
         <Tomo02ModuleReader
           moduleIndex={selectedModuleIndex}
           onBackToIndex={() => {
@@ -1500,7 +1505,7 @@ export const Tomo02MagazineView: React.FC<Tomo02MagazineViewProps> = ({
         )}
 
         {/* ========================================================
-            MODULE PAGES: 27 TECHNICAL MODULES (A4 EDITORIAL SPREADS)
+            MODULE PAGES: 30 TECHNICAL MODULES (A4 EDITORIAL SPREADS)
         ======================================================== */}
         {TOMO_02_MODULES.map((mod, idx) => {
           const modPageNumber = 7 + idx;

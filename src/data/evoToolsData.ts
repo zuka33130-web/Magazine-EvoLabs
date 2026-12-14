@@ -664,3 +664,6 @@ export const EVO_MASTER_TOOLS_CATALOG: EvoToolDefinition[] = [
     sourceComponent: 'src/components/common/EvoTransferChallengeModal.tsx',
   },
 ];
+
+/** Utilidades autónomas del catálogo. `diag-boot-seq` sigue activo como Boot Lab de Tomo 08 (PRACTICAR). */
+export const EVO_INDEPENDENT_TOOLS_CATALOG = EVO_MASTER_TOOLS_CATALOG.filter(tool => tool.id !== 'diag-boot-seq');

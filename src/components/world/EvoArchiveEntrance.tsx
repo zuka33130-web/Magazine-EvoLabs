@@ -1,36 +1,42 @@
 import React from 'react';
 import { ArchiveShelvesSvg } from '../../assets/evo-world/LabIllustrations';
 import { Tome01DossierSummary } from '../../types';
+import { CANONICAL_TOMES } from '../../data/evoCatalog';
 import {
   BookOpen,
   ArrowRight,
-  ShieldCheck,
   CheckCircle2,
   Circle,
-  FileText,
-  MapPin,
   ChevronLeft,
 } from 'lucide-react';
 
 interface EvoArchiveEntranceProps {
   onEnterTome01: () => void;
   onEnterMagazine?: () => void;
-  onEnterTome02?: () => void;
-  onEnterTome03?: () => void;
-  onEnterTome04?: () => void;
-  onEnterTome08?: () => void;
+  onEnterTome?: (tomeId: string) => void;
   onEnterBootLab?: () => void;
   onBackToMap: () => void;
   dossierSummary: Tome01DossierSummary;
 }
 
+const ARCHIVE_TOME_STYLES: Record<string, { border: string; text: string; pill: string; button: string; badge: string }> = {
+  '02': { border: 'border-cyan-500/30 hover:border-cyan-400', text: 'text-cyan-400', pill: 'bg-cyan-950 border-cyan-800', button: 'bg-cyan-400 hover:bg-cyan-300', badge: '40 TITULARES + 30 MÓDULOS' },
+  '03': { border: 'border-emerald-500/30 hover:border-emerald-400', text: 'text-emerald-400', pill: 'bg-emerald-950 border-emerald-800', button: 'bg-emerald-400 hover:bg-emerald-300', badge: 'BANCO DE REPARACIÓN' },
+  '04': { border: 'border-purple-500/30 hover:border-purple-400', text: 'text-purple-400', pill: 'bg-purple-950 border-purple-800', button: 'bg-purple-400 hover:bg-purple-300', badge: 'MICROMECÁNICA Y ELECTRÓNICA' },
+  '05': { border: 'border-sky-500/30 hover:border-sky-400', text: 'text-sky-400', pill: 'bg-sky-950 border-sky-800', button: 'bg-sky-400 hover:bg-sky-300', badge: 'REDES Y FORENSIA' },
+  '06': { border: 'border-rose-500/30 hover:border-rose-400', text: 'text-rose-400', pill: 'bg-rose-950 border-rose-800', button: 'bg-rose-400 hover:bg-rose-300', badge: 'DEFENSA Y ANÁLISIS' },
+  '07': { border: 'border-amber-500/30 hover:border-amber-400', text: 'text-amber-400', pill: 'bg-amber-950 border-amber-800', button: 'bg-amber-400 hover:bg-amber-300', badge: 'METROLOGÍA Y RENDIMIENTO' },
+  '08': { border: 'border-emerald-500/30 hover:border-emerald-400', text: 'text-emerald-400', pill: 'bg-emerald-950 border-emerald-800', button: 'bg-emerald-400 hover:bg-emerald-300', badge: 'REVISTA A4 + LAB' },
+  '09': { border: 'border-blue-500/30 hover:border-blue-400', text: 'text-blue-400', pill: 'bg-blue-950 border-blue-800', button: 'bg-blue-400 hover:bg-blue-300', badge: 'FUNDAMENTOS DE CÓDIGO' },
+  '10': { border: 'border-violet-500/30 hover:border-violet-400', text: 'text-violet-400', pill: 'bg-violet-950 border-violet-800', button: 'bg-violet-400 hover:bg-violet-300', badge: 'SISTEMAS DE IA' },
+  '11': { border: 'border-orange-500/30 hover:border-orange-400', text: 'text-orange-400', pill: 'bg-orange-950 border-orange-800', button: 'bg-orange-400 hover:bg-orange-300', badge: 'ELECTRÓNICA APLICADA' },
+  '12': { border: 'border-fuchsia-500/30 hover:border-fuchsia-400', text: 'text-fuchsia-400', pill: 'bg-fuchsia-950 border-fuchsia-800', button: 'bg-fuchsia-400 hover:bg-fuchsia-300', badge: 'EVO GAME FORGE' },
+};
+
 export const EvoArchiveEntrance: React.FC<EvoArchiveEntranceProps> = ({
   onEnterTome01,
   onEnterMagazine,
-  onEnterTome02,
-  onEnterTome03,
-  onEnterTome04,
-  onEnterTome08,
+  onEnterTome,
   onEnterBootLab,
   onBackToMap,
   dossierSummary,
@@ -109,7 +115,7 @@ export const EvoArchiveEntrance: React.FC<EvoArchiveEntranceProps> = ({
             </h2>
           </div>
           <span className="font-mono-tech text-xs text-zinc-500">
-            {completedCount}/7 CAPÍTULOS COMPLETADOS
+            TOMO 01 · {completedCount}/7 CAPÍTULOS
           </span>
         </div>
 
@@ -149,7 +155,7 @@ export const EvoArchiveEntrance: React.FC<EvoArchiveEntranceProps> = ({
                     >
                       <div className="font-bold flex items-center justify-center gap-1">
                         {isDone ? <CheckCircle2 className="w-3 h-3 text-emerald-400" /> : <Circle className="w-2.5 h-2.5" />}
-                        <span>CAP 0{chap.num}</span>
+                        <span>CAP {chap.num}</span>
                       </div>
                     </div>
                   );
@@ -189,122 +195,46 @@ export const EvoArchiveEntrance: React.FC<EvoArchiveEntranceProps> = ({
           </div>
         </div>
 
-        {/* Active Volumes Shelf: Tomo 02, Tomo 03, Tomo 04 */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
-          {/* TOMO 02 */}
-          <div className="p-5 rounded-xl border border-cyan-500/30 bg-zinc-950/80 hover:border-cyan-400 transition-all flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center justify-between font-mono-tech text-[10px] text-cyan-400 uppercase mb-1">
-                <span className="font-bold">TOMO 02 // DISPONIBLE</span>
-                <span className="px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-800 text-[9px]">40 PÁGINAS A4</span>
-              </div>
-              <div className="font-display font-bold text-lg text-white">
-                LA BIBLIA NEGRA DE WINDOWS
-              </div>
-              <p className="font-sans-editorial text-xs text-zinc-400 mt-1 leading-relaxed">
-                30 cirugías sin reinstalar el sistema: BSODs, registro, telemetría, DPC latency y kernel.
-              </p>
-            </div>
-            {onEnterTome02 && (
-              <button
-                type="button"
-                onClick={onEnterTome02}
-                className="w-full py-2 px-3 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-black font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(6,182,212,0.3)]"
-              >
-                <span>ABRIR TOMO 02</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
+        {/* Colección canónica 02–12: una sola fuente editorial, sin estantería parcial. */}
+        <div className="pt-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-mono-tech text-xs font-bold uppercase tracking-widest text-zinc-400">COLECCIÓN CANÓNICA // TOMOS 02–12</h3>
+            <span className="font-mono-tech text-[10px] text-zinc-500">11 LECTORES COMPLETOS</span>
           </div>
-
-          {/* TOMO 03 */}
-          <div className="p-5 rounded-xl border border-emerald-500/30 bg-zinc-950/80 hover:border-emerald-400 transition-all flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center justify-between font-mono-tech text-[10px] text-emerald-400 uppercase mb-1">
-                <span className="font-bold">TOMO 03 // DISPONIBLE</span>
-                <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-[9px]">48 PÁGINAS A4</span>
-              </div>
-              <div className="font-display font-bold text-lg text-white">
-                REPARÁ TU PC // BANCO
-              </div>
-              <p className="font-sans-editorial text-xs text-zinc-400 mt-1 leading-relaxed">
-                32 módulos de banco: fuentes ATX, multímetro pericial, Q-LEDs, bucles de reinicio y VRMs.
-              </p>
-            </div>
-            {onEnterTome03 && (
-              <button
-                type="button"
-                onClick={onEnterTome03}
-                className="w-full py-2 px-3 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.3)]"
-              >
-                <span>ABRIR TOMO 03</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* TOMO 04 */}
-          <div className="p-5 rounded-xl border border-purple-500/30 bg-zinc-950/80 hover:border-purple-400 transition-all flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center justify-between font-mono-tech text-[10px] text-purple-400 uppercase mb-1">
-                <span className="font-bold">TOMO 04 // DISPONIBLE</span>
-                <span className="px-1.5 py-0.5 rounded bg-purple-950 border border-purple-800 text-[9px]">50 PÁGINAS A4</span>
-              </div>
-              <div className="font-display font-bold text-lg text-white">
-                REPARÁ TU NOTEBOOK
-              </div>
-              <p className="font-sans-editorial text-xs text-zinc-400 mt-1 leading-relaxed">
-                33 módulos portátiles: micromecánica, cargadores, DC Jack, baterías Li-Po, flex eDP y térmico.
-              </p>
-            </div>
-            {onEnterTome04 && (
-              <button
-                type="button"
-                onClick={onEnterTome04}
-                className="w-full py-2 px-3 rounded-lg bg-purple-400 hover:bg-purple-300 text-black font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(168,85,247,0.3)]"
-              >
-                <span>ABRIR TOMO 04</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* TOMO 08 */}
-          <div className="p-5 rounded-xl border border-emerald-500/40 bg-zinc-950/80 hover:border-emerald-400 transition-all flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center justify-between font-mono-tech text-[10px] text-emerald-400 uppercase mb-1">
-                <span className="font-bold">TOMO 08 // DISPONIBLE</span>
-                <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-[9px]">REVISTA A4 + LAB</span>
-              </div>
-              <div className="font-display font-bold text-lg text-white">
-                SISTEMA EVO LABS DE ARRANQUE Y DIAGNÓSTICO
-              </div>
-              <p className="font-sans-editorial text-xs text-zinc-400 mt-1 leading-relaxed">
-                “Del botón POWER a Windows, paso a paso.” Recorrido guiado de 35 estados desde la alimentación de espera (+5VSB) hasta el escritorio de Windows.
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2">
-              {onEnterTome08 && (
-                <button
-                  type="button"
-                  onClick={onEnterTome08}
-                  className="flex-1 py-2 px-3 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(16,185,129,0.3)]"
-                >
-                  <span>REVISTA A4</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {onEnterBootLab && (
-                <button
-                  type="button"
-                  onClick={onEnterBootLab}
-                  className="flex-1 py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-emerald-500/40 text-emerald-300 font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <span>LABORATORIO</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {CANONICAL_TOMES.filter(tome => tome.id !== '01').map(tome => {
+              const style = ARCHIVE_TOME_STYLES[tome.id];
+              return (
+                <article key={tome.id} data-testid={`archive-tome-${tome.id}`} className={`p-5 rounded-xl border bg-zinc-950/80 transition-all flex flex-col justify-between space-y-4 ${style.border}`}>
+                  <div className="space-y-2">
+                    <div className={`flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[10px] uppercase ${style.text}`}>
+                      <span className="font-bold whitespace-nowrap">TOMO {tome.id} // DISPONIBLE</span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[9px] text-right ${style.pill}`}>{style.badge}</span>
+                    </div>
+                    <h4 className="font-display font-bold text-lg text-white uppercase">{tome.title}</h4>
+                    <p className="font-sans-editorial text-xs text-zinc-300 leading-relaxed">{tome.subtitle}</p>
+                    <p className="font-sans-editorial text-[11px] text-zinc-500 leading-relaxed">{tome.description}</p>
+                  </div>
+                  <div className={tome.id === '08' ? 'flex flex-col sm:flex-row gap-2' : ''}>
+                    {onEnterTome && (
+                      <button
+                        type="button"
+                        data-testid={`archive-open-tome-${tome.id}`}
+                        onClick={() => onEnterTome(tome.id)}
+                        className={`${tome.id === '08' ? 'flex-1' : 'w-full'} py-2 px-3 rounded-lg text-black font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${style.button}`}
+                      >
+                        <span>ABRIR TOMO {tome.id}</span><ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {tome.id === '08' && onEnterBootLab && (
+                      <button type="button" onClick={onEnterBootLab} className="flex-1 py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-emerald-500/40 text-emerald-300 font-mono-tech text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+                        <span>LABORATORIO</span><ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </div>

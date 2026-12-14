@@ -4,7 +4,7 @@
 //              TODOS LOS ELEMENTOS DE LA COMPUTADORA. NINGÚN COMPONENTE BLOQUEADO."
 // ============================================================================
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Layers,
   Cpu,
@@ -57,6 +57,11 @@ import { EvoHardwareDiscoveryModal } from './EvoHardwareDiscoveryModal';
 import { EvoComponentDetailsModal } from './EvoComponentDetailsModal';
 import { EvoImpactAnalysisModal } from './EvoImpactAnalysisModal';
 import { EvoCompatibilityGraphModal } from './EvoCompatibilityGraphModal';
+import { assembleMachineFromBuilder, declaredRamModuleQuantity, isKnownModelText } from '../services/builderMachineFactory';
+
+function exactCatalogItem(category: SubsystemType, model: unknown): BuildComponentItem | undefined {
+  return HardwareCatalogProvider.findExactBuildItem(category, model);
+}
 
 interface EvoUniversalPcBuilderProps {
   initialMachine?: Machine;
@@ -138,38 +143,32 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
 
   // Core Subsystems
   const [selectedMb, setSelectedMb] = useState<BuildComponentItem | undefined>(() => {
-    if (initialMachine?.motherboard?.model && initialMachine.motherboard.model !== 'Motherboard No Especificada') {
-      const match = HardwareCatalogProvider.getAllComponents().find((c) =>
-        c.category === 'motherboard' && c.model.toLowerCase().includes(initialMachine.motherboard.model.toLowerCase())
-      );
-      if (match) return HardwareCatalogProvider.toBuildItem(match);
+    if (isKnownModelText(initialMachine?.motherboard?.model)) {
+      const match = exactCatalogItem('motherboard', initialMachine!.motherboard.model);
+      if (match) return match;
       return {
         id: 'mb-custom-init',
         subsystem: 'motherboard',
         model: initialMachine.motherboard.model,
         specsSummary: `Socket: ${initialMachine.motherboard.socket} • ${initialMachine.motherboard.ramType} • ${initialMachine.motherboard.formFactor}`,
-        estimatedPriceUsd: 130,
         valueRating: 'BALANCED',
-        valueRationale: 'Cargada de especificación inicial.',
+        valueRationale: 'Representación de la máquina activa; conserva su procedencia original y precio UNKNOWN.',
       };
     }
     return undefined;
   });
 
   const [selectedCpu, setSelectedCpu] = useState<BuildComponentItem | undefined>(() => {
-    if (initialMachine?.cpu?.model && initialMachine.cpu.model !== 'CPU No Especificada') {
-      const match = HardwareCatalogProvider.getAllComponents().find((c) =>
-        c.category === 'cpu' && c.model.toLowerCase().includes(initialMachine.cpu.model.split('@')[0].trim().toLowerCase())
-      );
-      if (match) return HardwareCatalogProvider.toBuildItem(match);
+    if (isKnownModelText(initialMachine?.cpu?.model)) {
+      const match = exactCatalogItem('cpu', initialMachine!.cpu.model);
+      if (match) return match;
       return {
         id: 'cpu-custom-init',
         subsystem: 'cpu',
         model: initialMachine.cpu.model,
         specsSummary: `Socket: ${initialMachine.cpu.socket} • ${initialMachine.cpu.cores} Cores • ${initialMachine.cpu.tdpW}W TDP`,
-        estimatedPriceUsd: 190,
         valueRating: 'BALANCED',
-        valueRationale: 'Cargada de especificación inicial.',
+        valueRationale: 'Representación de la máquina activa; conserva su procedencia original y precio UNKNOWN.',
       };
     }
     return undefined;
@@ -177,19 +176,16 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
 
   // Multiple GPUs
   const [selectedGpus, setSelectedGpus] = useState<BuildComponentItem[]>(() => {
-    if (initialMachine?.gpu?.model && !initialMachine.gpu.model.includes('No Especificada')) {
-      const match = HardwareCatalogProvider.getAllComponents().find((c) =>
-        c.category === 'gpu' && c.model.toLowerCase().includes(initialMachine.gpu.model.toLowerCase())
-      );
-      if (match) return [HardwareCatalogProvider.toBuildItem(match)];
+    if (isKnownModelText(initialMachine?.gpu?.model)) {
+      const match = exactCatalogItem('gpu', initialMachine!.gpu.model);
+      if (match) return [match];
       return [{
         id: 'gpu-custom-init',
         subsystem: 'gpu',
         model: initialMachine.gpu.model,
         specsSummary: `${initialMachine.gpu.vramGb}GB VRAM • ${initialMachine.gpu.powerW}W`,
-        estimatedPriceUsd: 300,
         valueRating: 'BALANCED',
-        valueRationale: 'Cargada de especificación inicial.',
+        valueRationale: 'Representación de la máquina activa; conserva su procedencia original y precio UNKNOWN.',
       }];
     }
     return [];
@@ -197,20 +193,15 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
 
   // Multiple RAM Modules
   const [ramModules, setRamModules] = useState<{ item: BuildComponentItem; quantity: number }[]>(() => {
-    if (initialMachine?.ram?.sizeGb) {
-      const match = HardwareCatalogProvider.getAllComponents().find((c) =>
-        c.category === 'ram' && c.specsSummary.includes(`${initialMachine.ram.sizeGb}GB`)
-      );
-      if (match) return [{ item: HardwareCatalogProvider.toBuildItem(match), quantity: 1 }];
+    if (initialMachine?.ram?.sizeGb && initialMachine.ram.sizeGb > 0) {
       return [{
         item: {
           id: 'ram-custom-init',
           subsystem: 'ram',
           model: `Memoria RAM ${initialMachine.ram.sizeGb}GB ${initialMachine.ram.type}`,
           specsSummary: `${initialMachine.ram.sizeGb}GB • ${initialMachine.ram.type} • ${initialMachine.ram.configuredSpeedMts} MT/s`,
-          estimatedPriceUsd: 70,
           valueRating: 'BALANCED',
-          valueRationale: 'Cargada de especificación inicial.',
+          valueRationale: 'Representación de la máquina activa; conserva su procedencia original y precio UNKNOWN.',
         },
         quantity: 1,
       }];
@@ -220,19 +211,16 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
 
   // Multiple Storage Drives
   const [storageDrives, setStorageDrives] = useState<BuildComponentItem[]>(() => {
-    if (initialMachine?.storage?.model) {
-      const match = HardwareCatalogProvider.getAllComponents().find((c) =>
-        c.category === 'storage' && c.model.toLowerCase().includes(initialMachine.storage.model!.toLowerCase())
-      );
-      if (match) return [HardwareCatalogProvider.toBuildItem(match)];
+    if (isKnownModelText(initialMachine?.storage?.model)) {
+      const match = exactCatalogItem('storage', initialMachine!.storage.model);
+      if (match) return [match];
       return [{
         id: 'storage-custom-init',
         subsystem: 'storage',
         model: initialMachine.storage.model,
         specsSummary: `${initialMachine.storage.capacityGb}GB • ${initialMachine.storage.type}`,
-        estimatedPriceUsd: 80,
         valueRating: 'BALANCED',
-        valueRationale: 'Cargada de especificación inicial.',
+        valueRationale: 'Representación de la máquina activa; conserva su procedencia original y precio UNKNOWN.',
       }];
     }
     return [];
@@ -245,30 +233,40 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
 
   // Fans (Count + model)
   const [fanItem, setFanItem] = useState<BuildComponentItem | undefined>(undefined);
-  const [fanQuantity, setFanQuantity] = useState<number>(3);
+  const [fanQuantity, setFanQuantity] = useState<number | null>(initialMachine?.fans?.count ?? null);
 
-  // Firmware BIOS
-  const [biosVersion, setBiosVersion] = useState<string>(initialMachine?.bios?.version || 'F.24 (Oficial)');
-  const [biosDate, setBiosDate] = useState<string>(initialMachine?.bios?.releaseDate || '2024-08-15');
-  const [biosUefi, setBiosUefi] = useState<boolean>(true);
+  // Firmware BIOS — blank means UNKNOWN, never a fictional release.
+  const [biosVersion, setBiosVersion] = useState<string>(initialMachine?.bios?.version || '');
+  const [biosDate, setBiosDate] = useState<string>(initialMachine?.bios?.releaseDate || '');
+  const [biosUefi, setBiosUefi] = useState<boolean | null>(initialMachine?.bios?.uefiMode ?? null);
 
   // Network & Audio
-  const [ethernetModel, setEthernetModel] = useState<string>(initialMachine?.network?.ethernet?.[0] || 'Realtek RTL8125 2.5 GbE');
-  const [wifiModel, setWifiModel] = useState<string>(initialMachine?.network?.wifi || 'Intel Wi-Fi 6E AX210 160MHz');
-  const [audioModel, setAudioModel] = useState<string>(initialMachine?.audio?.integrated || 'Realtek ALC897 High Definition Audio');
+  const [ethernetModel, setEthernetModel] = useState<string>(initialMachine?.network?.ethernet?.[0] || '');
+  const [wifiModel, setWifiModel] = useState<string>(initialMachine?.network?.wifi || '');
+  const [audioModel, setAudioModel] = useState<string>(initialMachine?.audio?.integrated || '');
 
-  // Monitors (Array!)
-  const [monitorsList, setMonitorsList] = useState<{ model: string; resolution: string; refreshHz: number; adaptiveSync: string }[]>([
-    {
-      model: initialMachine?.displayDetailed?.model || 'Monitor Gaming 24" 1080p 144Hz',
-      resolution: initialMachine?.displayDetailed?.resolution || '1920x1080',
-      refreshHz: initialMachine?.displayDetailed?.refreshHz || 144,
-      adaptiveSync: initialMachine?.displayDetailed?.adaptiveSync || 'FreeSync',
-    },
-  ]);
+  // Monitors — only declared displays are loaded.
+  const [monitorsList, setMonitorsList] = useState<{ model: string; resolution: string; refreshHz: number | null; adaptiveSync: string }[]>(() => {
+    if (initialMachine?.monitors?.length) return initialMachine.monitors.map(item => ({ model: item.model, resolution: item.resolution, refreshHz: item.refreshHz, adaptiveSync: item.adaptiveSync || '' }));
+    if (initialMachine?.displayDetailed) return [{
+      model: initialMachine.displayDetailed.model || '', resolution: initialMachine.displayDetailed.resolution,
+      refreshHz: initialMachine.displayDetailed.refreshHz, adaptiveSync: initialMachine.displayDetailed.adaptiveSync || '',
+    }];
+    if (initialMachine?.display && initialMachine.display.provenance !== 'UNKNOWN') return [{ model: '', resolution: initialMachine.display.resolution, refreshHz: initialMachine.display.refreshHz, adaptiveSync: '' }];
+    return [];
+  });
 
   // Peripherals
   const [selectedPeripherals, setSelectedPeripherals] = useState<Record<string, BuildComponentItem>>({});
+  const initialSelectionRef = useRef<Record<string, unknown> | null>(null);
+  if (!initialSelectionRef.current) {
+    initialSelectionRef.current = {
+      motherboard: selectedMb, cpu: selectedCpu, gpu: selectedGpus, ram: ramModules, storage: storageDrives,
+      psu: selectedPsu, cooling: selectedCooling, case: selectedCase, fans: { fanItem, fanQuantity },
+      bios: { biosVersion, biosDate, biosUefi }, network: { ethernetModel, wifiModel }, audio: audioModel,
+      monitors: monitorsList, peripherals: selectedPeripherals,
+    };
+  }
 
   // Dynamic compatibility evaluation
   const engine = useMemo(() => new DeterministicCompatibilityEngine(), []);
@@ -335,14 +333,9 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
           detail: `Socket incompatible: CPU (${cpuSocket}) ≠ Motherboard (${mbSocket}).`,
         };
       }
-      if (/9800x3d|9950x|9900x/i.test(item.model) && /b650|x670/i.test(selectedMb.model)) {
-        return {
-          status: 'COMPATIBLE_AFTER_BIOS_UPDATE',
-          label: 'REQUIERE BIOS UPDATE',
-          detail: 'Compatible tras actualizar BIOS a AGESA 1.2.0.0 o posterior.',
-        };
-      }
-      return { status: 'COMPATIBLE', label: 'COMPATIBLE', detail: 'Socket nativo verificado.' };
+      return mbSocket && cpuSocket
+        ? { status: 'UNKNOWN', label: 'BIOS/CSL UNKNOWN', detail: 'Socket mecánico coincide; revisar CPU Support List, revisión de PCB y BIOS instalada.' }
+        : { status: 'UNKNOWN', label: 'SOCKET UNKNOWN', detail: 'Falta socket explícito en CPU o motherboard.' };
     }
 
     if (activeCategoryKey === 'motherboard' && selectedCpu) {
@@ -355,7 +348,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
           detail: `Socket incompatible: Motherboard (${mbSocket}) ≠ CPU (${cpuSocket}).`,
         };
       }
-      return { status: 'COMPATIBLE', label: 'COMPATIBLE', detail: 'Socket nativo verificado.' };
+      return cpuSocket && mbSocket ? { status: 'UNKNOWN', label: 'BIOS/CSL UNKNOWN', detail: 'Socket mecánico coincide; revisar CPU Support List, revisión de PCB y BIOS instalada.' } : { status: 'UNKNOWN', label: 'SOCKET UNKNOWN', detail: 'Falta socket explícito en CPU o motherboard.' };
     }
 
     if (activeCategoryKey === 'ram' && selectedMb) {
@@ -365,7 +358,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
       const ramIsDdr4 = item.specsSummary.includes('DDR4');
       if (mbIsDdr5 && ramIsDdr4) return { status: 'INCOMPATIBLE', label: 'INCOMPATIBLE', detail: 'Motherboard DDR5 ≠ Memoria DDR4.' };
       if (mbIsDdr4 && ramIsDdr5) return { status: 'INCOMPATIBLE', label: 'INCOMPATIBLE', detail: 'Motherboard DDR4 ≠ Memoria DDR5.' };
-      return { status: 'COMPATIBLE', label: 'COMPATIBLE', detail: 'Generación DDR coincidente.' };
+      return (mbIsDdr5 && ramIsDdr5) || (mbIsDdr4 && ramIsDdr4) ? { status: 'COMPATIBLE', label: 'DDR COINCIDE · QVL PENDIENTE', detail: 'Generación DIMM coincidente; QVL, población y perfil OC no certificados.' } : { status: 'UNKNOWN', label: 'DDR UNKNOWN', detail: 'Falta generación DDR explícita.' };
     }
 
     if (activeCategoryKey === 'gpu' && selectedCase) {
@@ -380,7 +373,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
       }
     }
 
-    return { status: 'COMPATIBLE', label: 'COMPATIBLE', detail: 'Sin advertencias detectadas.' };
+    return { status: 'UNKNOWN', label: 'AUDITORÍA GLOBAL PENDIENTE', detail: 'Sin conflicto en las reglas rápidas; revisar grafo global, PSU, BIOS, PCIe y montaje.' };
   };
 
   // Add / Assign Component to the machine
@@ -433,7 +426,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
             if (exists) {
               return prev.map((m) => (m.item.id === item.id ? { ...m, quantity: m.quantity + 1 } : m));
             }
-            return [...prev, { item, quantity: 2 }]; // Default 2 sticks
+            return [...prev, { item, quantity: declaredRamModuleQuantity(item) }]; // Declared kit composition, else one unit.
           });
         }
         break;
@@ -494,7 +487,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
       model: manualModel.trim(),
       manufacturer: manualMfr.trim() || 'Desconocido',
       specsSummary: manualSpecs.trim() || `Socket: ${manualSocket} • Especificación manual ingresada por el usuario.`,
-      estimatedPriceUsd: 100,
+      verificationStatus: 'USER_ENTERED',
       ownershipState: 'USER_ENTERED' as any,
       valueRating: 'BALANCED',
       valueRationale: 'Componente personalizado ingresado manualmente con campos técnicos.',
@@ -510,8 +503,9 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
       specifications: { socket: manualSocket },
       aliases: [manualItem.model],
       sources: ['Ingreso manual'],
-      confidence: 80,
-      status: 'VERIFIED',
+      confidence: 0,
+      status: 'COMMUNITY',
+      verificationStatus: 'USER_ENTERED',
       retrievedAt: new Date().toISOString(),
     });
 
@@ -522,125 +516,51 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
     setManualSpecs('');
   };
 
-  // Construct final Machine object and proceed to assembly
+  // Construct an UNKNOWN-safe draft. LabCore/EvoOperatingProvider forks PHYSICAL to CLONE.
   const handleStartLab = () => {
-    const totalRamGb = ramModules.reduce((sum, r) => {
-      const match = r.item.specsSummary.match(/(\d+)\s*GB/i);
-      const singleGb = match ? parseInt(match[1], 10) : 8;
-      return sum + singleGb * r.quantity;
-    }, 0);
-
-    const primaryGpu = selectedGpus[0];
-    const primaryStorage = storageDrives[0];
-
-    const constructedMachine: Machine = {
-      id: initialMachine?.id || `MCH-BLD-${Date.now()}`,
-      alias: machineAlias.trim() || (selectedCpu ? `${selectedCpu.model} PC` : 'Mi PC Evaluada'),
-      isDetected: initialMachine?.isDetected || false,
-      source: 'MANUAL_BUILD',
-      createdAt: initialMachine?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      overallProvenance: initialMachine?.overallProvenance || 'ESTIMATED',
-      motherboard: {
-        model: selectedMb?.model || 'Motherboard Genérica',
-        socket: (selectedMb?.specsSummary.match(/Socket\s*:\s*([\w\d-]+)/i) || [])[1] || 'UNKNOWN',
-        chipset: (selectedMb?.specsSummary.match(/Chipset\s*:\s*([\w\d-]+)/i) || [])[1] || 'B760',
-        ramSlots: 4,
-        ramType: selectedMb?.specsSummary.includes('DDR5') ? 'DDR5' : 'DDR4',
-        pcieGen: 'PCIe 4.0',
-        formFactor: selectedMb?.specsSummary.includes('Micro-ATX') ? 'Micro-ATX' : 'ATX',
-        provenance: 'ESTIMATED',
-      },
-      cpu: {
-        model: selectedCpu?.model || 'CPU Genérica',
-        socket: (selectedCpu?.specsSummary.match(/Socket\s*:\s*([\w\d-]+)/i) || [])[1] || 'UNKNOWN',
-        cores: parseInt((selectedCpu?.specsSummary.match(/(\d+)\s*Cores/i) || [])[1] || '6', 10),
-        threads: parseInt((selectedCpu?.specsSummary.match(/(\d+)\s*Threads/i) || [])[1] || '12', 10),
-        tdpW: parseInt((selectedCpu?.specsSummary.match(/(\d+)\s*W\s*TDP/i) || [])[1] || '65', 10),
-        hasIGPU: !!(selectedCpu?.specsSummary.toLowerCase().includes('igpu') || selectedCpu?.specsSummary.toLowerCase().includes('uhd')),
-        provenance: 'ESTIMATED',
-      },
-      ram: {
-        sizeGb: totalRamGb > 0 ? totalRamGb : 16,
-        configuredSpeedMts: 3200,
-        type: ramModules[0]?.item.specsSummary.includes('DDR5') ? 'DDR5' : 'DDR4',
-        channels: ramModules.length > 1 || (ramModules[0]?.quantity || 1) >= 2 ? 2 : 1,
-        provenance: 'ESTIMATED',
-      },
-      ramModules: ramModules.map((r) => ({
-        model: r.item.model,
-        sizeGb: parseInt((r.item.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '8', 10),
-        speedMts: parseInt((r.item.specsSummary.match(/(\d+)\s*MT\/s/i) || [])[1] || '3200', 10),
-        type: r.item.specsSummary.includes('DDR5') ? 'DDR5' : 'DDR4',
-        quantity: r.quantity,
-      })),
-      gpu: {
-        model: primaryGpu?.model || (selectedCpu?.specsSummary.includes('iGPU') ? 'Gráficos Integrados de CPU' : 'GPU No Especificada'),
-        vramGb: parseInt((primaryGpu?.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '0', 10),
-        powerW: parseInt((primaryGpu?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '0', 10),
-        isDedicated: !!primaryGpu,
-        provenance: 'ESTIMATED',
-      },
-      gpus: selectedGpus.map((g) => ({
-        model: g.model,
-        vramGb: parseInt((g.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '0', 10),
-        powerW: parseInt((g.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '0', 10),
-        isDedicated: true,
-        provenance: 'ESTIMATED',
-      })),
-      storage: {
-        type: primaryStorage?.specsSummary.includes('NVMe') ? 'NVMe M.2' : 'SATA SSD',
-        capacityGb: parseInt((primaryStorage?.specsSummary.match(/(\d+)\s*(GB|TB)/i) || [])[1] || '500', 10),
-        model: primaryStorage?.model,
-        provenance: 'ESTIMATED',
-      },
-      storageDrives: storageDrives.map((s) => ({
-        model: s.model,
-        capacityGb: parseInt((s.specsSummary.match(/(\d+)\s*TB/i) || [])[1] || '0', 10) * 1000 || parseInt((s.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '500', 10),
-        type: s.specsSummary.includes('NVMe') ? 'NVMe M.2' : 'SATA SSD',
-      })),
-      psu: {
-        wattageW: parseInt((selectedPsu?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '650', 10),
-        rating: selectedPsu?.specsSummary.match(/80\+\s*[\w]+/i)?.[0] || '80+ Bronze',
-        provenance: 'ESTIMATED',
-      },
-      cooling: {
-        type: selectedCooling?.specsSummary.includes('Líquida') ? 'AIO Liquid 360mm' : 'Air Tower',
-        tdpCapacityW: parseInt((selectedCooling?.specsSummary.match(/(\d+)\s*W\s*TDP/i) || [])[1] || '180', 10),
-        provenance: 'ESTIMATED',
-      },
-      chassis: selectedCase
-        ? {
-            model: selectedCase.model,
-            formFactor: selectedCase.specsSummary.includes('Micro-ATX') ? 'Micro-ATX' : 'ATX',
-            gpuClearanceMm: parseInt((selectedCase.specsSummary.match(/Max\s*GPU\s*:\s*(\d+)\s*mm/i) || [])[1] || '360', 10),
-            coolerClearanceMm: parseInt((selectedCase.specsSummary.match(/Max\s*Cooler\s*CPU\s*:\s*(\d+)\s*mm/i) || [])[1] || '165', 10),
-            provenance: 'ESTIMATED',
-          }
-        : undefined,
-      fans: fanItem ? { model: fanItem.model, count: fanQuantity, sizeMm: 120, provenance: 'ESTIMATED' } : undefined,
-      bios: {
-        motherboardModel: selectedMb?.model || 'Placa Base',
-        version: biosVersion,
-        releaseDate: biosDate,
-        uefiMode: biosUefi,
-        provenance: 'ESTIMATED',
-      },
-      network: {
-        ethernet: [ethernetModel],
-        wifi: wifiModel,
-        provenance: 'ESTIMATED',
-      },
-      audio: {
-        integrated: audioModel,
-        provenance: 'ESTIMATED',
-      },
+    const currentSelection: Record<string, unknown> = {
+      motherboard: selectedMb,
+      cpu: selectedCpu,
+      gpu: selectedGpus,
+      ram: ramModules,
+      storage: storageDrives,
+      psu: selectedPsu,
+      cooling: selectedCooling,
+      case: selectedCase,
+      fans: { fanItem, fanQuantity },
+      bios: { biosVersion, biosDate, biosUefi },
+      network: { ethernetModel, wifiModel },
+      audio: audioModel,
       monitors: monitorsList,
-      peripherals: Object.fromEntries(
-        (Object.values(selectedPeripherals) as BuildComponentItem[]).map((p) => [p.subsystem, p.model])
-      ),
+      peripherals: selectedPeripherals,
     };
-
+    const original = initialSelectionRef.current || {};
+    const changed = Object.fromEntries(
+      Object.entries(currentSelection).map(([key, value]) => [key, JSON.stringify(value) !== JSON.stringify(original[key])])
+    );
+    const machineId = initialMachine?.id || `MCH-BLD-${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)}`;
+    const constructedMachine = assembleMachineFromBuilder({
+      initialMachine,
+      machineId,
+      alias: machineAlias.trim() || (selectedCpu ? `${selectedCpu.model} PC` : 'PC virtual evaluada'),
+      changed,
+      motherboard: selectedMb,
+      cpu: selectedCpu,
+      gpus: selectedGpus,
+      ramModules,
+      storageDrives,
+      psu: selectedPsu,
+      cooling: selectedCooling,
+      caseItem: selectedCase,
+      fanItem,
+      fanQuantity,
+      bios: { version: biosVersion, releaseDate: biosDate, uefiMode: biosUefi },
+      ethernetModel,
+      wifiModel,
+      audioModel,
+      monitors: monitorsList,
+      peripherals: selectedPeripherals,
+    });
     onConfirmAndAssemble(constructedMachine);
   };
 
@@ -984,7 +904,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
                           </div>
 
                           <span className="font-mono text-emerald-400 font-bold text-xs shrink-0">
-                            {item.estimatedPriceUsd === 0 ? 'Sin costo' : `$${item.estimatedPriceUsd}`}
+                            {typeof item.estimatedPriceUsd === 'number' ? (item.estimatedPriceUsd === 0 ? 'Sin costo declarado' : `$${item.estimatedPriceUsd}`) : 'Precio UNKNOWN'}
                           </span>
                         </div>
 
@@ -997,11 +917,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
                         <div className="flex items-center gap-1.5">
                           <span
                             className={`px-2 py-0.5 rounded font-bold ${
-                              candidate.status === 'INCOMPATIBLE'
-                                ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                                : candidate.status === 'COMPATIBLE_AFTER_BIOS_UPDATE'
-                                ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                                : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                              candidate.status === 'INCOMPATIBLE' ? 'bg-red-500/20 text-red-400 border border-red-500/30' : candidate.status === 'COMPATIBLE' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                             }`}
                             title={candidate.detail}
                           >
@@ -1057,7 +973,7 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
                 INICIAR LABORATORIO CON ESTA PC
               </h3>
               <p className="text-xs text-zinc-400 font-sans-editorial">
-                Guarda la Machine, valida circuitos, ejecuta el armado visual determinista y abre el laboratorio pericial.
+                Guarda el registro virtual, revisa circuitos declarados y ejecuta el armado visual determinista. No enciende ni certifica hardware físico.
               </p>
             </div>
 
@@ -1066,23 +982,19 @@ export const EvoUniversalPcBuilder: React.FC<EvoUniversalPcBuilderProps> = ({
                 <span>Estado de Circuitos:</span>
                 <span
                   className={`font-bold uppercase ${
-                    compatibility.overallStatus === 'COMPATIBLE'
-                      ? 'text-emerald-400'
-                      : compatibility.overallStatus === 'COMPATIBLE_AFTER_BIOS_UPDATE'
-                      ? 'text-amber-400'
-                      : 'text-red-400'
+                    compatibility.overallStatus === 'COMPATIBLE' ? 'text-emerald-400' : compatibility.overallStatus === 'INCOMPATIBLE' ? 'text-red-400' : 'text-amber-400'
                   }`}
                 >
                   {compatibility.overallStatus}
                 </span>
               </div>
               <div className="flex justify-between text-zinc-400">
-                <span>Consumo Pico:</span>
-                <span className="text-amber-400 font-bold">~{compatibility.totalPowerDrawW}W</span>
+                <span>Suma Nominal:</span>
+                <span className="text-amber-400 font-bold">{compatibility.totalPowerDrawW === null ? 'UNKNOWN' : `~${compatibility.totalPowerDrawW}W · NO PICO`}</span>
               </div>
               <div className="flex justify-between text-zinc-400">
-                <span>Margen Fuente:</span>
-                <span className="text-zinc-200">{compatibility.psuMarginW}W</span>
+                <span>Diferencia Nominal PSU:</span>
+                <span className="text-zinc-200">{compatibility.psuMarginW === null ? 'UNKNOWN' : `${compatibility.psuMarginW}W · NO HEADROOM`}</span>
               </div>
             </div>
 

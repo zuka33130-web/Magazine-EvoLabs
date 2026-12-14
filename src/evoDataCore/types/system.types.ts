@@ -3,7 +3,7 @@
 // ============================================================================
 
 import type { AgentHealth } from '../../components/evoLabCore/services/evoAgentClient';
-import type { DataCategory, DataProvenance, UniversalDataField } from './provenance.types';
+import type { CanonicalDataProvenance, DataCategory, DataProvenance, UniversalDataField } from './provenance.types';
 import type { HardwareCategorySnapshot } from './hardware.types';
 import type { TelemetryCategorySnapshot } from './telemetry.types';
 import type {
@@ -53,6 +53,7 @@ export interface SnapshotStatistics {
   errorFields: number;
   totalSamplesCaptured: number;
   provenanceBreakdown: Record<DataProvenance, number>;
+  canonicalProvenanceBreakdown: Record<CanonicalDataProvenance, number>;
 }
 
 export interface SystemSnapshot {
@@ -93,6 +94,7 @@ export interface EvoDataMonitorState {
   unknownFields: UniversalDataField[];
   allFields: UniversalDataField[];
   provenanceBreakdown: Record<DataProvenance, number>;
+  canonicalProvenanceBreakdown: Record<CanonicalDataProvenance, number>;
   errors: Record<'hardware' | 'telemetry' | 'processes' | 'network' | 'services', string | null>;
   cacheEntries: Record<'hardware' | 'telemetry' | 'processes' | 'network' | 'services', CategoryCacheEntry>;
   latestSnapshot: SystemSnapshot | null;

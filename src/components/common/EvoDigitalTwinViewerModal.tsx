@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Cpu,
@@ -30,6 +30,7 @@ import {
   SystemHealthState,
   SystemNodeState,
 } from '../../services/evoInteractiveDigitalTwin';
+import { useOptionalEvoOperating } from '../../evoLab/EvoOperatingContext';
 
 interface EvoDigitalTwinViewerModalProps {
   isOpen: boolean;
@@ -40,10 +41,45 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
   isOpen,
   onClose,
 }) => {
+  const operating = useOptionalEvoOperating();
+  const previousSurfaceRef = useRef<string | null>(null);
   const [twinState, setTwinState] = useState<DigitalTwinState>(() =>
-    EvoInteractiveDigitalTwin.createInitialState()
+    EvoInteractiveDigitalTwin.createInitialState(
+      operating?.activeMachine, operating?.telemetryFrame, new Date().toISOString(),
+      operating?.scenario.seed || null, operating?.baselineTelemetryFrame,
+    )
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>('boot');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || !operating) return;
+    previousSurfaceRef.current = operating.activeSurfaceId;
+    operating.setActiveSurface('digital-twin');
+    return () => {
+      if (previousSurfaceRef.current) operating.setActiveSurface(previousSurfaceRef.current);
+    };
+    // Bind only on open/close; live synchronization is handled below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !operating) return;
+    setTwinState(previous => EvoInteractiveDigitalTwin.synchronizeWithFrame(
+      previous, operating.activeMachine, operating.telemetryFrame, operating.baselineTelemetryFrame,
+    ));
+  }, [isOpen, operating?.activeMachine, operating?.telemetryFrame, operating?.baselineTelemetryFrame]);
 
   if (!isOpen) return null;
 
@@ -52,29 +88,34 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
   };
 
   const handleSetMode = (mode: OperatingMode) => {
+    if (!twinState.isSimulatedFlag && mode !== 'OBSERVAR') return;
     setTwinState((prev) => ({ ...prev, mode }));
   };
 
   const handleInjectStorageFailure = () => {
+    if (!twinState.isSimulatedFlag) return;
+    operating?.setVirtualFault('BCD_CORRUPT', true);
     const updated = EvoInteractiveDigitalTwin.evaluateCausalChain(twinState, {
       actionTitle: 'INDUCIR FALLO EN ALMACENAMIENTO (BCD CORRUPTO / DISCO DESCONECTADO)',
       targetNodeId: 'storage',
       newHealth: 'FALLO_CRÍTICO',
       customMetric: 'Salud SMART: Indefinida | BCD Store: Inaccesible',
-      customDetails: 'Partición EFI no responde a llamadas de montado winload.efi.',
+      customDetails: 'El almacén BCD del escenario no responde al montaje conceptual de winload.efi; la partición física no fue inspeccionada.',
       explanationWhatChanged:
-        'Se interrumpió el enlace lógico al almacén BCD de la partición FAT32 de arranque.',
+        'Se interrumpió únicamente en el escenario el enlace lógico al almacén BCD virtual.',
     });
     setTwinState(updated);
   };
 
   const handleInjectDriverFailure = () => {
+    if (!twinState.isSimulatedFlag) return;
+    operating?.setVirtualFault('GPU_DRIVER_MISSING', true);
     const updated = EvoInteractiveDigitalTwin.evaluateCausalChain(twinState, {
       actionTitle: 'DESHABILITAR CONTROLADOR DE GPU (DRIVER GRÁFICO GENÉRICO)',
       targetNodeId: 'drivers',
       newHealth: 'ANOMALÍA',
-      customMetric: 'Driver: BasicDisplay.sys | Sin WDDM 3.1',
-      customDetails: 'Dispositivo degradado al adaptador genérico de Microsoft.',
+      customMetric: 'Driver virtual: BasicDisplay | Aceleración WDDM deshabilitada',
+      customDetails: 'Escenario degradado al adaptador genérico; no se desinstaló ningún driver físico.',
       explanationWhatChanged:
         'Se deshabilitó el controlador WDDM dedicado firmado por el fabricante.',
     });
@@ -82,25 +123,29 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
   };
 
   const handleInjectNcsiFailure = () => {
+    if (!twinState.isSimulatedFlag) return;
+    operating?.setVirtualFault('NCSI_STOPPED', true);
     const updated = EvoInteractiveDigitalTwin.evaluateCausalChain(twinState, {
       actionTitle: 'DETENER SERVICIO NCSI DE RED',
       targetNodeId: 'services',
       newHealth: 'DEGRADADO',
-      customMetric: 'Servicio NCSI: Stopped | Sockets: Inactivos',
-      customDetails: 'El servicio de indicador de conectividad NT no responde.',
+      customMetric: 'Sondeo NCSI: detenido | Sockets/enlace: no inferidos',
+      customDetails: 'El indicador de conectividad deja de sondear; esto no demuestra desconexión física ni detención de sockets.',
       explanationWhatChanged:
-        'Se detuvo el servicio de resolución de conectividad a la red.',
+        'Se detuvo virtualmente el sondeo del indicador NCSI, no la pila de red.',
     });
     setTwinState(updated);
   };
 
   const handleInjectRamPressure = () => {
+    if (!twinState.isSimulatedFlag) return;
+    operating?.setVirtualFault('RAM_MODULE_DISABLED', true);
     const updated = EvoInteractiveDigitalTwin.evaluateCausalChain(twinState, {
-      actionTitle: 'DESHABILITAR MÓDULO RAM B2 (MODO SINGLE CHANNEL)',
+      actionTitle: 'DESHABILITAR ÚLTIMO MÓDULO RAM DECLARADO (CANALES UNKNOWN)',
       targetNodeId: 'ram',
       newHealth: 'ANOMALÍA',
-      customMetric: '8 GB DDR4 | Single Channel (64-bit)',
-      customDetails: 'Ancho de banda reducido al 50% con paginación activa en C:\\pagefile.sys.',
+      customMetric: 'Capacidad/canales resultantes: recalculados sólo si el inventario lo permite',
+      customDetails: 'Módulo retirado en el escenario; no se presupone capacidad, DDR, canal ni pagefile físico.',
       explanationWhatChanged:
         'Se retiró virtualmente un módulo de memoria RAM de la motherboard.',
     });
@@ -108,6 +153,8 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
   };
 
   const handleRecoverBaseline = () => {
+    if (!twinState.isSimulatedFlag) return;
+    operating?.clearVirtualFaults();
     const recovered = EvoInteractiveDigitalTwin.recoverToBaseline(twinState);
     setTwinState(recovered);
   };
@@ -148,8 +195,11 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
               <span className="px-2 py-0.5 rounded text-[9px] font-mono-tech font-bold uppercase bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                 DIGITAL TWIN // FASE 04
               </span>
-              <span className="px-2 py-0.5 rounded text-[9px] font-mono-tech font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                SIMULACIÓN EDUCATIVA
+              <span className={`px-2 py-0.5 rounded text-[9px] font-mono-tech font-bold uppercase border ${twinState.isSimulatedFlag ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'}`}>
+                {twinState.isSimulatedFlag ? 'SIMULACIÓN EDUCATIVA' : 'LECTURA REAL · DATACORE'}
+              </span>
+              <span className="px-2 py-0.5 rounded text-[9px] font-mono-tech bg-zinc-900 text-zinc-400 border border-zinc-800 truncate max-w-[260px]">
+                {twinState.machine.alias || twinState.machineId} · {twinState.engineVersion}
               </span>
               <span
                 className={`px-2.5 py-0.5 rounded text-[9px] font-mono-tech font-bold uppercase border ${getNodeHealthColor(
@@ -188,6 +238,7 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
               <button
                 key={m.id}
                 type="button"
+                disabled={!twinState.isSimulatedFlag && m.id !== 'OBSERVAR'}
                 onClick={() => handleSetMode(m.id as OperatingMode)}
                 className={`px-3 py-1.5 rounded-lg border font-bold uppercase flex items-center gap-1.5 transition-colors cursor-pointer text-[10px] ${
                   twinState.mode === m.id
@@ -262,7 +313,7 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
           </div>
 
           {/* INTERACTION ACTION CONTROLS WHEN IN 'FALLAR' OR 'INTERVENIR' MODE */}
-          {(twinState.mode === 'FALLAR' || twinState.mode === 'INTERVENIR' || twinState.mode === 'RECUPERAR') && (
+          {twinState.isSimulatedFlag && (twinState.mode === 'FALLAR' || twinState.mode === 'INTERVENIR' || twinState.mode === 'RECUPERAR') && (
             <div className="p-4 rounded-xl bg-zinc-950/80 border border-amber-400/30 space-y-3 font-mono-tech">
               <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase">
                 <Wrench className="w-4 h-4" />
@@ -299,7 +350,7 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
                 >
                   <span className="block text-amber-400 font-black">3. DETENER SERVICIO NCSI</span>
                   <span className="block text-zinc-400 font-normal font-sans-editorial text-[9.5px]">
-                    Provoca conectividad limitada en la red.
+                    Detiene el sondeo/indicador; no afirma caída del enlace ni de sockets.
                   </span>
                 </button>
 
@@ -308,9 +359,9 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
                   onClick={handleInjectRamPressure}
                   className="p-2.5 rounded-lg bg-purple-950/40 hover:bg-purple-900/60 text-purple-200 border border-purple-500/40 font-bold uppercase transition-colors cursor-pointer text-left space-y-1"
                 >
-                  <span className="block text-purple-400 font-black">4. REMOVER MÓDULO RAM B2</span>
+                  <span className="block text-purple-400 font-black">4. DESHABILITAR MÓDULO RAM DECLARADO</span>
                   <span className="block text-zinc-400 font-normal font-sans-editorial text-[9.5px]">
-                    Reduce memoria a 8GB e incrementa paging.
+                    Recalcula capacidad conocida; canales y paging sin evidencia quedan UNKNOWN.
                   </span>
                 </button>
               </div>
@@ -377,7 +428,7 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
                     </div>
 
                     <div className="pt-2 border-t border-zinc-900 flex items-center justify-between text-[9px] text-zinc-500">
-                      <span>CATEGORÍA: {node.category}</span>
+                      <span>{node.category} · {node.provenance}</span>
                       <span className="text-cyan-400 font-bold">VER DEPENDENCIAS →</span>
                     </div>
                   </div>
@@ -406,7 +457,7 @@ export const EvoDigitalTwinViewerModal: React.FC<EvoDigitalTwinViewerModalProps>
                   </span>
                   <p className="text-zinc-300 font-sans-editorial">{selectedNode.details}</p>
                   <p className="text-zinc-400 font-sans-editorial pt-1 border-t border-zinc-900">
-                    Métrica Principal: {selectedNode.primaryMetric}
+                    Métrica Principal: {selectedNode.primaryMetric} · Procedencia: {selectedNode.provenance}
                   </p>
                 </div>
 

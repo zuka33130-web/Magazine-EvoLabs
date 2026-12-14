@@ -14,6 +14,7 @@ import type {
   ServicesCategorySnapshot,
 } from '../types/process.types';
 import type { CategoryCacheEntry } from '../types/system.types';
+import { createUnknownField } from '../types/provenance.types';
 
 export type CacheableCategory = 'hardware' | 'telemetry' | 'processes' | 'network' | 'services';
 
@@ -38,6 +39,7 @@ export class TelemetryStore {
   private totalSamplesCaptured = 0;
   private maxHistory: number;
   private sessionId: string;
+  private lastHistoryAgentFrame: { sessionId: string; sequence: number; timestampMs: number } | null = null;
 
   constructor(
     sessionId: string,
@@ -67,7 +69,7 @@ export class TelemetryStore {
         const entry = this.cache[category];
         if (entry.capturedAtUtc) {
           const capturedMs = Date.parse(entry.capturedAtUtc);
-          entry.expiresAtUtc = new Date(capturedMs + value).toISOString();
+          entry.expiresAtUtc = new Date(Math.min(capturedMs, Date.now()) + value).toISOString();
         }
       }
     });
@@ -119,33 +121,44 @@ export class TelemetryStore {
   ): CategoryCacheEntry<CategoryDataMap[K]> {
     const nowMs = options?.nowMs ?? Date.now();
     const capturedAtUtc = options?.capturedAtUtc || data.capturedAtUtc || new Date(nowMs).toISOString();
-    const capturedMs = Number.isFinite(Date.parse(capturedAtUtc)) ? Date.parse(capturedAtUtc) : nowMs;
+    const parsedCaptureMs = Date.parse(capturedAtUtc);
+    const timingError = !Number.isFinite(parsedCaptureMs)
+      ? 'INVALID_CAPTURE_TIMESTAMP'
+      : parsedCaptureMs - nowMs > 120_000 ? 'INVALID_CAPTURE_TIMESTAMP_CLOCK_SKEW' : null;
     const ttlMs = this.cache[category].ttlMs;
-    const expiresAtUtc = new Date(capturedMs + ttlMs).toISOString();
+    // A tolerated future skew must never extend a receipt-based cache TTL.
+    const expiresMs = (Number.isFinite(parsedCaptureMs) ? Math.min(parsedCaptureMs, nowMs) : nowMs) + ttlMs;
+    const expiresAtUtc = new Date(expiresMs).toISOString();
 
     const entry: CategoryCacheEntry<CategoryDataMap[K]> = {
       category,
       data,
-      capturedAtUtc,
+      capturedAtUtc: Number.isFinite(parsedCaptureMs) ? new Date(parsedCaptureMs).toISOString() : null,
       expiresAtUtc,
       ttlMs,
-      isStale: nowMs > capturedMs + ttlMs,
+      isStale: Boolean(timingError) || nowMs > expiresMs,
       sequence: data.sequence,
       sessionId: this.sessionId,
-      lastError: options?.error ?? data.error ?? null,
+      lastError: timingError || options?.error || data.error || null,
     };
 
+    let historyError: string | null = null;
+    if (category === 'telemetry' && !timingError) {
+      historyError = this.appendTelemetryHistory(data as TelemetryCategorySnapshot);
+    }
+    if (historyError) {
+      const message = [entry.lastError, historyError].filter(Boolean).join(' · ');
+      entry.lastError = message;
+      entry.isStale = true;
+      entry.data = this.maskRejectedTelemetry(data as TelemetryCategorySnapshot, message) as CategoryDataMap[K];
+    }
     (this.cache as Record<CacheableCategory, CategoryCacheEntry<unknown>>)[category] = entry;
 
-    if (options?.sampleIncrement) {
+    if (options?.sampleIncrement && !timingError && !historyError) {
       this.totalSamplesCaptured += options.sampleIncrement;
     }
 
-    if (category === 'telemetry') {
-      this.appendTelemetryHistory(data as TelemetryCategorySnapshot);
-    }
-
-    return { ...this.cache[category] };
+    return { ...entry };
   }
 
   public recordCategoryError(category: CacheableCategory, error: string): void {
@@ -194,6 +207,7 @@ export class TelemetryStore {
       cacheMap[category] = this.createEmptyEntry(category, ttl);
       if (category === 'telemetry') {
         this.history = [];
+        this.lastHistoryAgentFrame = null;
       }
       return;
     }
@@ -201,10 +215,25 @@ export class TelemetryStore {
       cacheMap[cat] = this.createEmptyEntry(cat, cacheMap[cat].ttlMs);
     });
     this.history = [];
+    this.lastHistoryAgentFrame = null;
     this.totalSamplesCaptured = 0;
   }
 
-  private appendTelemetryHistory(snapshot: TelemetryCategorySnapshot): void {
+  private appendTelemetryHistory(snapshot: TelemetryCategorySnapshot): string | null {
+    const previousDataCore = [...this.history].reverse().find(item => item.sessionId === snapshot.sessionId);
+    if (previousDataCore && snapshot.sequence <= previousDataCore.sequence) {
+      return `OUT_OF_ORDER_DATACORE_SEQUENCE: previo ${previousDataCore.sequence}, recibido ${snapshot.sequence}.`;
+    }
+    const timestampMs = Date.parse(snapshot.capturedAtUtc);
+    if (snapshot.agentSequence !== null && snapshot.agentSessionId && snapshot.agentSessionId !== 'UNKNOWN') {
+      const previous = this.lastHistoryAgentFrame;
+      if (previous?.sessionId === snapshot.agentSessionId) {
+        if (snapshot.agentSequence === previous.sequence) return `DUPLICATE_AGENT_FRAME: sesión ${previous.sessionId}, secuencia ${previous.sequence}.`;
+        if (snapshot.agentSequence < previous.sequence) return `OUT_OF_ORDER_AGENT_FRAME: previo ${previous.sequence}, recibido ${snapshot.agentSequence}.`;
+        if (timestampMs < previous.timestampMs && !snapshot.error?.includes('STALE_CAPTURE')) return 'OUT_OF_ORDER_FRAME_TIMESTAMP';
+      }
+      this.lastHistoryAgentFrame = { sessionId: snapshot.agentSessionId, sequence: snapshot.agentSequence, timestampMs };
+    }
     this.history.push({
       sequence: snapshot.sequence,
       sessionId: snapshot.sessionId,
@@ -214,14 +243,32 @@ export class TelemetryStore {
     while (this.history.length > this.maxHistory) {
       this.history.shift();
     }
+    return null;
+  }
+
+  private maskRejectedTelemetry(snapshot: TelemetryCategorySnapshot, message: string): TelemetryCategorySnapshot {
+    const visit = (value: any): any => {
+      if (!value || typeof value !== 'object') return value;
+      if (typeof value.id === 'string' && 'value' in value && 'provenance' in value && 'unit' in value) {
+        return createUnknownField(value.id, String(value.unit), message, {
+          source: 'UNKNOWN', capturedAtUtc: value.capturedAtUtc, timestampKind: value.timestampKind,
+          expiresAtUtc: value.expiresAtUtc, validity: 'ERROR', category: value.category,
+          sequence: value.sequence, sessionId: value.sessionId,
+        });
+      }
+      if (Array.isArray(value)) return value.map(visit);
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, key === 'observabilityFrame' ? null : visit(child)]));
+    };
+    return { ...visit(snapshot), error: message };
   }
 
   private computeIsStale(entry: CategoryCacheEntry, nowMs: number): boolean {
-    if (!entry.data || !entry.capturedAtUtc) return true;
+    if (entry.isStale || !entry.data || !entry.capturedAtUtc) return true;
     const capturedMs = Date.parse(entry.capturedAtUtc);
     if (!Number.isFinite(capturedMs)) return true;
-    // Also detect future clock skew or expired TTL
-    return nowMs - capturedMs > entry.ttlMs;
+    if (capturedMs - nowMs > 120_000) return true;
+    const expiresMs = entry.expiresAtUtc ? Date.parse(entry.expiresAtUtc) : Number.NaN;
+    return Number.isFinite(expiresMs) ? nowMs > expiresMs : nowMs - capturedMs > entry.ttlMs;
   }
 
   private createEmptyEntry<K extends CacheableCategory>(

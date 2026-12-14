@@ -6,11 +6,14 @@
 import { TelemetryIntegrityService } from '../src/components/evoLabCore/services/telemetryIntegrityService';
 import { MachineAdapter } from '../src/components/evoLabCore/services/machineAdapter';
 import { normalizeHardwarePayload } from '../src/evoDataCore/normalization/hardwareNormalizer';
+import { normalizeServicesPayload, normalizeTelemetryBundle } from '../src/evoDataCore/normalization/telemetryNormalizer';
+import { TelemetryStore } from '../src/evoDataCore/storage/telemetryStore';
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
+import os from 'node:os';
 
 let passed = 0;
 let failed = 0;
@@ -106,7 +109,7 @@ async function runTests() {
     const started = await startProcessUntilReady({
       args: ['--import', 'tsx', 'server.ts'],
       env: { NODE_ENV: 'production', PORT: String(port), MERCADOPAGO_WEBHOOK_SECRET: '' },
-      ready: (output) => output.includes(`Commerce Core running on http://localhost:${port}`),
+      ready: (output) => output.includes(`EVO LABS Commerce Core running on http://0.0.0.0:${port}`),
       label: 'EVO web server',
       timeoutMs: 30_000,
     });
@@ -173,7 +176,10 @@ async function runTests() {
   assert(loadedMachine.cpu.cores === null && loadedMachine.ram.channels === null, 'blank machine uses null, not zero defaults');
 
   console.log('\n=== TEST 5: REAL LOCAL AGENT PAIRING / AUTH / PLATFORM CONTRACT ===');
+  const physicalHostRequested = process.argv.includes('--physical-host');
+  if (physicalHostRequested) assert(process.platform === 'win32', '--physical-host attestation is only accepted on a native Windows process');
   let agentChild: ChildProcessWithoutNullStreams | null = null;
+  let finalizeWindowsAcceptance: (() => void) | null = null;
   try {
     const agentPort = await freePort();
     const agentUrl = `http://127.0.0.1:${agentPort}`;
@@ -224,11 +230,18 @@ async function runTests() {
     const machineInventory = await authMachineRes.json();
     if (process.platform === 'win32') {
       assert(authMachineRes.status === 200, `Windows /v1/machine returns 200 (got ${authMachineRes.status})`);
-      const canonical = MachineAdapter.fromAgentPayload(machineInventory);
+      const canonical = MachineAdapter.fromAgentPayload(machineInventory, { nowMs: Date.now() });
       assert(canonical.source === 'AUTODETECT' && canonical.notes.includes('EVO Local Agent'), 'Windows CIM payload adapts to canonical Machine with agent origin');
       assert(typeof canonical.cpu.model === 'string' && canonical.cpu.model !== 'UNKNOWN', 'Windows physical CPU was captured');
       assert(typeof canonical.ram.sizeGb === 'number' && canonical.ram.sizeGb > 0, 'Windows physical RAM was captured');
       assert(canonical.ram.channels === null && canonical.psu.wattageW === null, 'Windows capture keeps non-WMI properties UNKNOWN');
+      const osCaption = typeof machineInventory.os?.caption === 'string' ? machineInventory.os.caption : '';
+      const clientOsSupported = /\bWindows (?:10|11)\b/i.test(osCaption) && !/\bServer\b/i.test(osCaption);
+      assert(clientOsSupported, 'native physical acceptance requires a Windows 10/11 client CIM caption');
+      const hardwareNow = Date.now();
+      const hardwareSnapshot = normalizeHardwarePayload(machineInventory, { sessionId: 'WINDOWS-ACCEPTANCE', sequence: 1, nowMs: hardwareNow });
+      assert(hardwareSnapshot.canonicalMachine?.id === canonical.id && hardwareSnapshot.agentConnected && hardwareSnapshot.error === null, 'native CIM inventory normalizes into an accredited DataCore hardware snapshot');
+      assert(Object.values(hardwareSnapshot.temperatures).every(field => field.value === null && field.provenance === 'UNKNOWN'), 'native CIM inventory never invents CPU/GPU/ambient temperatures');
     } else {
       assert(authMachineRes.status === 503, `non-Windows /v1/machine fails explicitly (got ${authMachineRes.status})`);
       assert(machineInventory.code === 'PLATFORM_UNSUPPORTED' && machineInventory.legacyCode === 'PLATFORM_NOT_SUPPORTED' && machineInventory.hardware === null, 'non-Windows payload exposes canonical + legacy platform codes and null hardware');
@@ -242,6 +255,115 @@ async function runTests() {
     assert(telemetryRes.status === 200 && telemetry.observability?.schemaVersion === '1.0', 'authenticated telemetry endpoint is accessible');
     if (process.platform !== 'win32') {
       assert(telemetry.cpu.utilizationPercent === null && telemetry.observability.samples.every((s: any) => s.value === null), 'non-Windows telemetry contains UNKNOWN/null, not zeros');
+    } else {
+      const startedAt = Date.now();
+      const passedBeforeNative = passed;
+      const failedBeforeNative = failed;
+      const nativeChecks: string[] = [];
+      const startRes = await fetch(`${agentUrl}/v1/telemetry/start`, {
+        method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ intervalMs: 1000 }),
+      });
+      assert(startRes.status === 200 && (await startRes.json()).status === 'STARTED', 'native Windows telemetry sampling starts through the authenticated endpoint');
+      try {
+        let live: any = null;
+        let normalized: ReturnType<typeof normalizeTelemetryBundle> | null = null;
+        let localSequence = 0;
+        const deadline = Date.now() + 20_000;
+        while (Date.now() < deadline) {
+          const response = await fetch(`${agentUrl}/v1/telemetry`, { headers: authHeaders, signal: AbortSignal.timeout(8000) });
+          if (response.ok) {
+            const candidate = await response.json();
+            const candidateNow = Date.now();
+            const candidateNormalized = normalizeTelemetryBundle(candidate, {
+              sessionId: 'WINDOWS-ACCEPTANCE', sequence: ++localSequence,
+              processSequence: localSequence, networkSequence: localSequence,
+              expectedIntervalMs: 1000, nowMs: candidateNow,
+            });
+            live = candidate;
+            normalized = candidateNormalized;
+            if (candidateNormalized.telemetry.cpu.totalPercent.validity === 'VALID') break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1050));
+        }
+        const cpu = normalized?.telemetry.cpu.totalPercent;
+        const cpuValid = Boolean(live && cpu?.validity === 'VALID' && typeof cpu.value === 'number' && cpu.value >= 0 && cpu.value <= 100);
+        assert(cpuValid, 'native telemetry reaches a post-warmup VALID CPU delta within the bounded polling window');
+        if (cpuValid) nativeChecks.push('CPU_DELTA_VALID');
+        const memoryValid = Boolean(normalized?.telemetry.memory.usedBytes.validity === 'VALID' && normalized.telemetry.memory.pressurePercent.validity === 'VALID');
+        assert(memoryValid, 'native memory counters and derived pressure normalize as VALID');
+        if (memoryValid) nativeChecks.push('MEMORY_DERIVATION_VALID');
+        const derivedFields = normalized ? Object.values(normalized.telemetry.fields).filter(field => field.validity === 'VALID' && ['CALCULATED', 'DERIVED'].includes(field.provenance)) : [];
+        const lineageValid = derivedFields.length > 0 && derivedFields.every(field => Boolean(field.derivationMethod && field.derivedFrom?.length && field.lineageProvenances?.length && !field.lineageProvenances.includes('UNKNOWN')));
+        assert(lineageValid, 'every VALID native derived metric carries recomputable method and non-UNKNOWN lineage');
+        if (lineageValid) nativeChecks.push('DERIVED_LINEAGE_VALID');
+        const thermalUnknown = Boolean(normalized && Object.values(normalized.telemetry.temperatures).every(field => field.value === null && field.provenance === 'UNKNOWN'));
+        assert(thermalUnknown, 'native counter telemetry keeps unavailable thermal sensors UNKNOWN');
+        if (thermalUnknown) nativeChecks.push('THERMAL_UNKNOWN');
+        if (normalized && live) {
+          const store = new TelemetryStore('WINDOWS-ACCEPTANCE', { hardware: 300_000, telemetry: 10_000, processes: 10_000, network: 10_000, services: 60_000 });
+          const entry = store.setCategoryData('telemetry', normalized.telemetry, { sampleIncrement: 1, nowMs: Date.now() });
+          const storeValid = !entry.isStale && store.getValidCached('telemetry')?.agentSequence === live.observability.sequence && store.getTelemetryHistory().length === 1;
+          assert(storeValid, 'native frame survives DataCore temporal store ordering and freshness guards');
+          if (storeValid) nativeChecks.push('STORE_TEMPORAL_VALID');
+        }
+      } finally {
+        await fetch(`${agentUrl}/v1/telemetry/stop`, { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined);
+      }
+
+      const servicesRes = await fetch(`${agentUrl}/v1/services`, { headers: authHeaders, signal: AbortSignal.timeout(15_000) });
+      const servicesPayload = await servicesRes.json();
+      const servicesRead = servicesRes.status === 200 && Array.isArray(servicesPayload.services) && servicesPayload.services.length > 0;
+      assert(servicesRead, 'native Win32_Service inventory is readable without mutating services');
+      if (servicesRead) nativeChecks.push('SERVICES_CIM_READ_ONLY');
+      const normalizedServices = normalizeServicesPayload(servicesPayload, { sessionId: 'WINDOWS-ACCEPTANCE', sequence: 1, nowMs: Date.now() });
+      const servicesNormalized = normalizedServices.error === null && normalizedServices.items.length === servicesPayload.services?.length && normalizedServices.serviceJournal === 'EVO_AGENT_SERVICE_JOURNAL_V2';
+      assert(servicesNormalized, 'native services normalize with CIM fields and a verified V2 recovery journal');
+      if (servicesNormalized) nativeChecks.push('SERVICES_JOURNAL_V2_VALID');
+      const noActiveLease = servicesPayload.activeExperiment === null;
+      assert(noActiveLease, 'read-only native acceptance leaves no active service experiment lease');
+      if (noActiveLease) nativeChecks.push('NO_SERVICE_MUTATION_LEASE');
+      const allowed = new Set<string>((servicesPayload.experimentAllowlist || []).map((name: string) => name.toLowerCase()));
+      const allowlistExact = allowed.size >= 3 && Array.isArray(servicesPayload.services) && servicesPayload.services.every((svc: any) => svc.experimentAllowed === allowed.has(String(svc.name).toLowerCase()));
+      assert(allowlistExact, 'native experiment flags exactly match the server allowlist');
+      if (allowlistExact) nativeChecks.push('SERVICE_ALLOWLIST_EXACT');
+
+      const virtualEvidence = [
+        machineInventory.motherboard?.manufacturer,
+        machineInventory.motherboard?.product,
+        machineInventory.bios?.vendor,
+        machineInventory.bios?.version,
+        ...(Array.isArray(machineInventory.gpu) ? machineInventory.gpu.map((gpu: any) => gpu?.name ?? gpu?.model) : [machineInventory.primaryGpu?.name]),
+      ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+      const virtualSignature = virtualEvidence.find(value => /\b(vmware|virtualbox|qemu|kvm|virtual machine|hyper-v|parallels|bochs|xen|amazon ec2|google compute engine|openstack|proxmox)\b/i.test(value)) || null;
+      const attestationAccepted = !(physicalHostRequested && virtualSignature);
+      assert(attestationAccepted, 'physical-host attestation is rejected when CIM exposes a known virtual-platform signature');
+      if (attestationAccepted && physicalHostRequested) nativeChecks.push('OPERATOR_PHYSICAL_HOST_ATTESTATION_ACCEPTED');
+      const reportPath = process.env.EVO_WINDOWS_ACCEPTANCE_REPORT || path.resolve('artifacts/windows-native-acceptance.json');
+      const nativeAssertions = { passed: passed - passedBeforeNative, failed: failed - failedBeforeNative };
+      finalizeWindowsAcceptance = () => {
+        const suitePassed = failed === 0;
+        const windowsNativeAgentValidated = suitePassed;
+        const physicalWindowsHardwareValidated = suitePassed && physicalHostRequested && !virtualSignature;
+        fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+        fs.writeFileSync(reportPath, JSON.stringify({
+          schemaVersion: 'EVO_WINDOWS_NATIVE_ACCEPTANCE_V1',
+          capturedAtUtc: new Date().toISOString(),
+          host: { hostname: os.hostname(), platform: process.platform, release: os.release(), arch: process.arch, osCaption: machineInventory.os?.caption ?? 'UNKNOWN', windows10Or11Client: /\bWindows (?:10|11)\b/i.test(String(machineInventory.os?.caption || '')) && !/\bServer\b/i.test(String(machineInventory.os?.caption || '')) },
+          agent: { version: healthJson.version, protocol: healthJson.protocol, stoppedCleanly: agentChild?.exitCode === 0 },
+          scope: { cimInventory: true, nativeCounters: true, serviceReadAndJournal: true, serviceMutation: false, ring0ThermalSensors: false, etw: false, presentMon: false, capFrameX: false, ldat: false },
+          nativeGateDurationMs: Date.now() - startedAt,
+          assertions: { nativeGate: nativeAssertions, fullSuite: { passed, failed } },
+          suitePassed,
+          checks: nativeChecks,
+          windowsNativeAgentValidated,
+          physicalHostAttestation: physicalHostRequested ? 'CLI_OPERATOR_CONFIRMED_PHYSICAL_HOST' : 'NOT_DECLARED',
+          virtualPlatformScreen: { status: virtualSignature ? 'KNOWN_VIRTUAL_SIGNATURE' : 'NO_KNOWN_SIGNATURE_NOT_PHYSICAL_PROOF', evidence: virtualSignature },
+          physicalWindowsHardwareValidated,
+          physicalValidationStatus: physicalWindowsHardwareValidated ? 'VALIDATED_FOR_THIS_HOST_SCOPE' : !suitePassed ? (virtualSignature && physicalHostRequested ? 'REJECTED_VIRTUAL_PLATFORM' : 'FAILED') : !physicalHostRequested ? 'AWAITING_EXPLICIT_PHYSICAL_HOST_FLAG' : 'FAILED',
+          externalBenchmarkCorrelationValidated: false,
+        }, null, 2) + '\n');
+        console.log(`  → Native Windows acceptance evidence: ${reportPath}`);
+      };
     }
 
     const reusedPair = await fetch(`${agentUrl}/v1/pair`, {
@@ -254,6 +376,7 @@ async function runTests() {
   } finally {
     await stopChild(agentChild);
   }
+  finalizeWindowsAcceptance?.();
 
   console.log('\n============================================================');
   console.log(`TOTAL TESTS: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

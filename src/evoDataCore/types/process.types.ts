@@ -3,6 +3,7 @@
 // ============================================================================
 
 import type { UniversalDataField } from './provenance.types';
+import type { AgentServiceExperimentLease } from '../../components/evoLabCore/services/evoAgentClient';
 
 export interface NormalizedProcessEntry {
   pid: number;
@@ -65,6 +66,10 @@ export interface ServicesCategorySnapshot {
   error: string | null;
   count: UniversalDataField<number>;
   experimentAllowlist: string[];
+  activeExperiment: AgentServiceExperimentLease | null;
+  experimentJournal: AgentServiceExperimentLease[];
+  serviceJournal: 'EVO_AGENT_SERVICE_JOURNAL_V1' | 'EVO_AGENT_SERVICE_JOURNAL_V2' | 'UNVERIFIED' | null;
+  serviceJournalError: string | null;
   items: NormalizedWindowsService[];
   fields: Record<string, UniversalDataField>;
 }

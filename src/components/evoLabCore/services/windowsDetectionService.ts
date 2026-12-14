@@ -4,7 +4,9 @@
 // Windows CIM / WMI Native Hardware Extraction Provider
 // ============================================================================
 
+import { canonicalizeDataProvenance } from '../../../evoDataCore/types/provenance.types';
 import { Machine, EpistemicProvenance } from '../types';
+import { createLegacyPhysicalMachineId } from '../../../evoLab/physicalIdentity';
 
 export interface WindowsRawModuleRam {
   CapacityGB: number | null;
@@ -105,11 +107,28 @@ export interface MachineIntegrityAuditResult {
   userEnteredCount: number;
   unknownCount: number;
   anomaliesCount: number;
+  /** Epistemic honesty (non-anomalous records), NOT hardware completeness. */
   overallIntegrityScorePct: number;
+  scoreBasis?: 'EPISTEMIC_HONESTY_NOT_HARDWARE_COMPLETENESS';
   items: IntegrityAuditItem[];
   detectedHardwareList: string[];
   unknownHardwareList: string[];
   removedFallbacksAudit: string[];
+}
+
+function machinePayloadProvenance(value: unknown): EpistemicProvenance {
+  switch (value) {
+    case 'AGENT_REPORTED':
+    case 'SYSTEM_REPORTED': return 'SYSTEM_REPORTED';
+    case 'MEASURED': return 'MEASURED';
+    case 'DETECTED': return 'DETECTED';
+    case 'BROWSER_REPORTED': return 'BROWSER_REPORTED';
+    case 'USER_ENTERED': return 'USER_ENTERED';
+    case 'SIMULATED': return 'SIMULATED';
+    case 'ESTIMATED': return 'ESTIMATED';
+    case 'DERIVED': return 'DERIVED';
+    default: return 'UNKNOWN';
+  }
 }
 
 export class WindowsDetectionService {
@@ -118,7 +137,7 @@ export class WindowsDetectionService {
    * directly without requiring administrative permissions and puts the clean JSON into clipboard.
    */
   static readonly POWERSHELL_COMMAND: string =
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command '$ErrorActionPreference="Stop"; try { $c=Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1; $b=Get-CimInstance Win32_BaseBoard -ErrorAction Stop | Select-Object -First 1; $bios=Get-CimInstance Win32_BIOS -ErrorAction Stop | Select-Object -First 1; $m=Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop; $g=Get-CimInstance Win32_VideoController -ErrorAction Stop; $d=Get-CimInstance Win32_DiskDrive -ErrorAction Stop; $n=Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" -ErrorAction SilentlyContinue; $o=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop | Select-Object -First 1; $res=[PSCustomObject]@{ Protocol="EVO_WINDOWS_TELEMETRY_V2"; Provenance="SYSTEM_REPORTED"; Timestamp=(Get-Date -Format "o"); CPU=@{ Model=$c.Name; Cores=$c.NumberOfCores; LogicalProcessors=$c.NumberOfLogicalProcessors; MaxClockMhz=$c.MaxClockSpeed; CurrentClockMhz=$c.CurrentClockSpeed }; Motherboard=@{ Manufacturer=$b.Manufacturer; Model=$b.Product; Version=$b.Version }; BIOS=@{ Vendor=$bios.Manufacturer; Version=$bios.SMBIOSBIOSVersion; ReleaseDate=$bios.ReleaseDate }; RAM=@{ ModulesCount=($m | Measure-Object).Count; TotalGB=[math]::Round(($m | Measure-Object Capacity -Sum).Sum/1GB, 2); Modules=@($m | ForEach-Object { [PSCustomObject]@{ CapacityGB=[math]::Round($_.Capacity/1GB, 2); Manufacturer=$_.Manufacturer; PartNumber=if($_.PartNumber){$_.PartNumber.Trim()}else{$null}; ConfiguredClockMhz=$_.ConfiguredClockSpeed; SpeedMhz=$_.Speed; DeviceLocator=$_.DeviceLocator; BankLabel=$_.BankLabel } }) }; GPU=@($g | ForEach-Object { [PSCustomObject]@{ Model=$_.Name; DriverVersion=$_.DriverVersion; AdapterRAM_GB=if($_.AdapterRAM -and $_.AdapterRAM -gt 0 -and $_.AdapterRAM -lt 68719476736){[math]::Round($_.AdapterRAM/1GB, 2)}else{$null}; Resolution=if($_.CurrentHorizontalResolution){ "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }else{$null}; RefreshRate=$_.CurrentRefreshRate } }); Storage=@($d | ForEach-Object { [PSCustomObject]@{ Model=$_.Model; Interface=$_.InterfaceType; MediaType=$_.MediaType; SizeGB=if($_.Size){[math]::Round($_.Size/1GB, 2)}else{$null} } }); Network=@($n | ForEach-Object { [PSCustomObject]@{ Name=$_.Name; AdapterType=$_.AdapterType; ConnectionID=$_.NetConnectionID } }); OS=@{ Edition=$o.Caption; Version=$o.Version; Build=$o.BuildNumber; Architecture=$o.OSArchitecture } }; $json=$res | ConvertTo-Json -Depth 5 -Compress; $testParse=$json | ConvertFrom-Json; if($testParse.Protocol -ne "EVO_WINDOWS_TELEMETRY_V2"){ throw "Protocolo EVO_WINDOWS_TELEMETRY_V2 no confirmado." }; $json | Set-Clipboard } catch { Write-Error "ERROR TELEMETRIA EVO: $_"; exit 1 }'`;
+    `powershell -NoProfile -NonInteractive -Command '$ErrorActionPreference="Stop"; try { $c=Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1; $b=Get-CimInstance Win32_BaseBoard -ErrorAction Stop | Select-Object -First 1; $bios=Get-CimInstance Win32_BIOS -ErrorAction Stop | Select-Object -First 1; $m=Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop; $g=Get-CimInstance Win32_VideoController -ErrorAction Stop; $d=Get-CimInstance Win32_DiskDrive -ErrorAction Stop; $n=Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" -ErrorAction SilentlyContinue; $o=Get-CimInstance Win32_OperatingSystem -ErrorAction Stop | Select-Object -First 1; $res=[PSCustomObject]@{ Protocol="EVO_WINDOWS_TELEMETRY_V2"; Provenance="USER_ENTERED"; Timestamp=(Get-Date -Format "o"); CPU=@{ Model=$c.Name; Cores=$c.NumberOfCores; LogicalProcessors=$c.NumberOfLogicalProcessors; MaxClockMhz=$c.MaxClockSpeed; CurrentClockMhz=$c.CurrentClockSpeed }; Motherboard=@{ Manufacturer=$b.Manufacturer; Model=$b.Product; Version=$b.Version }; BIOS=@{ Vendor=$bios.Manufacturer; Version=$bios.SMBIOSBIOSVersion; ReleaseDate=$bios.ReleaseDate }; RAM=@{ ModulesCount=($m | Measure-Object).Count; TotalGB=[math]::Round(($m | Measure-Object Capacity -Sum).Sum/1GB, 2); Modules=@($m | ForEach-Object { [PSCustomObject]@{ CapacityGB=[math]::Round($_.Capacity/1GB, 2); Manufacturer=$_.Manufacturer; PartNumber=if($_.PartNumber){$_.PartNumber.Trim()}else{$null}; ConfiguredClockMhz=$_.ConfiguredClockSpeed; SpeedMhz=$_.Speed; DeviceLocator=$_.DeviceLocator; BankLabel=$_.BankLabel } }) }; GPU=@($g | ForEach-Object { [PSCustomObject]@{ Model=$_.Name; DriverVersion=$_.DriverVersion; AdapterRAM_GB=if($_.AdapterRAM -and $_.AdapterRAM -gt 0 -and $_.AdapterRAM -lt 68719476736){[math]::Round($_.AdapterRAM/1GB, 2)}else{$null}; Resolution=if($_.CurrentHorizontalResolution){ "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }else{$null}; RefreshRate=$_.CurrentRefreshRate } }); Storage=@($d | ForEach-Object { [PSCustomObject]@{ Model=$_.Model; Interface=$_.InterfaceType; MediaType=$_.MediaType; SizeGB=if($_.Size){[math]::Round($_.Size/1GB, 2)}else{$null} } }); Network=@($n | ForEach-Object { [PSCustomObject]@{ Name=$_.Name; AdapterType=$_.AdapterType; ConnectionID=$_.NetConnectionID } }); OS=@{ Edition=$o.Caption; Version=$o.Version; Build=$o.BuildNumber; Architecture=$o.OSArchitecture } }; $json=$res | ConvertTo-Json -Depth 5 -Compress; $testParse=$json | ConvertFrom-Json; if($testParse.Protocol -ne "EVO_WINDOWS_TELEMETRY_V2"){ throw "Protocolo EVO_WINDOWS_TELEMETRY_V2 no confirmado." }; $json | Set-Clipboard } catch { Write-Error "ERROR TELEMETRIA EVO: $_"; exit 1 }'`;
 
   /**
    * Generates a downloadable standalone .cmd script for one-click Windows execution
@@ -258,6 +277,8 @@ exit /b 0
       throw new Error(String(raw?.message || raw?.error || raw?.code || 'AUTODETECTION_FAILED: payload vacío.'));
     }
     const p = raw.CPU ? raw : this.normalizeLegacyTelemetry(raw);
+    const reported = machinePayloadProvenance(p.Provenance ?? p.provenance);
+    const derivedProvenance: EpistemicProvenance = reported === 'UNKNOWN' ? 'UNKNOWN' : 'DERIVED';
 
     // 1. CPU
     const cpuModel = p.CPU?.Model || p.CPU_Model || p.CPU || 'UNKNOWN';
@@ -304,7 +325,7 @@ exit /b 0
     else if (smbiosType === 26) ramType = 'DDR4';
     else if (smbiosType === 24) ramType = 'DDR3';
 
-    // Channels: NO asumir Dual Channel por cantidad de módulos -> estrictamente 0 (UNKNOWN)
+    // Channels: NO asumir Dual Channel por cantidad de módulos -> null (UNKNOWN)
     const ramChannels = null; // null = UNKNOWN without explicit multichannel reporting
 
     // 4. GPUs
@@ -327,7 +348,7 @@ exit /b 0
     const isDedicated = this.classifyGpuDedication(gpuModel);
 
     // VRAM: RULE 3: NO interpretar AdapterRAM como VRAM real en una iGPU.
-    // Para gráfica integrada: VRAM dedicada = UNKNOWN (0 / null) salvo provider fiable. NO calcular VRAM = RAM/2.
+    // Para gráfica integrada: VRAM dedicada = UNKNOWN (null) salvo provider fiable. NO calcular VRAM = RAM/2.
     const rawVram = isDedicated === true ? (primaryGpu.AdapterRAM_GB ?? p.VRAM_GB) : null;
     const isVramReliable = Boolean(
       isDedicated &&
@@ -337,7 +358,7 @@ exit /b 0
       rawVram <= 64
     );
     const vramGb = isVramReliable ? Number((rawVram as number).toFixed(1)) : null;
-    const vramProvenance: EpistemicProvenance = isVramReliable ? 'SYSTEM_REPORTED' : 'UNKNOWN';
+    const vramProvenance: EpistemicProvenance = isVramReliable ? reported : 'UNKNOWN';
 
     // 5. Storage
     const rawDisks: WindowsRawDisk[] = Array.isArray(p.Storage)
@@ -351,7 +372,7 @@ exit /b 0
     const primaryDisk = rawDisks[0];
     const storageType = this.classifyStorageType(primaryDisk);
     const storageCapacityGb = primaryDisk?.SizeGB && primaryDisk.SizeGB > 0 ? Math.round(primaryDisk.SizeGB) : null;
-    const storageProvenance: EpistemicProvenance = primaryDisk ? 'SYSTEM_REPORTED' : 'UNKNOWN';
+    const storageProvenance: EpistemicProvenance = primaryDisk ? reported : 'UNKNOWN';
 
     // 6. Network
     const rawNetworks: WindowsRawNetwork[] = Array.isArray(p.Network)
@@ -391,18 +412,24 @@ exit /b 0
       throw new Error('AUTODETECTION_FAILED: el payload no contiene hardware ni sistema identificables.');
     }
 
-    // Construct Canonical Machine with ZERO INVENTED HARDWARE
-    const machineId = `MCH-WIN-${Date.now()}`;
+    // Compatibility path only: stable platform hash, never wall-clock identity.
+    const machineId = createLegacyPhysicalMachineId({
+      cpu: cpuModel,
+      board: [mbManufacturer || null, mbModel || null],
+      bios: [biosVendor || null, biosVer || null],
+      os: osEdition,
+    });
     const alias = `${cpuModel.split('@')[0].trim()} // ${gpuModel}`;
 
     const machine: Machine = {
       id: machineId,
       alias,
-      source: 'AUTODETECT',
-      isDetected: true,
-      detectedAt: new Date().toISOString(),
-      overallProvenance: 'SYSTEM_REPORTED',
-      notes: `Telemetría real capturada directamente por Windows CIM/WMI.`,
+      source: reported === 'USER_ENTERED' ? 'IMPORTED' : reported === 'SIMULATED' ? 'PROFILE' : 'AUTODETECT',
+      isDetected: ['SYSTEM_REPORTED', 'MEASURED', 'DETECTED'].includes(reported),
+      detectedAt: typeof p.Timestamp === 'string' && Number.isFinite(Date.parse(p.Timestamp)) ? new Date(p.Timestamp).toISOString() : undefined,
+      overallProvenance: reported,
+      canonicalProvenance: canonicalizeDataProvenance(reported),
+      notes: reported === 'UNKNOWN' ? 'Payload con estructura de inventario pero sin procedencia acreditada; no es evidencia física.' : reported === 'USER_ENTERED' ? 'Inventario declarado/importado por el usuario; no autenticado por el agente.' : `Inventario con procedencia ${reported}.`,
 
       // MOTHERBOARD: If reported, use it. If not, STRICTLY UNKNOWN.
       motherboard: {
@@ -413,7 +440,7 @@ exit /b 0
         ramType,
         pcieGen: 'UNKNOWN',
         formFactor: 'UNKNOWN',
-        provenance: hasMb ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: hasMb ? reported : 'UNKNOWN',
         source: hasMb ? 'CIM:Win32_BaseBoard' : 'UNSUPPORTED_BY_WMI',
       },
 
@@ -427,7 +454,7 @@ exit /b 0
         tdpW: null, // UNKNOWN until user or spec verification, NEVER FAKE 65W!
         hasIGPU: null,
         hasIGPUProvenance: 'UNKNOWN',
-        provenance: cpuModel !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: cpuModel !== 'UNKNOWN' ? reported : 'UNKNOWN',
         source: cpuModel !== 'UNKNOWN' ? 'CIM:Win32_Processor' : 'UNSUPPORTED_BY_WMI',
       },
 
@@ -440,7 +467,7 @@ exit /b 0
         channels: ramChannels, // null = UNKNOWN (No asumir Dual Channel)
         slotsUsed: hasModuleArray ? rawRamModules.length : null,
         totalSlots: null,
-        provenance: totalRamGb !== null && totalRamGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: totalRamGb !== null && totalRamGb > 0 ? reported : 'UNKNOWN',
         source: totalRamGb !== null && totalRamGb > 0 ? 'CIM:Win32_PhysicalMemory' : 'UNSUPPORTED_BY_WMI',
       },
 
@@ -449,9 +476,9 @@ exit /b 0
         model: gpuModel,
         vramGb,
         isDedicated,
-        isDedicatedProvenance: isDedicated === null ? 'UNKNOWN' : 'DERIVED',
+        isDedicatedProvenance: isDedicated === null ? 'UNKNOWN' : derivedProvenance,
         powerW: null, // UNKNOWN until user or official datasheet, NEVER FAKE WATTAGE!
-        provenance: gpuModel !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: gpuModel !== 'UNKNOWN' ? reported : 'UNKNOWN',
         source: gpuModel !== 'UNKNOWN' ? 'CIM:Win32_VideoController' : 'UNSUPPORTED_BY_WMI',
       },
 
@@ -500,7 +527,7 @@ exit /b 0
       display: {
         resolution,
         refreshHz,
-        provenance: resolution !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: resolution !== 'UNKNOWN' ? reported : 'UNKNOWN',
         source: resolution !== 'UNKNOWN' ? 'CIM:Win32_VideoController' : 'UNSUPPORTED_BY_WMI',
       },
 
@@ -510,7 +537,7 @@ exit /b 0
             manufacturer: biosVendor,
             version: biosVer || 'UNKNOWN',
             releaseDate: biosDate,
-            provenance: 'SYSTEM_REPORTED',
+            provenance: reported,
             source: 'CIM:Win32_BIOS',
           }
         : undefined,
@@ -520,7 +547,7 @@ exit /b 0
         ? {
             ethernet: ethernetAdapters.length > 0 ? ethernetAdapters : undefined,
             wifi: wifiAdapter,
-            provenance: 'SYSTEM_REPORTED',
+            provenance: reported,
             source: 'CIM:Win32_NetworkAdapter',
           }
         : undefined,
@@ -530,7 +557,7 @@ exit /b 0
         name: osEdition,
         version: osVersion,
         build: osBuild,
-        provenance: osEdition !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: osEdition !== 'UNKNOWN' ? reported : 'UNKNOWN',
         source: osEdition !== 'UNKNOWN' ? 'CIM:Win32_OperatingSystem' : 'UNSUPPORTED_BY_WMI',
       },
 
@@ -548,7 +575,7 @@ exit /b 0
         bankLabel: m.BankLabel,
         type: ramType,
         quantity: 1,
-        provenance: 'SYSTEM_REPORTED',
+        provenance: reported,
         source: 'CIM:Win32_PhysicalMemory',
       })),
 
@@ -563,9 +590,9 @@ exit /b 0
         model: g.Model,
         vramGb: this.classifyGpuDedication(g.Model) === true && g.AdapterRAM_GB && g.AdapterRAM_GB > 0 && g.AdapterRAM_GB <= 64 ? Number(g.AdapterRAM_GB.toFixed(1)) : null,
         isDedicated: this.classifyGpuDedication(g.Model),
-        isDedicatedProvenance: this.classifyGpuDedication(g.Model) === null ? 'UNKNOWN' : 'DERIVED',
+        isDedicatedProvenance: this.classifyGpuDedication(g.Model) === null ? 'UNKNOWN' : derivedProvenance,
         powerW: null,
-        provenance: 'SYSTEM_REPORTED',
+        provenance: reported,
       })),
     };
 
@@ -578,7 +605,7 @@ exit /b 0
   private static normalizeLegacyTelemetry(raw: any): WindowsTelemetryPayload {
     return {
       Protocol: raw.Protocol,
-      Provenance: raw.Provenance || raw.provenance || 'SYSTEM_REPORTED',
+      Provenance: raw.Provenance ?? raw.provenance ?? 'USER_ENTERED',
       Timestamp: raw.Timestamp || raw.timestamp,
       CPU: {
         Model: raw.CPU || raw.cpuModel || 'UNKNOWN',
@@ -634,7 +661,7 @@ exit /b 0
         isDedicated,
         resolution: g.Resolution ?? null,
         currentRefreshRate: g.RefreshRate ?? null,
-        provenance: g.Model && g.Model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: g.Model && g.Model !== 'UNKNOWN' ? 'USER_ENTERED' : 'UNKNOWN',
       };
     });
     const storage = disks.map((d) => ({
@@ -643,12 +670,12 @@ exit /b 0
       mediaType: d.MediaType ?? null,
       sizeGB: typeof d.SizeGB === 'number' && d.SizeGB > 0 ? d.SizeGB : null,
       storageType: this.classifyStorageType(d),
-      provenance: d.Model && d.Model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+      provenance: d.Model && d.Model !== 'UNKNOWN' ? 'USER_ENTERED' : 'UNKNOWN',
     }));
     return {
       protocol: 'EVO_LOCAL_AGENT_V1',
       source: 'WINDOWS_CIM_WMI_CLIPBOARD',
-      overallProvenance: p.Provenance || 'SYSTEM_REPORTED',
+      overallProvenance: 'USER_ENTERED',
       timestamp: p.Timestamp || raw.timestamp || new Date().toISOString(),
       cpu: {
         name: p.CPU?.Model || null,
@@ -656,19 +683,19 @@ exit /b 0
         numberOfLogicalProcessors: p.CPU?.LogicalProcessors ?? null,
         maxClockSpeedMhz: p.CPU?.MaxClockMhz ?? null,
         currentClockSpeedMhz: p.CPU?.CurrentClockMhz ?? null,
-        provenance: p.CPU?.Model && p.CPU.Model !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: p.CPU?.Model && p.CPU.Model !== 'UNKNOWN' ? 'USER_ENTERED' : 'UNKNOWN',
       },
       motherboard: {
         manufacturer: p.Motherboard?.Manufacturer ?? null,
         product: p.Motherboard?.Model ?? null,
         version: p.Motherboard?.Version ?? null,
-        provenance: p.Motherboard?.Model && p.Motherboard.Model !== 'Default string' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: p.Motherboard?.Model && p.Motherboard.Model !== 'Default string' ? 'USER_ENTERED' : 'UNKNOWN',
       },
       bios: {
         vendor: p.BIOS?.Vendor ?? null,
         version: p.BIOS?.Version ?? null,
         releaseDate: p.BIOS?.ReleaseDate ?? null,
-        provenance: p.BIOS?.Vendor || p.BIOS?.Version ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: p.BIOS?.Vendor || p.BIOS?.Version ? 'USER_ENTERED' : 'UNKNOWN',
       },
       ram: {
         totalCapacityGB: Array.isArray(p.RAM?.Modules)
@@ -687,11 +714,11 @@ exit /b 0
           bankLabel: m.BankLabel ?? null,
           smbiosMemoryType: m.SMBIOSMemoryType ?? null,
           memoryTypeStr: smbiosToMemoryType(m.SMBIOSMemoryType),
-          provenance: 'SYSTEM_REPORTED',
+          provenance: 'USER_ENTERED',
         })),
         channels: null,
         type: modules.map((m) => smbiosToMemoryType(m.SMBIOSMemoryType)).find((type) => type !== 'UNKNOWN') ?? 'UNKNOWN',
-        provenance: p.RAM ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: p.RAM ? 'USER_ENTERED' : 'UNKNOWN',
       },
       gpu: gpus,
       primaryGpu: gpus.find((g) => g.isDedicated === true) ?? gpus[0] ?? null,
@@ -701,14 +728,14 @@ exit /b 0
         name: n.Name || null,
         adapterType: n.AdapterType ?? null,
         netConnectionID: n.ConnectionID ?? null,
-        provenance: n.Name ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: n.Name ? 'USER_ENTERED' : 'UNKNOWN',
       })),
       os: {
         caption: p.OS?.Edition ?? null,
         version: p.OS?.Version ?? null,
         buildNumber: p.OS?.Build ?? null,
         osArchitecture: p.OS?.Architecture ?? null,
-        provenance: p.OS?.Edition || p.OS?.Version || p.OS?.Build ? 'SYSTEM_REPORTED' : 'UNKNOWN',
+        provenance: p.OS?.Edition || p.OS?.Version || p.OS?.Build ? 'USER_ENTERED' : 'UNKNOWN',
       },
     };
   }
@@ -722,8 +749,8 @@ exit /b 0
     const detectedHardwareList: string[] = [];
     const unknownHardwareList: string[] = [];
     const removedFallbacksAudit: string[] = [
-      'Eliminado default de PSU 500W / 650W -> Ahora estrictamente UNKNOWN (0W) sin detección',
-      'Eliminado default de Cooler Torre 120W -> Ahora estrictamente UNKNOWN (0W) sin detección',
+      'Eliminado default de PSU 500W / 650W -> Ahora estrictamente UNKNOWN (sin vatiaje) sin detección',
+      'Eliminado default de Cooler Torre 120W -> Ahora estrictamente UNKNOWN (sin capacidad térmica) sin detección',
       'Eliminado default de RAM 3200 MT/s Dual Channel -> Canales estrictamente UNKNOWN sin derivación',
       'Eliminado default de VRAM = 4GB / 8GB en WebGL -> VRAM estrictamente UNKNOWN si WMI reporta 0/unreliable',
       'Eliminado fallback automático a máquina demo Intel i3-1220P',
@@ -930,7 +957,7 @@ exit /b 0
         subsystem: 'PSU',
         label: 'Fuente de Alimentación',
         detectedValue: 'NO DETECTABLE POR SOFTWARE',
-        activeValue: 'UNKNOWN (0W)',
+        activeValue: 'UNKNOWN (sin vatiaje reportado)',
         provenance: 'UNKNOWN',
         status: 'STRICT_UNKNOWN',
         notes: 'Regla crítica respetada: Windows no expone telemetría de PSU. Permanece UNKNOWN hasta carga manual.',
@@ -1005,39 +1032,42 @@ exit /b 0
         subsystem: 'FANS',
         label: 'Ventiladores de Chasis',
         detectedValue: 'NO DETECTABLE POR SOFTWARE',
-        activeValue: 'UNKNOWN (0 Fans declarados)',
+        activeValue: 'UNKNOWN (sin conteo de ventiladores declarado)',
         provenance: 'UNKNOWN',
         status: 'STRICT_UNKNOWN',
         notes: 'Ventiladores no detectables por software. Permanece UNKNOWN.',
       });
     }
 
-    // Display Audit
-    const dispProv = activeMachine.display?.provenance;
+    // Display Audit: a non-empty string is not proof of a physical monitor.
+    const dispProv = activeMachine.display?.provenance ?? 'UNKNOWN';
     if (activeMachine.display && activeMachine.display.resolution !== 'UNKNOWN') {
-      detectedHardwareList.push(`Monitor: ${activeMachine.display.resolution} @ ${activeMachine.display.refreshHz}Hz`);
+      const displayLabel = `${activeMachine.display.resolution} @ ${activeMachine.display.refreshHz && activeMachine.display.refreshHz > 0 ? `${activeMachine.display.refreshHz}Hz` : 'refresco UNKNOWN'}`;
+      const verified = activeMachine.isDetected && ['SYSTEM_REPORTED', 'DETECTED', 'MEASURED'].includes(dispProv);
+      const userDefined = dispProv === 'USER_ENTERED';
+      if (verified) detectedHardwareList.push(`Monitor: ${displayLabel}`);
+      else if (!userDefined) unknownHardwareList.push(`Monitor físico: UNKNOWN (lectura ${dispProv})`);
       items.push({
-        subsystem: 'DISPLAY',
-        label: 'Monitor / Pantalla',
-        detectedValue: `${activeMachine.display.resolution} @ ${activeMachine.display.refreshHz}Hz`,
-        activeValue: `${activeMachine.display.resolution} @ ${activeMachine.display.refreshHz}Hz`,
-        provenance: dispProv || 'SYSTEM_REPORTED',
-        status: 'VERIFIED_MATCH',
-        notes: 'Resolución y tasa de refresco detectadas.',
+        subsystem: 'DISPLAY', label: 'Monitor / Pantalla',
+        detectedValue: verified ? displayLabel : 'NO VERIFICADO COMO MONITOR FÍSICO',
+        activeValue: displayLabel, provenance: dispProv,
+        status: verified ? 'VERIFIED_MATCH' : userDefined ? 'USER_DEFINED' : 'STRICT_UNKNOWN',
+        notes: verified ? 'Resolución reportada por el sistema; el refresco ausente permanece UNKNOWN.' : userDefined ? 'Resolución ingresada por el usuario.' : `Lectura ${dispProv}; no acredita las capacidades físicas del monitor.`,
       });
     }
 
     // OS Audit
     if (activeMachine.os) {
-      detectedHardwareList.push(`OS: ${activeMachine.os.name}`);
+      const osProv = activeMachine.os.provenance ?? 'UNKNOWN';
+      const verified = activeMachine.isDetected && ['SYSTEM_REPORTED', 'DETECTED', 'MEASURED'].includes(osProv);
+      const userDefined = osProv === 'USER_ENTERED';
+      if (verified) detectedHardwareList.push(`OS: ${activeMachine.os.name}`);
       items.push({
-        subsystem: 'OS',
-        label: 'Sistema Operativo',
-        detectedValue: activeMachine.os.name,
-        activeValue: activeMachine.os.name,
-        provenance: activeMachine.os.provenance || 'SYSTEM_REPORTED',
-        status: 'VERIFIED_MATCH',
-        notes: `Detectado: ${activeMachine.os.version || ''} (${activeMachine.os.build || ''}).`,
+        subsystem: 'OS', label: 'Sistema Operativo',
+        detectedValue: verified ? activeMachine.os.name : 'NO VERIFICADO POR AGENTE',
+        activeValue: activeMachine.os.name, provenance: osProv,
+        status: verified ? 'VERIFIED_MATCH' : userDefined ? 'USER_DEFINED' : 'STRICT_UNKNOWN',
+        notes: `${verified ? 'Detectado' : `Declarado (${osProv})`}: ${activeMachine.os.version || 'versión UNKNOWN'} (${activeMachine.os.build || 'build UNKNOWN'}).`,
       });
     }
 
@@ -1053,6 +1083,7 @@ exit /b 0
 
     return {
       isFullyLegitimate,
+      scoreBasis: 'EPISTEMIC_HONESTY_NOT_HARDWARE_COMPLETENESS',
       totalSubsystems: items.length,
       detectedCount,
       userEnteredCount,

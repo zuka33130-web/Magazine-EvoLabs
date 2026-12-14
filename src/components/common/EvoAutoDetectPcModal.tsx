@@ -1,32 +1,29 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import {
-  Zap,
-  Terminal,
-  Copy,
-  Check,
-  Cpu,
-  Tv,
-  HardDrive,
-  Activity,
-  CheckCircle2,
-  AlertTriangle,
-  X,
-  ArrowRight,
-  Sparkles,
-  Info,
-  ShieldCheck,
-  Download,
-  FileArchive,
-  Loader2,
+  Activity, AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Copy,
+  Cpu, Download, FileArchive, FileJson2, Globe2, HardDrive, HelpCircle, Info,
+  Loader2, Lock, MonitorCog, Radio, ShieldCheck, Sparkles, Terminal, Usb, X, Zap,
 } from 'lucide-react';
-import { UserHardwarePassport } from '../../types';
+import type { UserHardwarePassport } from '../../types';
 import { HardwareSensorService } from '../evoLabCore/services/hardwareSensorService';
 import { WindowsDetectionService } from '../evoLabCore/services/windowsDetectionService';
 import { MachineAdapter } from '../evoLabCore/services/machineAdapter';
 import { EvoDataCore, useEvoData } from '../../evoDataCore';
 import { useEvoAccess } from '../../auth/EvoAccessContext';
-import { Lock } from 'lucide-react';
+import {
+  loadImportedHardwareRecord,
+  loadPhysicalHardwarePassport,
+  saveImportedHardwareRecord,
+  savePhysicalHardwarePassport,
+  sanitizeHardwarePassport,
+} from '../../services/hardwareRecordStorage';
+import { EvoAutoDetectPreview, type AutoDetectPreviewData, type AutoDetectPreviewMode } from './EvoAutoDetectPreview';
+import hardwareAsset from '../../assets/images/hardware_sculpture_hero_1789530888503.jpg';
+import pcbAsset from '../../assets/images/pcb_traces_detail_1789530447414.jpg';
+import './evoAutoDetectPc.css';
+
+type AcquisitionSource = 'AGENT' | 'BROWSER' | 'SCRIPT';
 
 interface EvoAutoDetectPcModalProps {
   isOpen: boolean;
@@ -49,23 +46,59 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
   const [isAgentSyncing, setIsAgentSyncing] = useState(false);
   const [agentNotice, setAgentNotice] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
-  const [parsedData, setParsedData] = useState<{
-    CPU?: string;
-    Cores?: number;
-    Threads?: number;
-    GPU?: string;
-    VRAM_GB?: number;
-    RAM_GB?: number;
-    RAM_Speed?: number;
-    RAM_Spd_Speed?: number;
-    Provenance?: string;
-  } | null>(null);
+  const [parsedData, setParsedData] = useState<AutoDetectPreviewData | null>(null);
   const [successNotice, setSuccessNotice] = useState(false);
-  const [previewMode, setPreviewMode] = useState<'AGENT' | 'BROWSER' | 'SCRIPT' | null>(null);
+  const [previewMode, setPreviewMode] = useState<AutoDetectPreviewMode>(null);
+  const [activeSource, setActiveSource] = useState<AcquisitionSource>('AGENT');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [isSamplingLive, setIsSamplingLive] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const frame = window.requestAnimationFrame(() => dialogRef.current?.focus());
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable: HTMLElement[] = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [href], [tabindex]:not([tabindex="-1"])')]
+        .filter((element: HTMLElement) => element.getClientRects().length > 0);
+      if (focusable.length === 0) { event.preventDefault(); dialogRef.current.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const dialog = dialogRef.current;
+      const activeElement = document.activeElement;
+      if (activeElement === dialog || !dialog.contains(activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.();
+    };
+  }, [isOpen]);
+
+  const storedRecords = useMemo(() => ({
+    physical: loadPhysicalHardwarePassport(),
+    imported: loadImportedHardwareRecord(),
+  }), [isOpen, parsedData, successNotice]);
 
   const handleAgentDetect = async () => {
     setIsAgentSyncing(true);
+    setSuccessNotice(false);
     setParseError(null);
     setAgentNotice(null);
     try {
@@ -89,10 +122,12 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
         return;
       }
 
-      setPreviewMode('AGENT');
       const machine = hwSnap.canonicalMachine;
-      const newPassport = MachineAdapter.toHardwarePassport(machine);
+      const candidatePassport = MachineAdapter.toHardwarePassport(machine);
+      const newPassport = sanitizeHardwarePassport(candidatePassport, 'PHYSICAL_AGENT');
+      if (!newPassport) throw new Error('PHYSICAL_PASSPORT_STALE_OR_INVALID: repetí la captura desde EVO Local Agent; no se aceptó un pasaporte vencido o incompleto.');
 
+      setPreviewMode('AGENT');
       setParsedData({
         CPU: newPassport.cpuModel || 'UNKNOWN',
         Cores: newPassport.cores,
@@ -106,8 +141,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
       });
 
       MachineAdapter.saveActiveMachine(machine);
-      localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
-      window.dispatchEvent(new Event('evo_hardware_updated'));
+      savePhysicalHardwarePassport(newPassport);
 
       if (onHardwareDetected) {
         onHardwareDetected(newPassport);
@@ -123,6 +157,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
 
   const handleLiveBrowserDetect = async () => {
     setIsSamplingLive(true);
+    setSuccessNotice(false);
     setParseError(null);
     setAgentNotice(null);
     try {
@@ -194,6 +229,7 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
   };
 
   const handleParseAndIngest = () => {
+    setSuccessNotice(false);
     setParseError(null);
     if (!jsonInput.trim()) {
       setParseError('Por favor pega el texto JSON generado por el comando de PowerShell.');
@@ -201,13 +237,14 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
     }
 
     try {
-      setPreviewMode('SCRIPT');
       const parsed = WindowsDetectionService.parsePayload(jsonInput);
-      const snapshot = EvoDataCore.ingestHardwarePayload(parsed);
+      const snapshot = EvoDataCore.normalizeImportedHardwarePayload(parsed);
       if (snapshot.error || !snapshot.canonicalMachine) {
         throw new Error(snapshot.error || 'CAPTURE_FAILED: no se pudo normalizar el inventario.');
       }
       const machine = snapshot.canonicalMachine;
+      setPreviewMode('SCRIPT');
+      setAgentNotice(null);
       setParsedData({
         CPU: machine.cpu.model,
         Cores: machine.cpu.cores ?? undefined,
@@ -219,17 +256,9 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
         Provenance: machine.overallProvenance,
       });
 
-      const newPassport = MachineAdapter.toHardwarePassport(machine);
-      MachineAdapter.saveActiveMachine(machine);
-      try {
-        localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
-      } catch (err) {
-        console.error(err);
-      }
-
-      if (onHardwareDetected) {
-        onHardwareDetected(newPassport);
-      }
+      // Pasted JSON is USER_RECORD: never persist as the PHYSICAL active machine.
+      const newPassport = saveImportedHardwareRecord(MachineAdapter.toHardwarePassport(machine));
+      if (onHardwareDetected) onHardwareDetected(newPassport);
 
       setSuccessNotice(true);
       setTimeout(() => {
@@ -240,377 +269,297 @@ export const EvoAutoDetectPcModal: React.FC<EvoAutoDetectPcModalProps> = ({
     }
   };
 
+  const sources: {
+    id: AcquisitionSource;
+    index: string;
+    title: string;
+    shortTitle: string;
+    provenance: string;
+    detail: string;
+    icon: React.ReactNode;
+  }[] = [
+    { id: 'AGENT', index: '01', title: 'Agente Windows', shortTitle: 'Agente', provenance: 'SYSTEM_REPORTED', detail: 'CIM/WMI · host autenticado', icon: <Radio aria-hidden="true" /> },
+    { id: 'BROWSER', index: '02', title: 'Navegador', shortTitle: 'Navegador', provenance: 'BROWSER_REPORTED', detail: 'APIs web · cobertura parcial', icon: <Globe2 aria-hidden="true" /> },
+    { id: 'SCRIPT', index: '03', title: 'PowerShell + JSON', shortTitle: 'Script / JSON', provenance: 'USER_RECORD', detail: 'Sin agente · importación local', icon: <FileJson2 aria-hidden="true" /> },
+  ];
+  const agentStatus = evoData.monitorState.agentStatus;
+  const isPaired = agentStatus === 'CONNECTED_PAIRED';
+  const agentStatusLabel = isPaired ? 'AGENTE EMPAREJADO'
+    : agentStatus === 'CONNECTED_UNPAIRED' ? 'REQUIERE EMPAREJAMIENTO'
+    : agentStatus === 'PLATFORM_UNSUPPORTED' ? 'PLATAFORMA NO SOPORTADA'
+    : agentStatus === 'ERROR' ? 'ERROR DE CONEXIÓN' : 'AGENTE DESCONECTADO';
+  const activeSourceIndex = sources.findIndex(source => source.id === activeSource);
+  const activeSourceMeta = sources[activeSourceIndex];
+  const isPrimaryBusy = activeSource === 'AGENT' ? isAgentSyncing : activeSource === 'BROWSER' ? isSamplingLive : false;
+  const primaryLabel = activeSource === 'AGENT'
+    ? (isAgentSyncing ? 'CONSULTANDO AGENTE LOCAL…' : pairingCode.trim() ? 'EMPAREJAR Y DETECTAR' : 'CAPTURAR DESDE AGENTE')
+    : activeSource === 'BROWSER'
+    ? (isSamplingLive ? 'LEYENDO APIS DEL NAVEGADOR…' : 'DETECTAR DESDE NAVEGADOR (BROWSER_REPORTED)')
+    : 'INGESTAR Y SINCRONIZAR CON EL LABORATORIO';
+  const lastCapture = evoData.monitorState.lastCaptureUtc;
+  const lastCaptureDate = lastCapture ? new Date(lastCapture) : null;
+  const lastCaptureLabel = lastCaptureDate && Number.isFinite(lastCaptureDate.getTime())
+    ? lastCaptureDate.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    : 'SIN CAPTURA';
+
+  const selectSource = (source: AcquisitionSource) => {
+    setActiveSource(source);
+    setParseError(null);
+  };
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % sources.length;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index - 1 + sources.length) % sources.length;
+    if (event.key === 'Home') nextIndex = 0;
+    if (event.key === 'End') nextIndex = sources.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = sources[nextIndex].id;
+    selectSource(next);
+    window.requestAnimationFrame(() => document.getElementById(`autodetect-tab-${next}`)?.focus());
+  };
+  const submitActiveOperation = (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (isPrimaryBusy) return;
+    if (activeSource === 'AGENT') void handleAgentDetect();
+    else if (activeSource === 'BROWSER') void handleLiveBrowserDetect();
+    else handleParseAndIngest();
+  };
+  const agentStages = [
+    { label: 'Servicio local', detail: '127.0.0.1:43921', state: isPaired || agentStatus === 'CONNECTED_UNPAIRED' ? 'ENLACE OK' : 'SIN ENLACE', done: isPaired || agentStatus === 'CONNECTED_UNPAIRED' },
+    { label: 'Emparejamiento', detail: 'Código de 6 dígitos', state: isPaired ? 'VINCULADO' : pairingCode.trim() ? 'CÓDIGO LISTO' : 'PENDIENTE', done: isPaired },
+    { label: 'Consulta CIM/WMI', detail: 'Inventario read-only', state: isAgentSyncing ? 'LEYENDO…' : previewMode === 'AGENT' && parsedData ? 'CAPTURADO' : 'EN ESPERA', done: previewMode === 'AGENT' && Boolean(parsedData) },
+    { label: 'DataCore + Passport', detail: 'Máquina física activa', state: previewMode === 'AGENT' && successNotice ? 'SINCRONIZADO' : 'EN ESPERA', done: previewMode === 'AGENT' && successNotice },
+  ];
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none">
+    <div className="autodetect-backdrop">
       <div
-        className="w-full max-w-3xl rounded-2xl border border-white/10 shadow-2xl overflow-hidden font-mono-tech relative flex flex-col max-h-[92vh]"
-        style={{
-          background: 'rgba(14, 18, 25, 0.94)',
-          backdropFilter: 'blur(20px)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.9), 0 0 40px rgba(245, 158, 11, 0.15)',
-        }}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="autodetect-title"
+        aria-describedby="autodetect-subtitle"
+        tabIndex={-1}
+        data-ux-root="autodetect-console"
+        className={`autodetect-console ${parsedData ? 'has-preview' : ''}`}
       >
-        {/* Top Header Bar */}
-        <div className="p-4 sm:p-5 border-b border-zinc-800/80 bg-[#080a0d]/90 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.25)]">
-              <Zap className="w-5 h-5" />
-            </div>
+        <header className="autodetect-header">
+          <img src={hardwareAsset} alt="" aria-hidden="true" className="autodetect-header-media" />
+          <div className="autodetect-header-identity">
+            <div className="autodetect-header-mark"><Zap aria-hidden="true" /></div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-amber-400 uppercase tracking-wider">
-                  TELEMETRÍA NATIVA EN 1 CLIC
-                </span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  CIM/WMI READ-ONLY
-                </span>
-              </div>
-              <h2 className="font-display font-black text-lg sm:text-xl text-white tracking-tight uppercase">
-                DETECTAR MI PC // EVO LOCAL AGENT + EVO DATA CORE
-              </h2>
+              <div className="autodetect-eyebrow"><span>EVO DIAGNOSTICS</span><i aria-hidden="true" />ACQUISITION CONSOLE / 01</div>
+              <h2 id="autodetect-title">DETECTAR MI PC</h2>
+              <p id="autodetect-subtitle">Adquisición de inventario con procedencia explícita · EVO Local Agent + DataCore</p>
             </div>
           </div>
+          <div className="autodetect-header-actions">
+            <span className={`autodetect-agent-pill ${isPaired ? 'is-connected' : ''}`}><span aria-hidden="true" />{agentStatusLabel}</span>
+            <button type="button" onClick={onClose} className="autodetect-icon-button" aria-label="Cerrar Detección de PC" title="Cerrar (Escape)"><X aria-hidden="true" /></button>
+          </div>
+        </header>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <div className="autodetect-status-strip" aria-label="Estado operativo">
+          <div><span>CORE</span><strong>{evoData.monitorState.coreStatus}</strong></div>
+          <div><span>ÚLTIMA CAPTURA</span><strong>{lastCaptureLabel}</strong></div>
+          <div className="autodetect-mobile-agent-status"><span>AGENTE</span><strong>{agentStatusLabel}</strong></div>
+          <div><span>AGENT HEALTH</span><strong>{evoData.monitorState.agentHealth ? `${evoData.monitorState.agentHealth.platform} · v${evoData.monitorState.agentHealth.version}` : 'NO DISPONIBLE'}</strong></div>
+          <div className="is-readonly"><ShieldCheck aria-hidden="true" /><strong>OPERACIÓN READ-ONLY</strong></div>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* OPTION 0: EVO LOCAL AGENT LIVE SYNC */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-purple-950/40 via-indigo-950/30 to-[#0e1219] border border-purple-500/40 shadow-xl space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className={`autodetect-body source-${activeSource.toLowerCase()}`}>
+          <nav className="autodetect-source-rail" aria-label="Fuentes de adquisición">
+            <div className="autodetect-rail-label"><span>FUENTE DE DATOS</span><small>3 MÉTODOS</small></div>
+            <div className="autodetect-source-tabs" role="tablist" aria-label="Elegir método de detección">
+              {sources.map((source, index) => {
+                const selected = activeSource === source.id;
+                return (
+                  <button
+                    key={source.id}
+                    id={`autodetect-tab-${source.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    aria-controls="autodetect-operation-panel"
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => selectSource(source.id)}
+                    onKeyDown={event => handleTabKeyDown(event, index)}
+                    className={`autodetect-source-tab ${selected ? 'is-active' : ''}`}
+                  >
+                    <span className="autodetect-source-index">{source.index}</span>
+                    <span className="autodetect-source-icon">{source.icon}</span>
+                    <span className="autodetect-source-copy"><strong>{source.title}</strong><small>{source.detail}</small><em>{source.provenance}</em></span>
+                    <ArrowRight className="autodetect-source-arrow" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+            <div className="autodetect-rail-assurance">
+              <ShieldCheck aria-hidden="true" />
+              <div><strong>PRINCIPIO DE NO INVENCIÓN</strong><p>Los campos ausentes permanecen <code>UNKNOWN</code>. Ninguna fuente se presenta como otra.</p></div>
+            </div>
+            <details className="autodetect-context-help">
+              <summary><HelpCircle aria-hidden="true" /><span>¿Qué fuente conviene?</span><ChevronDown aria-hidden="true" /></summary>
               <div>
-                <span className="text-[10px] font-bold text-purple-300 uppercase tracking-wider block">
-                  OPCIÓN PRO // EVO LOCAL AGENT (127.0.0.1:43921)
-                </span>
-                <h3 className="font-display font-black text-sm sm:text-base text-white uppercase">
-                  SINCRONIZAR CON AGENTE LOCAL WINDOWS (WMI + TELEMETRÍA)
-                </h3>
+                <p><strong>Agente:</strong> inventario Windows más completo y máquina física activa.</p>
+                <p><strong>Navegador:</strong> diagnóstico web inmediato; no reemplaza el inventario.</p>
+                <p><strong>Script:</strong> alternativa CIM/WMI sin servicio local; guarda un USER_RECORD importado.</p>
               </div>
-              <span className={`px-2 py-0.5 rounded text-[9px] font-bold border ${
-                evoData.monitorState.agentStatus === 'CONNECTED_PAIRED'
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                  : 'bg-zinc-900 text-zinc-400 border-zinc-700'
-              }`}>
-                {evoData.monitorState.agentStatus === 'CONNECTED_PAIRED' ? 'AGENTE CONECTADO' : 'AGENTE DESCONECTADO'}
-              </span>
-            </div>
-            <p className="text-[11px] text-zinc-300 font-sans-editorial leading-relaxed">
-              Lee inventario WMI/CIM real (CPU, núcleos físicos, placa madre, velocidad RAM, VRAM, discos y SO) con procedencia <code className="text-purple-300 font-mono">SYSTEM_REPORTED</code>. Si aún no emparejaste la sesión, ingresá el código de 6 dígitos que muestra el agente.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={pairingCode}
-                onChange={(e) => setPairingCode(e.target.value)}
-                placeholder="Código de emparejamiento (opcional si ya conectaste)"
-                className="flex-1 px-3 py-2 rounded-xl bg-[#080a0d] border border-zinc-800 focus:border-purple-400 text-xs text-white placeholder-zinc-600 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleAgentDetect}
-                disabled={isAgentSyncing}
-                className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-black font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {isAgentSyncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Activity className="w-4 h-4" />}
-                <span>{pairingCode.trim() ? 'EMPAREJAR Y DETECTAR' : 'CAPTURAR DESDE AGENTE'}</span>
-              </button>
-            </div>
-            {agentNotice && (
-              <div className={`text-[11px] font-mono ${previewMode === 'BROWSER' ? 'text-amber-300' : 'text-emerald-300'}`}>{agentNotice}</div>
-            )}
-          </div>
+            </details>
+          </nav>
 
-          {/* OPTION 1: INSTANT LIVE BROWSER SILICON SENSOR (LIMITADO) */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-cyan-950/30 to-[#0e1219] border border-emerald-500/50 shadow-xl space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-                  <Zap className="w-4 h-4 fill-current" />
-                </div>
+          <main
+            id="autodetect-operation-panel"
+            role="tabpanel"
+            aria-labelledby={`autodetect-tab-${activeSource}`}
+            className="autodetect-workspace"
+          >
+            <form id="evo-autodetect-form" onSubmit={submitActiveOperation}>
+              <div className="autodetect-operation-heading">
+                <span className="autodetect-operation-number" aria-hidden="true">{activeSourceMeta.index}</span>
                 <div>
-                  <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">
-                    OPCIÓN INMEDIATA // NAVEGADOR (BROWSER_REPORTED)
-                  </span>
-                  <h3 className="font-display font-black text-sm sm:text-base text-white uppercase">
-                    DETECTAR LO EXPUESTO POR ESTE NAVEGADOR
-                  </h3>
+                  <span className="autodetect-operation-kicker">OPERACIÓN / {activeSourceMeta.provenance}</span>
+                  <h3>{activeSource === 'AGENT' ? 'Captura autenticada del host' : activeSource === 'BROWSER' ? 'Muestreo de capacidades web' : 'Adquisición CIM/WMI sin servicio local'}</h3>
+                  <p>{activeSource === 'AGENT'
+                    ? 'Consultá el inventario que Windows reporta mediante EVO Local Agent y vinculalo con DataCore.'
+                    : activeSource === 'BROWSER'
+                    ? 'Relevá sólo lo que este navegador expone. Es una vista parcial y no cambia tu máquina activa.'
+                    : 'Ejecutá la consulta nativa en tu Windows, pegá la respuesta y normalizala como registro importado.'}</p>
                 </div>
               </div>
 
-              <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                DATOS PARCIALES WEB
-              </span>
-            </div>
+              {parseError && <div className="autodetect-alert is-error" role="alert"><AlertTriangle aria-hidden="true" /><div><strong>LA OPERACIÓN NO SE COMPLETÓ</strong><p>{parseError}</p></div></div>}
 
-            <p className="text-[11px] text-zinc-300 font-sans-editorial leading-relaxed">
-              Lee GPU via WebGL (<code className="text-emerald-300 font-mono">WEBGL_debug_renderer_info</code>), hilos lógicos (<code className="text-emerald-300 font-mono">hardwareConcurrency</code>), <code className="text-emerald-300 font-mono">deviceMemory</code> (tope del navegador 8 GB) y pantalla. Los campos no expuestos por el navegador quedan marcados como <code className="text-amber-300 font-mono">UNKNOWN</code>.
-            </p>
+              {activeSource === 'AGENT' && (
+                <div className="autodetect-agent-operation">
+                  <ol className="autodetect-connection-flow" aria-label="Estado del pipeline de adquisición">
+                    {agentStages.map((stage, index) => (
+                      <li key={stage.label} className={stage.done ? 'is-done' : ''}>
+                        <span className="autodetect-flow-node">{stage.done ? <Check aria-hidden="true" /> : String(index + 1).padStart(2, '0')}</span>
+                        <div><strong>{stage.label}</strong><small>{stage.detail}</small><em>{stage.state}</em></div>
+                      </li>
+                    ))}
+                  </ol>
 
-            <button
-              type="button"
-              onClick={handleLiveBrowserDetect}
-              disabled={isSamplingLive}
-              className="w-full py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-black font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50"
-            >
-              {isSamplingLive ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>LEYENDO APIS DEL NAVEGADOR...</span>
-                </>
-              ) : (
-                <>
-                  <Zap className="w-4 h-4 fill-current" />
-                  <span>DETECTAR DESDE NAVEGADOR (BROWSER_REPORTED)</span>
-                </>
+                  <section className="autodetect-pairing-panel" aria-labelledby="autodetect-pairing-title">
+                    <div className="autodetect-panel-title"><Usb aria-hidden="true" /><div><h4 id="autodetect-pairing-title">Emparejamiento de sesión</h4><p>Opcional si el agente ya está vinculado en este navegador.</p></div><span>{isPaired ? 'PAIRED' : 'LOCAL ONLY'}</span></div>
+                    <label htmlFor="autodetect-pairing-code">Código de 6 dígitos que muestra EVO Local Agent</label>
+                    <div className="autodetect-pairing-input-wrap">
+                      <input
+                        id="autodetect-pairing-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={12}
+                        value={pairingCode}
+                        onChange={event => setPairingCode(event.target.value)}
+                        placeholder="Ej. 483920"
+                        aria-describedby="autodetect-pairing-help"
+                      />
+                      <span>{pairingCode.trim().length}/6</span>
+                    </div>
+                    <p id="autodetect-pairing-help" className="autodetect-field-help">El código se envía únicamente al servicio local de tu PC para emparejar esta sesión.</p>
+                  </section>
+
+                  <div className="autodetect-agent-scope">
+                    <div><Cpu aria-hidden="true" /><span>CPU + núcleos físicos</span></div>
+                    <div><HardDrive aria-hidden="true" /><span>RAM + SPD + discos</span></div>
+                    <div><MonitorCog aria-hidden="true" /><span>GPU + VRAM + display</span></div>
+                    <div><Terminal aria-hidden="true" /><span>Motherboard + BIOS + NT</span></div>
+                  </div>
+                  <details className="autodetect-inline-help">
+                    <summary><Info aria-hidden="true" />¿Dónde obtengo el código y qué modifica esta captura?<ChevronDown aria-hidden="true" /></summary>
+                    <p>Ejecutá <code>START-EVO-AGENT.cmd</code> en Windows y copiá el código visible en su ventana. La captura lee CIM/WMI; al completarse actualiza la máquina activa y el Passport físico. No aplica tweaks ni cambia la configuración del sistema.</p>
+                  </details>
+                </div>
               )}
-            </button>
-          </div>
 
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-zinc-800" />
-            <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
-              O SI QUERÉS TELEMETRÍA PROFUNDA WMI/POWERSHELL (PLACAS BASE Y SPD)
-            </span>
-            <div className="h-px flex-1 bg-zinc-800" />
-          </div>
-
-          {/* Aerospace Security Assurance Banner */}
-          <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-            <div className="space-y-0.5 font-sans-editorial">
-              <div className="font-mono-tech font-bold text-emerald-400 text-xs uppercase tracking-wide">
-                Protocolo Seguro de Cero Huella (Zero-Admin, Zero-Install)
-              </div>
-              <p className="text-zinc-300 text-[11px] leading-relaxed">
-                Este comando utiliza únicamente consultas nativas de Windows WMI/CIM de solo lectura.
-                No modifica el Registro, no descarga ejecutables de terceros y no requiere privilegios de Administrador.
-              </p>
-            </div>
-          </div>
-
-          {/* STEP 1: Copy Command */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-white flex items-center gap-2 text-xs uppercase">
-                <span className="w-5 h-5 rounded-full bg-amber-400 text-black font-black flex items-center justify-center text-[10px]">
-                  1
-                </span>
-                <span>COPIÁ ESTE COMANDO NATIVO DE POWERSHELL</span>
-              </span>
-              <span className="text-[10px] text-zinc-500">Un clic copia la línea completa</span>
-            </div>
-
-            <div className="relative rounded-xl bg-[#080a0d] border border-zinc-800 p-3.5 font-mono text-[11px] text-amber-200/90 overflow-x-auto">
-              <pre className="whitespace-pre-wrap break-all pr-24 font-mono leading-relaxed">
-                {powershellCommand}
-              </pre>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className={`absolute top-2.5 right-2.5 px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-md ${
-                  copied
-                    ? 'bg-emerald-500 text-black border border-emerald-400'
-                    : 'bg-amber-400 hover:bg-amber-300 text-black border border-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
-                }`}
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    <span>¡COPIADO!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>COPIAR</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <p className="text-[11px] text-zinc-400 font-sans-editorial">
-              Abrí PowerShell en tu PC (presioná <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700">Win</kbd> + <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700">X</kbd> y elegí <em>Terminal</em> o <em>PowerShell</em>), pegá el comando y dale <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 border border-zinc-700">Enter</kbd>.
-            </p>
-
-            {/* Alternativa: Descarga directa en ZIP empaquetado (Sin falsos positivos del navegador) */}
-            <div className="p-3.5 rounded-xl bg-[#0a0d14] border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-inner">
-              <div className="space-y-0.5 font-sans-editorial">
-                <div className="font-mono-tech font-bold text-xs text-amber-300 uppercase flex items-center gap-2">
-                  <FileArchive className="w-4 h-4 text-amber-400" />
-                  <span>¿PREFERÍS EJECUTARLO EN 1 CLIC? (AUTO-COPIADO)</span>
-                </div>
-                <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Descargá el .zip, extraé el archivo y ejecutalo. Tu telemetría se copiará sola al portapapeles de forma segura (Zero-Install).
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (isFreeUser) {
-                    openUpgradeModal('Descarga de Paquetes y Scripts de Telemetría Nativa (.ZIP)');
-                    return;
-                  }
-                  handleDownloadZip();
-                }}
-                disabled={isDownloadingZip}
-                className={`px-4 py-2.5 rounded-xl font-mono-tech font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0 shadow-md ${
-                  isFreeUser
-                    ? 'bg-amber-400/20 text-amber-300 hover:bg-amber-400/30 border border-amber-400/50'
-                    : zipDownloaded
-                    ? 'bg-emerald-500 text-black border border-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
-                    : 'bg-amber-400/15 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-400/40 hover:border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.15)]'
-                }`}
-                title={isFreeUser ? 'Requiere Plan Complete para descargar scripts empaquetados' : 'Descargar EVO_Telemetria_Script.zip para ejecutar directamente'}
-              >
-                {isDownloadingZip ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
-                    <span>EMPAQUETANDO...</span>
-                  </>
-                ) : isFreeUser ? (
-                  <>
-                    <Lock className="w-4 h-4 text-amber-400" />
-                    <span>DESCARGAR .ZIP (REQUIERE PLAN)</span>
-                  </>
-                ) : zipDownloaded ? (
-                  <>
-                    <Check className="w-4 h-4 text-black stroke-[3]" />
-                    <span>¡ZIP DESCARGADO!</span>
-                  </>
-                ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>DESCARGAR SCRIPT (.ZIP)</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* STEP 2: Paste JSON */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-white flex items-center gap-2 text-xs uppercase">
-                <span className="w-5 h-5 rounded-full bg-cyan-400 text-black font-black flex items-center justify-center text-[10px]">
-                  2
-                </span>
-                <span>PEGÁ ACÁ LA RESPUESTA JSON OBTENIDA</span>
-              </span>
-              <span className="text-[10px] text-zinc-500">Formato: {"{ \"CPU\": ... }"}</span>
-            </div>
-
-            <div className="relative">
-              <textarea
-                value={jsonInput}
-                onChange={(e) => setJsonInput(e.target.value)}
-                placeholder='Ejemplo: {"CPU":"AMD Ryzen 7 7800X3D","Cores":8,"Threads":16,"GPU":"NVIDIA GeForce RTX 4080","VRAM_GB":16,"RAM_GB":32,"RAM_Speed":6000}'
-                rows={3}
-                className="w-full rounded-xl bg-[#080a0d] border border-zinc-800 focus:border-cyan-400 p-3.5 font-mono text-xs text-white placeholder-zinc-600 focus:outline-none focus:ring-1 focus:ring-cyan-400/50 transition-all resize-none"
-              />
-            </div>
-
-            {parseError && (
-              <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-800/60 text-rose-300 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>{parseError}</span>
-              </div>
-            )}
-
-            {successNotice && (
-              <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/50 text-emerald-300 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>
-                  <strong>¡Hardware Sincronizado Exitosamente!</strong> EVO Data Core distribuyó los campos reportados por tu PC. Los datos no expuestos permanecen UNKNOWN; no se completaron con supuestos.
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Parsed Live Cards Preview */}
-          {parsedData && (
-            <div className="p-4 rounded-xl bg-[#080a0d] border border-zinc-800 space-y-3 animate-in fade-in duration-300">
-              <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-                <span className="text-[11px] font-bold text-amber-400 uppercase flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5" />
-                  {previewMode === 'BROWSER' ? 'DIAGNÓSTICO PARCIAL DEL NAVEGADOR:' : 'MÁQUINA DETECTADA DESDE FUENTE LOCAL:'}
-                </span>
-                <span className={`text-[10px] font-bold ${previewMode === 'BROWSER' ? 'text-amber-300' : 'text-emerald-400'}`}>
-                  {previewMode === 'BROWSER' ? 'NO REEMPLAZA AL AGENTE' : 'SYSTEM_REPORTED'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 font-mono-tech">
-                <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800/80">
-                  <div className="flex items-center gap-1.5 text-zinc-500 text-[10px] uppercase">
-                    <Cpu className="w-3 h-3 text-amber-400" />
-                    <span>PROCESADOR</span>
-                  </div>
-                  <div className="font-bold text-white text-xs truncate mt-0.5" title={parsedData.CPU}>
-                    {parsedData.CPU || 'N/A'}
-                  </div>
-                  <div className="text-[10px] text-amber-400 mt-0.5">
-                    {parsedData.Cores ? `${parsedData.Cores}c / ${parsedData.Threads || parsedData.Cores}t` : parsedData.Threads ? `Físicos: UNKNOWN / ${parsedData.Threads}t` : 'Cores/Threads: UNKNOWN'}
+              {activeSource === 'BROWSER' && (
+                <div className="autodetect-browser-operation">
+                  <div className="autodetect-web-notice"><Globe2 aria-hidden="true" /><div><strong>Lectura inmediata, alcance deliberadamente limitado</strong><p>Los permisos y la privacidad del navegador determinan qué campos pueden conocerse. Lo no expuesto queda <code>UNKNOWN</code>.</p></div><span>NO PERSISTE</span></div>
+                  <section className="autodetect-capability-matrix" aria-label="Capacidades consultables desde el navegador">
+                    <div className="autodetect-matrix-head"><span>CAPACIDAD / API</span><span>ALCANCE DECLARADO</span></div>
+                    <div><span><strong>GPU / renderer</strong><code>WebGL_debug_renderer_info</code></span><em>SI EL NAVEGADOR LO EXPONE</em></div>
+                    <div><span><strong>Hilos lógicos</strong><code>navigator.hardwareConcurrency</code></span><em>CONTEO LÓGICO, NO NÚCLEOS FÍSICOS</em></div>
+                    <div><span><strong>Memoria aproximada</strong><code>navigator.deviceMemory</code></span><em>REDONDEADA · TOPE WEB 8 GB</em></div>
+                    <div><span><strong>Pantalla y cadencia</strong><code>screen + requestAnimationFrame</code></span><em>RESOLUCIÓN + rAF ESTIMADO</em></div>
+                    <div className="is-unavailable"><span><strong>CPU física · motherboard · SPD</strong><code>Sin API web estándar</code></span><em>UNKNOWN</em></div>
+                  </section>
+                  <div className="autodetect-browser-ready">
+                    <div className="autodetect-scan-symbol" aria-hidden="true"><Globe2 /><span /></div>
+                    <div><strong>{isSamplingLive ? 'Muestreando APIs del navegador…' : parsedData && previewMode === 'BROWSER' ? 'Muestreo web disponible en el inspector' : 'Listo para una lectura parcial'}</strong><p>{parsedData && previewMode === 'BROWSER' ? 'Podés repetir la lectura o continuar con Agente / PowerShell para mayor cobertura.' : 'La operación no escribe Passport ni desplaza un inventario físico previo.'}</p></div>
                   </div>
                 </div>
+              )}
 
-                <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800/80">
-                  <div className="flex items-center gap-1.5 text-zinc-500 text-[10px] uppercase">
-                    <Tv className="w-3 h-3 text-cyan-400" />
-                    <span>GRÁFICA (GPU)</span>
-                  </div>
-                  <div className="font-bold text-white text-xs truncate mt-0.5" title={parsedData.GPU}>
-                    {parsedData.GPU || 'UNKNOWN'}
-                  </div>
-                  <div className="text-[10px] text-cyan-400 mt-0.5">
-                    {parsedData.VRAM_GB ? `${parsedData.VRAM_GB} GB VRAM` : 'VRAM: UNKNOWN'}
-                  </div>
+              {activeSource === 'SCRIPT' && (
+                <div className="autodetect-script-operation">
+                  <div className="autodetect-zero-admin"><ShieldCheck aria-hidden="true" /><div><strong>CERO HUELLA · ZERO-ADMIN · ZERO-INSTALL</strong><p>Consultas nativas CIM/WMI de sólo lectura. No modifica el Registro ni instala ejecutables de terceros.</p></div></div>
+
+                  <section className="autodetect-script-step" aria-labelledby="autodetect-step-copy">
+                    <div className="autodetect-step-title"><span>01</span><div><h4 id="autodetect-step-copy">Obtené la respuesta en Windows</h4><p>Abrí Terminal o PowerShell con <kbd>Win</kbd> + <kbd>X</kbd>, pegá el comando y presioná <kbd>Enter</kbd>.</p></div></div>
+                    <div className="autodetect-command-box">
+                      <div className="autodetect-command-preview"><Terminal aria-hidden="true" /><code>{powershellCommand.slice(0, 138)}…</code></div>
+                      <button type="button" onClick={handleCopy} className={`autodetect-copy-button ${copied ? 'is-copied' : ''}`}>{copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span>{copied ? '¡COPIADO!' : 'COPIAR COMANDO'}</span></button>
+                      <details className="autodetect-full-command"><summary>Inspeccionar comando completo<ChevronDown aria-hidden="true" /></summary><pre tabIndex={0}>{powershellCommand}</pre></details>
+                    </div>
+                    <div className="autodetect-zip-option">
+                      <img src={pcbAsset} alt="Detalle editorial de pistas y componentes de una placa de circuito" />
+                      <div><strong><FileArchive aria-hidden="true" />PAQUETE .CMD CON AUTO-COPIADO</strong><p>Descargá el ZIP, extraé el archivo y ejecutalo. La telemetría se copiará al portapapeles.</p></div>
+                      <button
+                        type="button"
+                        onClick={() => { if (isFreeUser) { openUpgradeModal('Descarga de Paquetes y Scripts de Telemetría Nativa (.ZIP)'); return; } void handleDownloadZip(); }}
+                        disabled={isDownloadingZip}
+                        className={isFreeUser ? 'is-locked' : zipDownloaded ? 'is-done' : ''}
+                        title={isFreeUser ? 'Requiere Plan Complete para descargar scripts empaquetados' : 'Descargar EVO_Telemetria_Script.zip para ejecutar directamente'}
+                      >
+                        {isDownloadingZip ? <><Loader2 className="animate-spin" aria-hidden="true" /><span>EMPAQUETANDO…</span></>
+                          : isFreeUser ? <><Lock aria-hidden="true" /><span>DESCARGAR .ZIP · PLAN</span></>
+                          : zipDownloaded ? <><Check aria-hidden="true" /><span>¡ZIP DESCARGADO!</span></>
+                          : <><Download aria-hidden="true" /><span>DESCARGAR .ZIP</span></>}
+                      </button>
+                    </div>
+                  </section>
+
+                  <section className="autodetect-script-step is-ingest" aria-labelledby="autodetect-step-json">
+                    <div className="autodetect-step-title"><span>02</span><div><h4 id="autodetect-step-json">Pegá y normalizá el JSON</h4><p>Se valida el protocolo y se guarda como <code>USER_RECORD</code>; nunca como host físico autenticado.</p></div><small>{jsonInput.length} CARACTERES</small></div>
+                    <label htmlFor="autodetect-json-input" className="sr-only">Respuesta JSON generada por PowerShell</label>
+                    <textarea
+                      id="autodetect-json-input"
+                      value={jsonInput}
+                      onChange={event => setJsonInput(event.target.value)}
+                      onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); handleParseAndIngest(); } }}
+                      placeholder='{"Protocol":"EVO_WINDOWS_TELEMETRY_V2","CPU":{"Model":"…","Cores":8,"LogicalProcessors":16}}'
+                      rows={5}
+                      spellCheck={false}
+                    />
+                    <div className="autodetect-json-hint"><span>Formato esperado: <code>EVO_WINDOWS_TELEMETRY_V2</code></span><span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> para ingestar</span></div>
+                  </section>
                 </div>
+              )}
+            </form>
+          </main>
 
-                <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800/80">
-                  <div className="flex items-center gap-1.5 text-zinc-500 text-[10px] uppercase">
-                    <HardDrive className="w-3 h-3 text-emerald-400" />
-                    <span>MEMORIA RAM</span>
-                  </div>
-                  <div className="font-bold text-white text-xs truncate mt-0.5">
-                    {parsedData.RAM_GB ? `${parsedData.RAM_GB} GB Total` : 'UNKNOWN'}
-                  </div>
-                  <div className="text-[10px] text-emerald-400 mt-0.5">
-                    {parsedData.RAM_Speed ? `${parsedData.RAM_Speed} MT/s` : 'Frecuencia: UNKNOWN'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
+          <EvoAutoDetectPreview
+            data={parsedData}
+            mode={previewMode}
+            notice={agentNotice}
+            success={successNotice}
+            recentEvents={evoData.monitorState.recentEvents}
+            physicalRecord={storedRecords.physical}
+            importedRecord={storedRecords.imported}
+          />
         </div>
 
-        {/* Footer Actions */}
-        <div className="p-4 sm:p-5 border-t border-zinc-800/80 bg-[#080a0d]/90 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-zinc-800 hover:border-zinc-700 bg-zinc-900/60 text-zinc-400 hover:text-white font-mono-tech text-xs transition-colors cursor-pointer"
-          >
-            CERRAR
+        <footer className="autodetect-footer">
+          <div className="autodetect-footer-provenance"><span className={`is-${activeSource.toLowerCase()}`} aria-hidden="true" /><div><strong>DESTINO / {activeSourceMeta.provenance}</strong><small>{activeSource === 'AGENT' ? 'Máquina activa + Passport físico' : activeSource === 'BROWSER' ? 'Sólo preview de sesión · sin escritura' : 'Registro importado · no desplaza PHYSICAL_AGENT'}</small></div></div>
+          <button type="button" onClick={onClose} className="autodetect-close-button">CERRAR</button>
+          <button type="submit" form="evo-autodetect-form" disabled={isPrimaryBusy} className={`autodetect-primary-action is-${activeSource.toLowerCase()}`}>
+            {isPrimaryBusy ? <Loader2 className="animate-spin" aria-hidden="true" /> : activeSource === 'SCRIPT' ? <Sparkles aria-hidden="true" /> : activeSource === 'BROWSER' ? <Globe2 aria-hidden="true" /> : <Activity aria-hidden="true" />}
+            <span>{primaryLabel}</span><ArrowRight aria-hidden="true" />
           </button>
-
-          <button
-            type="button"
-            onClick={handleParseAndIngest}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-display font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.35)]"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>INGESTAR Y SINCRONIZAR CON EL LABORATORIO</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
+        </footer>
       </div>
     </div>
   );

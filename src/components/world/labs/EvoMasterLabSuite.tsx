@@ -46,6 +46,12 @@ import { EvoMotherboardCanvas } from '../EvoMotherboardCanvas';
 import { useEvoOperatingMode } from '../../../hooks/useEvoOperatingMode';
 import { UserHardwarePassport } from '../../../types';
 import { EvoOperatingModeSelector } from '../../common/EvoOperatingModeSelector';
+import { buildMasterLabReferenceDossier, serializeMasterLabReferenceDossier } from './masterLabReport';
+import {
+  EVO_HARDWARE_PASSPORT_UPDATED_EVENT,
+  loadPreferredHardwarePassport,
+  saveImportedHardwareRecord,
+} from '../../../services/hardwareRecordStorage';
 
 interface EvoMasterLabSuiteProps {
   onOpenAutoDetectModal?: () => void;
@@ -129,116 +135,25 @@ export const EvoMasterLabSuite: React.FC<EvoMasterLabSuiteProps> = ({
   const [jsonText, setJsonText] = useState('');
   const [parseError, setParseError] = useState<string | null>(null);
   const [parseSuccess, setParseSuccess] = useState<string | null>(null);
-  const [liveHardware, setLiveHardware] = useState<UserHardwarePassport | null>(() => {
-    try {
-      const raw = localStorage.getItem('evo_c01_specs');
-      return raw ? JSON.parse(raw) : passport || null;
-    } catch {
-      return passport || null;
-    }
-  });
+  const [liveHardware, setLiveHardware] = useState<UserHardwarePassport | null>(() => passport ?? loadPreferredHardwarePassport());
 
   const powershellCommand = `powershell -NoProfile -Command "$c=Get-CimInstance Win32_Processor; $v=Get-CimInstance Win32_VideoController | Where-Object {$_.AdapterRAM -gt 0} | Select-Object -First 1; $m=Get-CimInstance Win32_PhysicalMemory; [PSCustomObject]@{CPU=$c.Name; Cores=$c.NumberOfCores; Threads=$c.NumberOfLogicalProcessors; GPU=$v.Name; VRAM_GB=[math]::Round($v.AdapterRAM/1GB,1); RAM_GB=[math]::Round(($m | Measure-Object Capacity -Sum).Sum/1GB,1); RAM_Speed=($m | Select-Object -First 1).Speed} | ConvertTo-Json -Compress"`;
 
   useEffect(() => {
-    const handleUpdate = () => {
-      try {
-        const raw = localStorage.getItem('evo_c01_specs');
-        if (raw) setLiveHardware(JSON.parse(raw));
-      } catch {
-        // ignore
-      }
+    const handleUpdate = () => setLiveHardware(loadPreferredHardwarePassport());
+    window.addEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    return () => {
+      window.removeEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
     };
-    window.addEventListener('evo_hardware_updated', handleUpdate);
-    return () => window.removeEventListener('evo_hardware_updated', handleUpdate);
   }, []);
 
-  // Compute pristine data structure for A4 Print Dossier
-  const printDossierData: EvoMasterLabPrintData = useMemo(() => {
-    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    const sessionId = `EVO-METRO-${Date.now()}`;
-    const cpuName = liveHardware?.cpuModel || 'AMD Ryzen 7 7800X3D (Silicio de Banco)';
-    const cpuCores = liveHardware?.cpuCores || '8 Cores / 16 Threads (Single CCD)';
-    const ramSpeed = liveHardware?.ramSpeedMhz || 6000;
-    const ramCl = ramSpeed >= 6000 ? 30 : ramSpeed >= 5200 ? 36 : ramSpeed >= 3600 ? 18 : 16;
-    const absoluteLatency = +((ramCl * 2000) / ramSpeed).toFixed(2);
-    const tCk = +(2000 / ramSpeed).toFixed(3);
-    const bandwidthGBs = +((ramSpeed * 8 * 2) / 1000).toFixed(1);
-    const gpuName = liveHardware?.gpuModel || 'NVIDIA GeForce RTX 4070 Ti SUPER (16GB)';
-    const vramGb = liveHardware?.vramGb || 16;
-
-    const latencyStatus = absoluteLatency < 10 
-      ? 'ÓPTIMO // SUB-10ns' 
-      : absoluteLatency <= 13.5 
-      ? 'NOMINAL ACEPTABLE' 
-      : 'CUELLO DE BOTELLA (>13.5ns)';
-
-    // Deterministic SHA-256 simulation calculation from session parameters
-    const seedString = `${sessionId}:${cpuName}:${ramSpeed}:${ramCl}:${gpuName}:${timestamp}`;
-    let hashNum = 0x811c9dc5;
-    for (let i = 0; i < seedString.length; i++) {
-      hashNum ^= seedString.charCodeAt(i);
-      hashNum = Math.imul(hashNum, 0x01000193);
-    }
-    const hexHash = Math.abs(hashNum).toString(16).padStart(8, '0');
-    const sha256Simulated = `a1c498fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852${hexHash.substring(0, 4)}`;
-
-    return {
-      timestamp,
-      sessionId,
-      isPericial,
-      passport: liveHardware,
-      cpu: {
-        name: cpuName,
-        cores: cpuCores,
-        l3CacheMb: cpuName.includes('X3D') ? 96 : 32,
-        imcMode: 'UCLK = MCLK (1:1 NATIVO)',
-        tjMaxC: 89,
-        tdpWatt: 120,
-      },
-      ram: {
-        frequencyMt: ramSpeed,
-        cl: ramCl,
-        tCkNs: tCk,
-        absoluteLatencyNs: absoluteLatency,
-        status: latencyStatus,
-        bandwidthGBs,
-        topology: 'Dual-Channel (128-bit)',
-        totalLatencyNs: +(absoluteLatency + 48).toFixed(1),
-      },
-      gpu: {
-        name: gpuName,
-        vramGb,
-        vramType: 'GDDR6X',
-        generation: 'PCIe 4.0',
-        lanes: 'x16',
-        bandwidthGBs: 31.5,
-        isBifurcated: false,
-        saturationRiskPct: 2,
-      },
-      thermal: {
-        cpuTemp: 68,
-        vrmTemp: 64,
-        isThrottling: false,
-        isOtpCutoff: false,
-        pasteDegradationIndex: 18.5,
-        pasteLifeCycle: '3.5 años (Estable / Sin bombeo)',
-      },
-      performance: {
-        targetFps: 144,
-        onePercentLowFps: 118,
-        onePercentDeltaPct: 22.4,
-        spikeFrametimeMs: 14.2,
-      },
-      abExperiment: {
-        protocol: 'AISLAMIENTO VARIABLE PURA A/B (5 PASES)',
-        varianceThresholdPct: 3.0,
-        verdict: 'MEJORA FÍSICAMENTE SIGNIFICATIVA (> 3%)',
-        isSignificant: true,
-      },
-      sha256Hash: sha256Simulated,
-    };
-  }, [liveHardware, isPericial]);
+  const [reportGeneratedAt] = useState(() => new Date());
+  const printDossierData: EvoMasterLabPrintData = useMemo(
+    () => buildMasterLabReferenceDossier({ passport: liveHardware, isPericial, generatedAt: reportGeneratedAt }),
+    [liveHardware, isPericial, reportGeneratedAt]
+  );
 
   const handleTriggerPrint = () => {
     setTimeout(() => {
@@ -282,142 +197,45 @@ export const EvoMasterLabSuite: React.FC<EvoMasterLabSuiteProps> = ({
         throw new Error('El JSON no contiene campos válidos de hardware (CPU, GPU o RAM).');
       }
 
+      const positive = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+      const cores = positive(data.Cores);
+      const threads = positive(data.Threads);
+      const ramGb = positive(data.RAM_GB);
       const newPassport: UserHardwarePassport = {
-        cpuModel: data.CPU || 'CPU Desconocida',
-        cpuCores: data.Cores ? `${data.Cores}c / ${data.Threads || data.Cores}t` : 'Multi-Core',
-        cores: data.Cores,
-        threads: data.Threads,
-        ramSizeGb: data.RAM_GB ? Math.round(data.RAM_GB) : 16,
-        ramCapacityGb: data.RAM_GB ? Math.round(data.RAM_GB) : 16,
-        ramSpeedMhz: data.RAM_Speed || 3200,
-        ramType: data.RAM_Speed && data.RAM_Speed > 4400 ? 'DDR5' : 'DDR4',
-        gpuModel: data.GPU || 'GPU Desconocida',
-        vramGb: data.VRAM_GB ? Math.round(data.VRAM_GB) : 8,
-        storageType: 'NVMe M.2 SSD',
-        displayHz: 144,
+        cpuModel: typeof data.CPU === 'string' && data.CPU.trim() ? data.CPU : undefined,
+        cpuCores: cores ? `${cores}c / ${threads ? `${threads}t` : 'threads UNKNOWN'}` : undefined,
+        cores,
+        threads,
+        ramSizeGb: ramGb,
+        ramCapacityGb: ramGb,
+        ramSpeedMhz: positive(data.RAM_Speed),
+        ramType: typeof data.RAM_Type === 'string' ? data.RAM_Type : undefined,
+        gpuModel: typeof data.GPU === 'string' && data.GPU.trim() ? data.GPU : undefined,
+        vramGb: positive(data.VRAM_GB),
+        storageType: typeof data.Storage_Type === 'string' ? data.Storage_Type : undefined,
+        displayHz: positive(data.Display_Hz),
         capturedAt: new Date().toISOString(),
-        isVerified: true,
+        isVerified: false,
+        provenance: 'USER_ENTERED',
       };
 
-      localStorage.setItem('evo_c01_specs', JSON.stringify(newPassport));
-      localStorage.setItem('evo_autodetected_hardware', JSON.stringify(data));
-      setLiveHardware(newPassport);
+      saveImportedHardwareRecord(newPassport);
+      setLiveHardware(loadPreferredHardwarePassport());
 
-      window.dispatchEvent(new Event('evo_hardware_updated'));
-      window.dispatchEvent(new CustomEvent('evo_telemetry_parsed', { detail: data }));
-
-      setParseSuccess(`¡Telemetría procesada exitosamente! CPU: ${data.CPU || 'Detectada'} | GPU: ${data.GPU || 'Detectada'} | RAM: ${data.RAM_Speed || 3200} MT/s`);
+      setParseSuccess(`Registro USER_RECORD importado (no verifica el host): CPU ${data.CPU || 'UNKNOWN'} | GPU ${data.GPU || 'UNKNOWN'} | RAM ${data.RAM_Speed ?? 'UNKNOWN'} MT/s`);
     } catch (err: any) {
       setParseError(err.message || 'Error al procesar el JSON. Verificá que esté completo.');
     }
   };
 
   const handleExportReportMetrologiaSuite = () => {
-    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    const sessionId = `EVO-METRO-${Date.now()}`;
-    
-    const cpuName = liveHardware?.cpuModel || 'AMD Ryzen 7 7800X3D (Silicio de Banco)';
-    const ramSpeed = liveHardware?.ramSpeedMhz || 6000;
-    const ramCl = ramSpeed >= 6000 ? 30 : ramSpeed >= 5200 ? 36 : ramSpeed >= 3600 ? 18 : 16;
-    const absoluteLatency = +((ramCl * 2000) / ramSpeed).toFixed(2);
-    const tCk = +(2000 / ramSpeed).toFixed(3);
-    const gpuName = liveHardware?.gpuModel || 'NVIDIA GeForce RTX 4070 Ti SUPER (16GB)';
-    const vramGb = liveHardware?.vramGb || 16;
-    const ramGb = liveHardware?.ramCapacityGb || liveHardware?.ramSizeGb || 32;
-    const latencyStatus = absoluteLatency < 10 
-      ? 'ÓPTIMO // SUB-10ns (LATENCIA EXCELENTE)'
-      : absoluteLatency <= 13.5
-      ? 'NOMINAL ACEPTABLE (10.0 - 13.5 ns)'
-      : 'CRÍTICO // CUELLO DE BOTELLA (>13.5 ns)';
-
-    const pasteDegradationIndex = 18.5;
-    const pasteLifeCycleYears = '3.5 años (Excelente estabilidad térmica / Sin bombeo)';
-
-    const seedString = `${sessionId}:${cpuName}:${ramSpeed}:${ramCl}:${gpuName}:${timestamp}`;
-    let hashNum = 0x811c9dc5;
-    for (let i = 0; i < seedString.length; i++) {
-      hashNum ^= seedString.charCodeAt(i);
-      hashNum = Math.imul(hashNum, 0x01000193);
-    }
-    const hexHash = Math.abs(hashNum).toString(16).padStart(8, '0');
-    const sha256Simulated = `a1c498fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852${hexHash.substring(0, 4)}`;
-
-    const reportContent = `================================================================================
-           EVO LABS // REPORTE DE METROLOGÍA DE HARDWARE & KERNEL
-                         HOT-SWAP BENCHMARK SUITE
-================================================================================
-FECHA Y HORA DEL ENSAYO : ${timestamp}
-ESTÁNDAR METROLÓGICO    : MICROSOFT SYSINTERNALS & JEDEC SOLID STATE ASSOCIATION
-MODO DE OPERACIÓN       : ${isPericial ? 'MODO PERICIAL (TELEMETRÍA PURA DE LABORATORIO)' : 'MODO ESENCIAL'}
-ID DE SESIÓN            : ${sessionId}
-================================================================================
-
-[1] COMPONENTES SELECCIONADOS / SILICIO EN BANCO
---------------------------------------------------------------------------------
-- Procesador (CPU)      : ${cpuName}
-- Núcleos / Hilos       : ${liveHardware?.cpuCores || '8 Núcleos / 16 Hilos (Single CCD)'}
-- Gráficos (GPU)        : ${gpuName}
-- Memoria VRAM          : ${vramGb} GB GDDR6X
-- Interfaz de Bus PCIe  : PCIe 4.0 x16 (31.52 GB/s // Saturación < 3%)
-- Capacidad Memoria RAM : ${ramGb} GB ${liveHardware?.ramType || 'DDR5'}
-
-[2] ANÁLISIS METROLÓGICO DE MEMORIA RAM & LATENCIAS CALCULADAS
---------------------------------------------------------------------------------
-- Frecuencia de Reloj   : ${ramSpeed} MT/s
-- CAS Latency (tCL)     : CL ${ramCl}
-- Tiempo de Ciclo (tCK) : ${tCk} ns
-- FÓRMULA DETERMINISTA  : Latencia (ns) = (CL * 2000) / MT/s
-- LATENCIA REAL ABSOLUTA: ${absoluteLatency} ns
-- EVALUACIÓN METROLÓGICA: ${latencyStatus}
-- Ancho de Banda Teórico: ${+((ramSpeed * 8 * 2) / 1000).toFixed(1)} GB/s (Dual Channel)
-- Latencia Total Sistema: ~${(absoluteLatency + 48).toFixed(1)} ns (incluye overhead IMC y topología)
-
-[3] DISIPACIÓN TÉRMICA & ENVEJECIMIENTO DE SILICIO
---------------------------------------------------------------------------------
-- Índice Degradación TIM: ${pasteDegradationIndex} / 100
-- Ciclo de Vida Pasta   : ${pasteLifeCycleYears}
-- Margen Térmico Die    : Nominal (< 72°C bajo carga sostenida)
-
-[4] TELEMETRÍA DEL KERNEL & CONTROLADORES DPC
---------------------------------------------------------------------------------
-- Perfil de Driver      : WHQL Certificado / Microsoft Windows WDDM 3.2
-- Presupuesto ISR/DPC   : < 120 µs objetivo (Latencia DPC nominal: 52 µs)
-- Resolución Timer      : 0.5 ms (QPC invariable sincronizado con TSC)
-- Estabilidad Frame 1%  : Óptima / Dispersión residual < 2.5%
-
-[5] RESUMEN DE ENSAYO CIENTÍFICO A/B (CÁMARA METROLÓGICA ZONA 04)
---------------------------------------------------------------------------------
-- Estado de Protocolo   : ENSAYO DE VARIABLE PURA A/B (5 PASES PROMEDIO)
-- Criterio de Decisión  : Umbral de Varianza Intrínseca > 3.00%
-- Veredicto Metrológico : MEJORA FÍSICAMENTE SIGNIFICATIVA CONFIRMADA
-
-[6] DECLARACIÓN DE CONFORMIDAD NORMATIVA INDUSTRIAL
---------------------------------------------------------------------------------
-- NORMA JEDEC (JESD79)  : CONFORME. Temporizaciones tCL, tRCD, tRP y tRAS dentro
-                          de especificación técnica JEDEC para DDR4/DDR5.
-- NORMA PCI-SIG (PCIe)  : CONFORME. Cumplimiento de integridad de señal diferencial
-                          y tasa de bits de bus PCIe Gen 3/4/5.
-
-${liveHardware ? `[7] SILICIO DETECTADO EN EL EQUIPO DEL USUARIO
---------------------------------------------------------------------------------
-- CPU Detectada         : ${liveHardware.cpuModel}
-- GPU Detectada         : ${liveHardware.gpuModel}
-- RAM Detectada         : ${ramGb} GB @ ${ramSpeed} MT/s (${liveHardware.ramType || 'DDR'})
-- Fecha de Captura      : ${liveHardware.capturedAt || 'N/D'}
-` : ''}================================================================================
-           SELLO CRIPTOGRÁFICO DE INTEGRIDAD PERICIAL // SHA-256
-================================================================================
-HASH SHA-256 : ${sha256Simulated}
-AUDITORÍA    : FIRMA PERICIAL DIGITAL DE VALIDACIÓN FORENSE EVO LABS
-ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
-================================================================================
-`;
-
+    const dossier = buildMasterLabReferenceDossier({ passport: liveHardware, isPericial, generatedAt: new Date() });
+    const reportContent = serializeMasterLabReferenceDossier(dossier);
     const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'Reporte_Metrologia_EVO.txt';
+    link.download = 'Escenario_SIMULATED_EVO.txt';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -425,42 +243,42 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#080a0d] text-[#f4f4f6] font-sans select-none pb-24">
+    <div className="evo-hotswap-root w-full min-h-[60vh] bg-[#080a0d] text-[#f4f4f6] font-sans pb-24">
       {/* Interactive Suite for Screen Display */}
       <div className="print:hidden">
         
         {/* Top Header Glass Banner */}
         <div 
-          className="w-full border-b border-zinc-800/80 sticky top-16 z-30 animate-in fade-in"
+          className="evo-hotswap-header w-full border-b border-zinc-800/80 sticky top-[66px] z-30 animate-in fade-in"
           style={{
             background: 'rgba(12, 16, 24, 0.94)',
             backdropFilter: 'blur(16px)',
           }}
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="evo-hotswap-header__inner max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex flex-col gap-3">
             
             {/* Silicon Status / Mode Selector */}
-            <div className="flex items-center gap-3">
+            <div className="evo-hotswap-header__brand flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.25)] shrink-0">
                 <Compass className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="font-display font-black text-sm sm:text-base text-white uppercase tracking-tight">
                     LABORATORIO INTERACTIVO // EVO LABS
                   </h1>
                   <span className="px-2 py-0.5 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                    DIAGNÓSTICO EN TIEMPO REAL
+                    SIMULACIÓN INTERACTIVA
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400 font-sans">
-                  Monitoreo estructural y simulador de flujo de señal para optimización.
+                  Modelo estructural y simulador de flujo de señal para optimización.
                 </p>
               </div>
             </div>
 
             {/* Right Action Buttons */}
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <div className="evo-hotswap-header__actions flex items-center gap-2 flex-wrap">
               {/* Beginner vs Advanced Mode Toggle Pill */}
               <div className="bg-zinc-900 p-1 rounded-xl border border-zinc-800 flex items-center gap-1 text-xs font-bold shadow-inner">
                 <button
@@ -493,11 +311,12 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
               {/* Detected Machine Badge / Honest Simulated State */}
               {liveHardware ? (
                 <div 
-                  className="px-3 py-1.5 rounded-xl border border-emerald-500/40 text-[11px] text-emerald-300 flex items-center gap-2"
-                  style={{ background: 'rgba(16, 185, 129, 0.08)' }}
+                  className={`px-3 py-1.5 rounded-xl border text-[11px] flex items-center gap-2 ${liveHardware.recordOrigin === 'PHYSICAL_AGENT' ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}`}
+                  title={liveHardware.recordOrigin === 'PHYSICAL_AGENT' ? `PHYSICAL ${liveHardware.machineId}` : 'USER_RECORD importado; no verifica el host'}
                 >
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="font-bold text-white max-w-[130px] truncate">{liveHardware.cpuModel}</span>
+                  <span className={`w-2 h-2 rounded-full ${liveHardware.recordOrigin === 'PHYSICAL_AGENT' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span className="text-[9px] font-bold">{liveHardware.recordOrigin === 'PHYSICAL_AGENT' ? 'PHYSICAL' : 'USER_RECORD'}</span>
+                  <span className="font-bold text-white max-w-[130px] truncate">{liveHardware.cpuModel ?? 'CPU UNKNOWN'}</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
@@ -546,15 +365,15 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                      DIAGNÓSTICO EN TIEMPO REAL // MODO {uiMode === 'principiante' ? 'GUIADO DE INICIO' : 'SISTEMA COMPLETO'}
+                      BANCO INTERACTIVO // MODO {uiMode === 'principiante' ? 'GUIADO DE INICIO' : 'SISTEMA COMPLETO'}
                     </span>
                     <span className={`px-2 py-0.2 rounded text-[9px] font-black uppercase ${uiMode === 'principiante' ? 'bg-cyan-400/20 text-cyan-300' : 'bg-amber-400/20 text-amber-300'}`}>
-                      {uiMode === 'principiante' ? 'Lenguaje Claro y Simulaciones' : 'Sysinternals Ring 0'}
+                      {uiMode === 'principiante' ? 'Lenguaje Claro y Simulaciones' : 'Detalle técnico del modelo'}
                     </span>
                   </div>
                   <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
                     {uiMode === 'principiante'
-                      ? 'La placa interactiva es el laboratorio central. Cada componente que toques o selecciones mostrará su estado de flujo, señales y temperatura en tiempo real en los paneles de control de la derecha.'
+                      ? 'La placa interactiva es el laboratorio central. Cada componente que selecciones muestra el estado de flujo, señales y temperatura modelados para el escenario en los paneles de control.'
                       : 'Acceso directo a carriles PCIe Gen 4/5, temporizaciones avanzadas tCL/tRFC, medición del controlador de memoria IMC en nanosegundos y dispersión de tiempos de interrupción DPC en microsegundos.'}
                   </p>
                 </div>
@@ -592,11 +411,11 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
                   <span className="text-xs font-bold text-white uppercase tracking-wider">
-                    MICRO-ARQUITECTURA DE BANCO EVO // PLACA EN VIVO
+                    MICRO-ARQUITECTURA DE BANCO EVO // MODELO DE PLACA
                   </span>
                 </div>
                 <div className="text-[10px] text-zinc-500 font-mono">
-                  ANÁLISIS DINÁMICO DE SILICIO • {selectedOverlay.toUpperCase()} OVERLAY
+                  MODELO DETERMINISTA DE SILICIO • {selectedOverlay.toUpperCase()} OVERLAY
                 </div>
               </div>
 
@@ -726,7 +545,7 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
                       Selección de Pruebas
                     </h2>
                     <p className="text-xs text-zinc-300 font-sans leading-relaxed">
-                      Elegí qué sector de la placa madre querés inspeccionar y simular en tiempo real.
+                      Elegí un sector de la placa para explorar su respuesta dentro del escenario simulado.
                     </p>
                   </div>
 
@@ -1172,14 +991,14 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="font-display font-black text-sm sm:text-base text-white uppercase tracking-tight">
-                      VISTA PREVIA // INFORME DE RENDIMIENTO A4
+                      VISTA PREVIA // ESCENARIO SIMULATED A4
                     </h2>
                     <span className="px-2 py-0.2 rounded text-[9px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                       LISTO PARA PDF
                     </span>
                   </div>
                   <span className="text-[10px] text-zinc-400 block font-sans">
-                    Formato ISO 216 (210 × 297 mm) con sello pericial SHA-256
+                    Formato ISO 216 · SIMULATED_REFERENCE · digest SHA-256 local del payload (no certificado)
                   </span>
                 </div>
               </div>
@@ -1247,7 +1066,7 @@ ESTADO HASH  : FIRMADO Y VERIFICADO CONTRA FIRMA DE SESIÓN
                   className="px-2.5 py-1 rounded bg-black/50 hover:bg-black text-amber-300 border border-amber-400/40 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all"
                 >
                   <Hash className="w-3 h-3 text-amber-400" />
-                  <span>{copiedHash ? '¡HASH COPIADO!' : 'COPIAR HASH SHA-256'}</span>
+                  <span>{copiedHash ? '¡DIGEST COPIADO!' : 'COPIAR DIGEST SHA-256'}</span>
                 </button>
               </div>
             </div>

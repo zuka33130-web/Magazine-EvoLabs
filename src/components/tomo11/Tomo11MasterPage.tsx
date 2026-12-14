@@ -5,11 +5,12 @@ import { Activity, Zap, CheckCircle2, AlertTriangle, Play, RotateCcw, Wrench, Sp
 
 interface Tomo11MasterPageProps {
   onBack?: () => void;
+  initialChapterId?: string;
   initialLabTab?: 'multimeter' | 'ohms' | 'diagnosis';
   onCloseLab?: () => void;
 }
 
-export const Tomo11MasterPage: React.FC<Tomo11MasterPageProps> = ({ onBack, initialLabTab, onCloseLab }) => {
+export const Tomo11MasterPage: React.FC<Tomo11MasterPageProps> = ({ onBack, initialChapterId, initialLabTab, onCloseLab }) => {
   const [showLabHub, setShowLabHub] = useState(Boolean(initialLabTab));
   const [activeLabTab, setActiveLabTab] = useState<'multimeter' | 'ohms' | 'diagnosis' | 'catalog'>(initialLabTab || 'multimeter');
 
@@ -50,6 +51,7 @@ export const Tomo11MasterPage: React.FC<Tomo11MasterPageProps> = ({ onBack, init
         sources={TOMO_11_META.sources}
         themeColor={TOMO_11_META.themeColor}
         onBack={onBack}
+        initialChapterId={initialChapterId}
         customLabAction={{
           label: 'ELECTRONICS LAB HUB',
           onClick: () => setShowLabHub(true),

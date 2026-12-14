@@ -9,6 +9,8 @@ import { EvoDataContext, type EvoDataContextValue } from './EvoDataContext';
 import type { CacheableCategory } from '../storage/telemetryStore';
 import type { DataCategory } from '../types/provenance.types';
 import type { EvoDataCoreConfig, EvoDataMonitorState } from '../types/system.types';
+import { EvoOperatingProvider } from '../../evoLab/EvoOperatingProvider';
+import { EvoLearningProvider } from '../../education/EvoLearningProvider';
 
 export interface EvoDataProviderProps {
   children: React.ReactNode;
@@ -162,5 +164,9 @@ export const EvoDataProvider: React.FC<EvoDataProviderProps> = ({
     ]
   );
 
-  return <EvoDataContext.Provider value={value}>{children}</EvoDataContext.Provider>;
+  return (
+    <EvoDataContext.Provider value={value}>
+      <EvoOperatingProvider><EvoLearningProvider>{children}</EvoLearningProvider></EvoOperatingProvider>
+    </EvoDataContext.Provider>
+  );
 };

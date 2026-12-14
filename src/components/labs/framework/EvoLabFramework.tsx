@@ -5,7 +5,7 @@
 // Evidencia -> Veredicto -> Expediente
 // ============================================================================
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -34,7 +34,6 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  ConfidenceLevel,
   DataOrigin,
   ExperimentEvidence,
   GuidedCase,
@@ -45,6 +44,10 @@ import {
   VerdictType,
 } from './types';
 import { safeStorage } from '../../../utils/safeStorage';
+import { normalizeEvidenceRecordQuality, type EvidenceAssessmentKind } from './evidenceQuality';
+import { useOptionalEvoOperating } from '../../../evoLab/EvoOperatingContext';
+import { useOptionalEvoLearning } from '../../../education/EvoLearningContext';
+import { projectFrameworkLearningEvidence } from '../../../education/frameworkEvidenceBridge';
 
 interface EvoLabFrameworkProps {
   tomeId: string;
@@ -56,6 +59,29 @@ interface EvoLabFrameworkProps {
   activeSubLabId: string;
   onSelectSubLab: (id: string) => void;
   onClose?: () => void;
+  /** Opt-in presentation only. Default preserves every existing laboratory. */
+  variant?: 'default' | 'performance-metrology';
+  renderLabHero?: (props: {
+    activeSubLab: SubLabModule;
+    evidenceHistory: ExperimentEvidence[];
+    latestEvidence: ExperimentEvidence | null;
+    currentStep: LabStepIndex;
+    onStepChange: (step: LabStepIndex) => void;
+  }) => React.ReactNode;
+  renderStepDetail?: (props: {
+    step: LabStepIndex;
+    activeSubLab: SubLabModule;
+    evidence: ExperimentEvidence | null;
+    persistenceState: 'LINKED' | 'LOCAL_ONLY' | 'NOT_PERSISTED' | null;
+    onOpenEvidence: () => void;
+    onStepChange: (step: LabStepIndex) => void;
+  }) => React.ReactNode;
+  renderContextGuide?: (props: { activeSubLab: SubLabModule }) => React.ReactNode;
+  renderEvidenceHistory?: (props: {
+    items: ExperimentEvidence[];
+    activeId?: string;
+    onSelect: (evidence: ExperimentEvidence) => void;
+  }) => React.ReactNode;
   // Custom lab renderers for the experiment station
   renderExperimentStation: (props: {
     activeSubLab: SubLabModule;
@@ -77,6 +103,27 @@ interface EvoLabFrameworkProps {
   }) => React.ReactNode;
 }
 
+const normalizeDisplayEvidence = (evidence: ExperimentEvidence | null): ExperimentEvidence | null => {
+  if (!evidence) return null;
+  const quality = normalizeEvidenceRecordQuality({
+    dataOrigin: evidence.dataOrigin,
+    samples: evidence.samples,
+    experimentValue: evidence.experimentValue,
+    assessmentKind: evidence.assessmentKind,
+    confidence: evidence.confidence,
+    allowPhysicalEvidence: false,
+  });
+  return {
+    ...evidence,
+    medianValue: quality.medianValue,
+    varianceValue: quality.varianceValue,
+    coefficientOfVariationPct: quality.coefficientOfVariationPct,
+    assessmentKind: quality.assessmentKind,
+    confidence: quality.confidence,
+    confidenceRationale: quality.confidenceRationale,
+  };
+};
+
 export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
   tomeId,
   tomeNumber,
@@ -87,20 +134,96 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
   activeSubLabId,
   onSelectSubLab,
   onClose,
+  variant = 'default',
+  renderLabHero,
+  renderStepDetail,
+  renderContextGuide,
+  renderEvidenceHistory,
   renderExperimentStation,
 }) => {
+  const isMetrology = variant === 'performance-metrology';
+  const operating = useOptionalEvoOperating();
+  const learning = useOptionalEvoLearning();
   const [currentStep, setCurrentStep] = useState<LabStepIndex>(1);
   const [isDeepMode, setIsDeepMode] = useState<boolean>(false);
   const [isTutorOpen, setIsTutorOpen] = useState<boolean>(false);
   const [isCasesModalOpen, setIsCasesModalOpen] = useState<boolean>(false);
   const [selectedMetricForInfo, setSelectedMetricForInfo] = useState<MetricDefinition | null>(null);
   const [activeHypothesis, setActiveHypothesis] = useState<string>('');
-  const [latestEvidence, setLatestEvidence] = useState<ExperimentEvidence | null>(null);
-  const [evidenceHistory, setEvidenceHistory] = useState<ExperimentEvidence[]>([]);
+  const [metrologyHypotheses, setMetrologyHypotheses] = useState<Record<string, string>>({});
+  const [latestEvidence, setLatestEvidence] = useState<ExperimentEvidence | null>(() => {
+    try { const list = JSON.parse(safeStorage.getItem(`evo_lab_evidence_${tomeId}`) || '[]'); return Array.isArray(list) && list[0]?.experimentId ? list[0] : null; } catch { return null; }
+  });
+  const [evidenceHistory, setEvidenceHistory] = useState<ExperimentEvidence[]>(() => {
+    try { const list = JSON.parse(safeStorage.getItem(`evo_lab_evidence_${tomeId}`) || '[]'); return Array.isArray(list) ? list.filter(item => item?.experimentId).slice(0, 50) : []; } catch { return []; }
+  });
+  const [learningBridgeError, setLearningBridgeError] = useState<string | null>(null);
+  const [persistenceState, setPersistenceState] = useState<'LINKED' | 'LOCAL_ONLY' | 'NOT_PERSISTED' | null>(() => latestEvidence?.workspaceExperimentId ? 'LINKED' : latestEvidence ? 'LOCAL_ONLY' : null);
   const [activeCase, setActiveCase] = useState<GuidedCase | null>(null);
   const [showExpedienteModal, setShowExpedienteModal] = useState<boolean>(false);
+  const prototypeDialogRef = useRef<HTMLElement | null>(null);
+  const defaultStepsRef = useRef<HTMLElement | null>(null);
+  const activePrototypeOverlay = showExpedienteModal ? 'evidence'
+    : selectedMetricForInfo ? 'metric'
+    : isCasesModalOpen ? 'cases'
+    : isTutorOpen ? 'tutor'
+    : null;
+
+  useEffect(() => {
+    if (!isMetrology || !activePrototypeOverlay) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const frame = window.requestAnimationFrame(() => prototypeDialogRef.current?.focus());
+    const closeTopOverlay = () => {
+      if (activePrototypeOverlay === 'evidence') setShowExpedienteModal(false);
+      else if (activePrototypeOverlay === 'metric') setSelectedMetricForInfo(null);
+      else if (activePrototypeOverlay === 'cases') setIsCasesModalOpen(false);
+      else setIsTutorOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeTopOverlay(); return; }
+      if (event.key !== 'Tab' || !prototypeDialogRef.current) return;
+      const dialog = prototypeDialogRef.current;
+      const focusable: HTMLElement[] = [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, [href], [tabindex]:not([tabindex="-1"])')]
+        .filter((element: HTMLElement) => element.getClientRects().length > 0);
+      if (focusable.length === 0) { event.preventDefault(); dialog.focus(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const activeElement = document.activeElement;
+      if (activeElement === dialog || !dialog.contains(activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.();
+    };
+  }, [isMetrology, activePrototypeOverlay]);
 
   const activeSubLab = subLabs.find((s) => s.id === activeSubLabId) || subLabs[0];
+  useEffect(() => {
+    if (isMetrology || !defaultStepsRef.current) return;
+    const rail = defaultStepsRef.current;
+    const active = rail.querySelector<HTMLElement>(`[data-framework-step="${currentStep}"]`);
+    if (active) rail.scrollTo({ left: Math.max(0, active.offsetLeft - rail.clientWidth / 2 + active.clientWidth / 2), behavior: 'smooth' });
+  }, [currentStep, isMetrology]);
+  // Defense in depth for any future hydration/import path: never render legacy HIGH as physical truth.
+  const displayEvidence = useMemo(() => normalizeDisplayEvidence(latestEvidence), [latestEvidence]);
+  // Tomo 07 documents one station at a time: never attach another station's A/B or hypothesis.
+  const contextualEvidence = useMemo(() => {
+    if (!isMetrology || displayEvidence?.labId === activeSubLab.id) return displayEvidence;
+    return normalizeDisplayEvidence(evidenceHistory.find(item => item.labId === activeSubLab.id) || null);
+  }, [isMetrology, displayEvidence, evidenceHistory, activeSubLab.id]);
+  const contextualPersistenceState = !isMetrology || contextualEvidence?.experimentId === displayEvidence?.experimentId
+    ? persistenceState
+    : contextualEvidence ? (contextualEvidence.workspaceExperimentId ? 'LINKED' : 'LOCAL_ONLY') : null;
+  const currentHypothesis = isMetrology ? (metrologyHypotheses[activeSubLab.id] || '') : activeHypothesis;
 
   const handleRecordMeasurement = (data: {
     controlledVariable: string;
@@ -116,33 +239,16 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
     verdict: VerdictType;
     conclusion: string;
   }) => {
-    const rawSamples = data.samples || [Number(data.experimentValue) || 0];
-    const sorted = [...rawSamples].sort((a, b) => a - b);
-    const median = sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
-    
-    // Calculate variance
-    let variance = 0;
-    if (sorted.length > 1) {
-      const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
-      variance = sorted.reduce((sum, val) => sum + Math.pow(val - avg, 2), 0) / (sorted.length - 1);
-    }
-
-    // Determine confidence level derived from samples and origin
-    let confidence: ConfidenceLevel = 'MEDIUM';
-    let confidenceRationale = 'Muestra calculada a partir de parámetros deterministas de laboratorio.';
-    if (data.dataOrigin === 'REAL' && sorted.length >= 3) {
-      confidence = 'HIGH';
-      confidenceRationale = '3+ muestras de telemetría directa con varianza < 5%.';
-    } else if (data.dataOrigin === 'SIMULATED' && sorted.length >= 3) {
-      confidence = 'HIGH';
-      confidenceRationale = 'Simulación determinista basada en especificación técnica oficial con 3 ejecuciones.';
-    } else if (data.dataOrigin === 'USER_INPUT') {
-      confidence = 'MEDIUM';
-      confidenceRationale = 'Datos provistos por el operador; validados contra rangos sintácticos admisibles.';
-    } else if (sorted.length < 3) {
-      confidence = 'MEDIUM';
-      confidenceRationale = 'Muestra preliminar individual. Se recomienda ejecutar repetición x3 para alta confianza.';
-    }
+    // Las cinco familias actuales son SIMULATION_ONLY. Si un futuro banco admite
+    // REAL deberá pasar capacidad + procedencia física completa al evaluador puro.
+    const quality = normalizeEvidenceRecordQuality({
+      dataOrigin: data.dataOrigin,
+      samples: data.samples,
+      experimentValue: data.experimentValue,
+      allowPhysicalEvidence: false,
+    });
+    const rawSamples = quality.samples;
+    const recordedAtUtc = new Date().toISOString();
 
     const newEvidence: ExperimentEvidence = {
       experimentId: `EXP-${tomeNumber}-${Date.now().toString(36).toUpperCase()}`,
@@ -150,46 +256,84 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
       labTitle: activeSubLab.title,
       tomeId,
       tomeNumber,
-      timestamp: new Date().toISOString(),
+      timestamp: recordedAtUtc,
       mission: activeSubLab.description,
       systemVariables: activeSubLab.systemVariables.map((v) => `${v.name}: ${v.description}`),
-      hypothesis: activeHypothesis || 'Hipótesis estándar: la modificación de la variable alterará deterministamente la métrica clave.',
+      hypothesis: currentHypothesis || 'Hipótesis de trabajo del escenario: contrastar la variable controlada sin asumir causalidad universal.',
       controlledVariable: data.controlledVariable,
       baselineValue: data.baselineValue,
       experimentValue: data.experimentValue,
       deltaValue: data.deltaValue,
       metricKey: data.metricKey,
       metricUnit: data.metricUnit,
-      dataOrigin: data.dataOrigin,
-      originDetail: data.originDetail,
+      dataOrigin: data.dataOrigin === 'REAL' ? 'NOT_AVAILABLE' : data.dataOrigin,
+      originDetail: data.dataOrigin === 'SIMULATED'
+        ? `SIMULATED · referencia metodológica declarativa; ninguna captura física fue ejecutada por este banco. Detalle del autor: ${data.originDetail}`
+        : data.originDetail,
       samples: rawSamples.map((v, i) => ({
         runIndex: i + 1,
-        timestamp: new Date().toISOString(),
+        timestamp: recordedAtUtc,
         value: v,
       })),
-      medianValue: median,
-      varianceValue: variance,
-      confidence,
-      confidenceRationale,
+      medianValue: quality.medianValue,
+      varianceValue: quality.varianceValue,
+      coefficientOfVariationPct: quality.coefficientOfVariationPct,
+      assessmentKind: quality.assessmentKind,
+      confidence: quality.confidence,
+      confidenceRationale: quality.confidenceRationale,
       interpretation: data.interpretation,
       verdict: data.verdict,
       conclusion: data.conclusion,
       technicalStandard: activeSubLab.standardReference,
     };
 
-    setLatestEvidence(newEvidence);
-    setEvidenceHistory((prev) => [newEvidence, ...prev]);
+    const bridgedOrigin = newEvidence.dataOrigin === 'REAL' ? 'NOT_AVAILABLE' : newEvidence.dataOrigin;
+    if (operating) {
+      try {
+        const journal = operating.recordExperiment({
+          surfaceId: `framework-${tomeNumber}`,
+          summary: `${activeSubLab.code} · ${activeSubLab.title} · ${data.metricKey}: ${String(data.baselineValue)} → ${String(data.experimentValue)} ${data.metricUnit} · ${bridgedOrigin}`,
+          evidenceClass: ['SIMULATED', 'DERIVED'].includes(bridgedOrigin) ? 'MODEL_CONSISTENCY' : 'USER_RECORD',
+          externalSource: {
+            system: 'EVO_LAB_FRAMEWORK', externalRecordId: newEvidence.experimentId, dataOrigin: bridgedOrigin,
+            engineId: `EVO_LAB_FRAMEWORK_TOMO_${tomeNumber}`, engineVersion: '1.0.0',
+          },
+        });
+        newEvidence.workspaceExperimentId = journal.experimentId;
+      } catch {
+        // The local dossier may still be saved; the UI explicitly reports the missing Workspace link.
+      }
+    }
 
-    // Save to local storage
+    if (learning) {
+      const projected = projectFrameworkLearningEvidence(newEvidence, {
+        machineId: operating?.activeRecord.ref.machineId || null,
+        workspaceSessionId: operating?.session.workspaceSessionId || null,
+        workspaceExperimentId: newEvidence.workspaceExperimentId || null,
+      });
+      if (projected && learning.recordEvidence(projected)) {
+        newEvidence.learningEvidenceId = projected.id;
+        newEvidence.learningActivityId = projected.activityId;
+        newEvidence.learningEvidenceStatus = projected.status === 'COMPLETED' ? 'COMPLETED' : 'INCONCLUSIVE';
+        setLearningBridgeError(null);
+      } else if (projected) {
+        setLearningBridgeError('El expediente se conservó, pero EVO Education rechazó la escritura de su evidencia local.');
+      }
+    }
+
+    let localPersisted = false;
     try {
       const storageKey = `evo_lab_evidence_${tomeId}`;
       const existing = safeStorage.getItem(storageKey);
-      const list = existing ? JSON.parse(existing) : [];
-      list.unshift(newEvidence);
-      safeStorage.setItem(storageKey, JSON.stringify(list.slice(0, 50)));
-    } catch {
-      // safe fallback
-    }
+      const parsed = existing ? JSON.parse(existing) : [];
+      const list = [newEvidence, ...(Array.isArray(parsed) ? parsed.filter(item => item?.experimentId !== newEvidence.experimentId) : [])].slice(0, 50);
+      const serialized = JSON.stringify(list);
+      safeStorage.setItem(storageKey, serialized);
+      localPersisted = safeStorage.getItem(storageKey) === serialized;
+    } catch { localPersisted = false; }
+    setPersistenceState(newEvidence.workspaceExperimentId && localPersisted ? 'LINKED' : localPersisted ? 'LOCAL_ONLY' : 'NOT_PERSISTED');
+    setLatestEvidence(newEvidence);
+    setEvidenceHistory((prev) => [newEvidence, ...prev.filter(item => item.experimentId !== newEvidence.experimentId)].slice(0, 50));
 
     setCurrentStep(9); // Advance to evidence review step
   };
@@ -208,13 +352,24 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
     { num: 11, label: '11 EXPEDIENTE', short: 'Reporte' },
   ];
 
-  const getOriginBadge = (origin: DataOrigin) => {
+  const getAssessmentLabel = (kind?: EvidenceAssessmentKind) =>
+    kind === 'PHYSICAL_CONFIDENCE' ? 'CONFIANZA FÍSICA (VENTANA)'
+      : kind === 'MODEL_CONSISTENCY' ? 'CONSISTENCIA DEL MODELO (NO FÍSICA)'
+      : kind === 'INPUT_QUALITY' ? 'CALIDAD DE ENTRADA'
+      : kind === 'UNVERIFIED_ORIGIN' ? 'ORIGEN NO ACREDITADO'
+      : 'CLASIFICACIÓN LEGACY NO ACREDITADA';
+
+  const getOriginBadge = (origin: DataOrigin, assessmentKind?: EvidenceAssessmentKind) => {
     switch (origin) {
       case 'REAL':
-        return (
+        return assessmentKind === 'PHYSICAL_CONFIDENCE' ? (
           <span className="px-2 py-0.5 rounded font-mono-tech text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            ORIGEN: REAL
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            ORIGEN: REAL · VENTANA ACREDITADA
+          </span>
+        ) : (
+          <span className="px-2 py-0.5 rounded font-mono-tech text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/50">
+            ORIGEN DECLARADO REAL · NO ACREDITADO
           </span>
         );
       case 'SIMULATED':
@@ -248,7 +403,76 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
   };
 
   return (
-    <div className="w-full min-h-[750px] bg-[#07090e] border border-zinc-800/90 rounded-2xl flex flex-col overflow-hidden text-zinc-200 shadow-2xl relative">
+    <div
+      className={isMetrology
+        ? 'evo-metrology-lab flex flex-col text-zinc-200'
+        : 'evo-framework-default w-full min-h-[750px] bg-[#07090e] border border-zinc-800/90 rounded-2xl flex flex-col overflow-hidden text-zinc-200 shadow-2xl relative'}
+      data-ux-root={isMetrology ? 'performance-metrology-lab' : undefined}
+    >
+      {isMetrology && (
+        <>
+          <header className="metrology-header">
+            <div className="metrology-brand">
+              <div className="metrology-tome-mark">L{tomeNumber}</div>
+              <div className="metrology-brand-copy">
+                <span>EVO LABS / ENGINEERING DIVISION</span>
+                <strong>Performance Metrology</strong>
+                <small>TOMO {tomeNumber} · GAMING PRO / FRAME PACING & LATENCIA</small>
+              </div>
+            </div>
+            <div className="metrology-toolbar" aria-label="Herramientas del laboratorio">
+              <button
+                type="button"
+                onClick={() => setIsDeepMode(!isDeepMode)}
+                aria-pressed={isDeepMode}
+                className={`metrology-tool-button ${isDeepMode ? 'is-active' : ''}`}
+                title="Alternar nivel de profundidad técnica con fórmulas y detalles de cálculo"
+              >
+                <Zap /><span>{isDeepMode ? 'DETALLE: ON' : 'PROFUNDIZAR'}</span>
+              </button>
+              <button type="button" onClick={() => setIsCasesModalOpen(true)} className="metrology-tool-button" title="Ver casos guiados de diagnóstico">
+                <ClipboardList /><span>CASOS ({guidedCases.length})</span>
+              </button>
+              <button type="button" onClick={() => setIsTutorOpen(!isTutorOpen)} aria-expanded={isTutorOpen} className="metrology-tool-button is-tutor">
+                <Sparkles /><span>TUTOR EVO</span>
+              </button>
+              {contextualEvidence && (
+                <button type="button" onClick={() => setShowExpedienteModal(true)} className="metrology-tool-button has-evidence">
+                  <FileCheck /><span>EXPEDIENTE</span>
+                </button>
+              )}
+              {onClose && (
+                <button type="button" onClick={onClose} className="evo-framework-close metrology-tool-button is-close" aria-label="Cerrar laboratorio" title="Cerrar laboratorio">
+                  <X />
+                </button>
+              )}
+            </div>
+          </header>
+
+          {renderLabHero?.({ activeSubLab, evidenceHistory, latestEvidence: isMetrology ? contextualEvidence : latestEvidence, currentStep, onStepChange: setCurrentStep })}
+
+          <nav className="metrology-stations" aria-label="Estaciones experimentales del Tomo 07">
+            {subLabs.map((lab) => {
+              const isActive = lab.id === activeSubLab.id;
+              const [stationTitle, stationSubtitle] = lab.title.split('//').map(part => part.trim());
+              return (
+                <button
+                  key={lab.id}
+                  type="button"
+                  onClick={() => { onSelectSubLab(lab.id); setCurrentStep(1); }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`metrology-station-tab ${isActive ? 'is-active' : ''}`}
+                >
+                  <span className="metrology-station-code">{lab.code}</span>
+                  <span className="metrology-station-name"><strong>{stationTitle}</strong><small>{stationSubtitle || lab.category}</small></span>
+                </button>
+              );
+            })}
+          </nav>
+        </>
+      )}
+
+      {!isMetrology && (<>
       {/* Upper Lab Header */}
       <header className="p-4 sm:p-5 border-b border-zinc-800/90 bg-[#0a0d14] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -335,8 +559,8 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-700 cursor-pointer ml-1"
-              title="Cerrar laboratorio"
+              className="evo-framework-close p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white border border-zinc-700 cursor-pointer ml-1"
+              title="Cerrar laboratorio" aria-label="Cerrar laboratorio"
             >
               <X className="w-4 h-4" />
             </button>
@@ -374,10 +598,49 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
           );
         })}
       </nav>
+      </>)}
 
       {/* 11-Step Methodology Progression Bar */}
-      <div className="bg-[#080b10] px-4 py-2.5 border-b border-zinc-800/80 flex items-center justify-between gap-2 overflow-x-auto text-[11px] font-mono-tech">
-        <div className="flex items-center gap-1 min-w-max">
+      {isMetrology ? (
+        <div className="metrology-protocol" aria-label="Protocolo metodológico de 11 pasos">
+          <div className="metrology-protocol-track">
+            {STEPS.map((st) => {
+              const isCompleted = currentStep > st.num;
+              const isCurrent = currentStep === st.num;
+              const phase = st.num === 1 ? 'PREPARAR' : st.num === 5 ? 'EJECUTAR' : st.num === 8 ? 'INTERPRETAR' : null;
+              return (
+                <React.Fragment key={st.num}>
+                  {phase && <span className="metrology-phase-label" aria-hidden="true">{phase}</span>}
+                  <button
+                    type="button"
+                    onClick={() => setCurrentStep(st.num)}
+                    aria-label={st.label}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    className={`metrology-step-button ${isCurrent ? 'is-current' : isCompleted ? 'is-complete' : ''}`}
+                  >
+                    <span>{isCompleted ? '✓' : String(st.num).padStart(2, '0')}</span>
+                    <span className="metrology-step-long">{st.short}</span>
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+          <div className="metrology-protocol-ref">
+            <strong className="metrology-mobile-current-step">PASO {String(currentStep).padStart(2, '0')}/11 · {STEPS[currentStep - 1].short.toUpperCase()}</strong>
+            <span className={`metrology-origin metrology-origin-${(activeSubLab.metrics[0]?.dataOrigin || 'SIMULATED').toLowerCase()}`}>
+              <span aria-hidden="true" />{activeSubLab.metrics[0]?.dataOrigin || 'SIMULATED'}
+            </span>
+            <span>REF: {activeSubLab.standardReference}</span>
+          </div>
+        </div>
+      ) : (
+      <div className="evo-framework-protocol bg-[#080b10] border-b border-zinc-800/80 text-[11px] font-mono-tech">
+        <div className="flex items-center justify-between gap-3 px-4 pt-2.5 pb-1">
+          <span className="text-[9px] font-bold uppercase tracking-[.14em] text-zinc-500">Método EVO · 11 pasos</span>
+          <div className="shrink-0">{getOriginBadge(activeSubLab.metrics[0]?.dataOrigin || 'SIMULATED')}</div>
+        </div>
+        <nav ref={defaultStepsRef} aria-label="Protocolo de ingeniería de 11 pasos" className="overflow-x-auto px-4 pb-2.5 scrollbar-thin">
+          <div className="flex items-center gap-1 min-w-max">
           {STEPS.map((st, idx) => {
             const isCompleted = currentStep > st.num;
             const isCurrent = currentStep === st.num;
@@ -385,8 +648,11 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               <React.Fragment key={st.num}>
                 <button
                   type="button"
+                  data-framework-step={st.num}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  aria-label={`Paso ${st.num}: ${st.label}`}
                   onClick={() => setCurrentStep(st.num)}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  className={`px-2.5 py-1.5 rounded-md transition-all cursor-pointer inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 border ${
                     isCurrent
                       ? 'bg-amber-400/20 text-amber-300 border-amber-400/70 font-bold'
                       : isCompleted
@@ -395,7 +661,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                   }`}
                 >
                   <span
-                    className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold ${
+                    className={`w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-[9px] font-bold ${
                       isCurrent
                         ? 'bg-amber-400 text-black'
                         : isCompleted
@@ -405,7 +671,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                   >
                     {isCompleted ? '✓' : st.num}
                   </span>
-                  <span className="hidden md:inline">{st.label}</span>
+                  <span className="hidden md:inline">{st.label.replace(/^\d+\s*/, '')}</span>
                   <span className="md:hidden">{st.short}</span>
                 </button>
                 {idx < STEPS.length - 1 && (
@@ -414,19 +680,18 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               </React.Fragment>
             );
           })}
-        </div>
-
-        <div className="shrink-0 pl-2">
-          {getOriginBadge(activeSubLab.metrics[0]?.dataOrigin || 'SIMULATED')}
-        </div>
+          </div>
+        </nav>
       </div>
+      )}
 
       {/* Main Lab Content Grid */}
-      <div className="flex-1 p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start overflow-y-auto">
+      <div className={isMetrology ? 'metrology-grid flex-1 overflow-y-auto' : 'flex-1 p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start overflow-y-auto'}>
         {/* Left Interactive Station Column (8 Cols) */}
-        <main className="lg:col-span-8 space-y-6">
+        <main className={isMetrology ? 'metrology-main' : 'lg:col-span-8 space-y-6'}>
           {/* Active Step Content Header */}
-          <section className="p-4 rounded-xl bg-[#080b10] border border-zinc-800 space-y-2">
+          {(!isMetrology || currentStep === 2 || currentStep === 4) && (
+          <section className={isMetrology ? 'metrology-step-card space-y-3' : 'p-4 rounded-xl bg-[#080b10] border border-zinc-800 space-y-2'}>
             <div className="flex items-center justify-between text-xs font-mono-tech">
               <span className="text-amber-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <Compass className="w-4 h-4 text-amber-400" />
@@ -496,8 +761,11 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 </p>
                 <input
                   type="text"
-                  value={activeHypothesis}
-                  onChange={(e) => setActiveHypothesis(e.target.value)}
+                  value={currentHypothesis}
+                  onChange={(e) => {
+                    if (isMetrology) setMetrologyHypotheses(previous => ({ ...previous, [activeSubLab.id]: e.target.value }));
+                    else setActiveHypothesis(e.target.value);
+                  }}
                   placeholder="Ej: Si reducimos la latencia DNS en 30ms, el tiempo de primer byte mejorará proporcionalmente..."
                   className="w-full px-3 py-2 rounded-lg bg-black/60 border border-zinc-700 text-xs text-white placeholder-zinc-500 font-sans-editorial focus:outline-none focus:border-amber-400"
                 />
@@ -513,8 +781,27 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               </div>
             )}
           </section>
+          )}
+
+          {isMetrology && renderStepDetail?.({
+            step: currentStep,
+            activeSubLab,
+            evidence: contextualEvidence,
+            persistenceState: contextualPersistenceState,
+            onOpenEvidence: () => setShowExpedienteModal(true),
+            onStepChange: setCurrentStep,
+          })}
 
           {/* Render Specific Experiment Station */}
+          {isMetrology ? (
+            <section className="metrology-station-shell" aria-label={`Banco de pruebas ${activeSubLab.code}`}>
+              <div className="metrology-station-shell-header">
+                <div className="metrology-station-shell-title"><Terminal /><span>BANCO DE PRUEBAS ACTIVO /</span>{activeSubLab.code} · {activeSubLab.title.split('//')[0]}</div>
+                <span className="metrology-station-shell-code">{isDeepMode ? 'DEEP MODE' : 'CONTROLLED A/B'}</span>
+              </div>
+              {renderExperimentStation({ activeSubLab, isDeepMode, onRecordMeasurement: handleRecordMeasurement })}
+            </section>
+          ) : (
           <section className="p-4 sm:p-5 rounded-2xl bg-[#080a0f] border border-zinc-800/90 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2 font-mono-tech text-xs font-bold text-white">
@@ -532,10 +819,11 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               onRecordMeasurement: handleRecordMeasurement,
             })}
           </section>
+          )}
 
           {/* Deep Mode Technical Extension Panel (When PROFUNDIZAR is ON) */}
           {isDeepMode && (
-            <section className="p-4 rounded-xl bg-black/70 border border-amber-500/40 space-y-3 text-xs">
+            <section className={isMetrology ? 'metrology-deep-panel space-y-3 text-xs' : 'p-4 rounded-xl bg-black/70 border border-amber-500/40 space-y-3 text-xs'}>
               <div className="flex items-center justify-between text-amber-300 font-mono-tech font-bold text-xs">
                 <span className="flex items-center gap-1.5">
                   <Zap className="w-4 h-4 text-amber-400" />
@@ -544,8 +832,12 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 <span className="text-[10px] text-zinc-400">AUDITORÍA RIGUROSA</span>
               </div>
               <p className="text-zinc-300 font-sans-editorial leading-relaxed">
-                Este laboratorio implementa la especificación técnica <strong>{activeSubLab.standardReference}</strong>.
-                Toda derivación matemática utiliza promedios móviles, percentiles reales no interpolados y descarte de valores atípicos mediante el método intercuartílico (IQR).
+                {isMetrology ? (
+                  <>Referencia activa: <strong>{activeSubLab.standardReference}</strong>. Cada métrica conserva su fórmula y procedencia explícitas; la serie 07A no aplica suavizado ni descarte IQR.</>
+                ) : (
+                  <>Este laboratorio implementa la especificación técnica <strong>{activeSubLab.standardReference}</strong>.
+                  Toda derivación matemática utiliza promedios móviles, percentiles reales no interpolados y descarte de valores atípicos mediante el método intercuartílico (IQR).</>
+                )}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                 {activeSubLab.metrics.map((m) => (
@@ -568,8 +860,21 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
         </main>
 
         {/* Right Telemetry & Metric Inspector Column (4 Cols) */}
-        <aside className="lg:col-span-4 space-y-5">
-          {/* Active Metrics Inspector Box */}
+        <aside className={isMetrology ? 'metrology-aside' : 'lg:col-span-4 space-y-5'}>
+          {isMetrology && renderContextGuide?.({ activeSubLab })}
+          {isMetrology && (
+            <section className="metrology-panel metrology-metrics-panel" aria-label="Métricas auditadas">
+              <div className="metrology-panel-kicker"><Activity /><span>MÉTRICAS AUDITADAS</span><small>DEFINICIÓN →</small></div>
+              {activeSubLab.metrics.map(metric => (
+                <button key={metric.key} type="button" onClick={() => setSelectedMetricForInfo(metric)} className="metrology-metric-button">
+                  <div><strong>{metric.name}</strong><span>[{metric.unit}]</span></div>
+                  <p><span>{metric.whatIsIt}</span><span>EXPLICAR →</span></p>
+                </button>
+              ))}
+            </section>
+          )}
+          {!isMetrology && (
+          /* Active Metrics Inspector Box */
           <div className="p-4 rounded-xl bg-[#080b10] border border-zinc-800 space-y-3">
             <div className="flex items-center justify-between text-xs font-mono-tech font-bold text-white">
               <span className="flex items-center gap-1.5">
@@ -602,49 +907,58 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
             </div>
           </div>
 
+          )}
+
           {/* Latest Evidence Summary Card */}
-          {latestEvidence ? (
-            <div className="p-4 rounded-xl bg-black/80 border border-emerald-500/40 space-y-3">
+          {contextualEvidence ? (
+            <div className={isMetrology ? 'metrology-evidence-card space-y-3' : 'p-4 rounded-xl bg-black/80 border border-emerald-500/40 space-y-3'}>
               <div className="flex items-center justify-between text-xs font-mono-tech">
                 <span className="font-bold text-emerald-400 flex items-center gap-1.5">
                   <FileCheck className="w-4 h-4 text-emerald-400" />
-                  EVIDENCIA REGISTRADA
+                  {contextualPersistenceState === 'NOT_PERSISTED' ? 'NO PERSISTIDA · EXPORTAR EXPEDIENTE' : contextualPersistenceState === 'LINKED' ? 'EVIDENCIA REGISTRADA Y VINCULADA' : contextualPersistenceState === 'LOCAL_ONLY' ? 'GUARDADA LOCAL · VÍNCULO WORKSPACE PENDIENTE' : 'EXPEDIENTE LOCAL HISTÓRICO'}
                 </span>
-                <span className="text-[10px] text-zinc-500">{latestEvidence.experimentId}</span>
+                <span className="text-[10px] text-zinc-500">{contextualEvidence.workspaceExperimentId || contextualEvidence.experimentId}</span>
               </div>
+              {contextualEvidence.learningEvidenceId && (
+                <div className="rounded-lg border border-cyan-500/20 bg-cyan-950/15 px-2.5 py-2 font-mono-tech text-[9px] leading-relaxed text-cyan-200">
+                  EVO EDUCATION · {contextualEvidence.learningActivityId} · {contextualEvidence.learningEvidenceStatus}<br />
+                  <span className="text-cyan-100/60">Artefacto enlazado; COMPLETED no equivale a PASSED ni a dominio sin rúbrica.</span>
+                </div>
+              )}
+              {learningBridgeError && <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-950/20 px-2.5 py-2 text-[10px] text-amber-200">{learningBridgeError}</div>}
 
               <div className="space-y-1.5 text-xs">
                 <div className="flex items-center justify-between font-mono-tech">
                   <span className="text-zinc-400">VARIABLE:</span>
-                  <span className="font-bold text-white">{latestEvidence.controlledVariable}</span>
+                  <span className="font-bold text-white">{contextualEvidence.controlledVariable}</span>
                 </div>
                 <div className="flex items-center justify-between font-mono-tech">
                   <span className="text-zinc-400">BASELINE:</span>
-                  <span className="text-zinc-300">{latestEvidence.baselineValue} {latestEvidence.metricUnit}</span>
+                  <span className="text-zinc-300">{contextualEvidence.baselineValue} {contextualEvidence.metricUnit}</span>
                 </div>
                 <div className="flex items-center justify-between font-mono-tech">
                   <span className="text-zinc-400">RESULTADO:</span>
-                  <span className="text-amber-400 font-bold">{latestEvidence.experimentValue} {latestEvidence.metricUnit}</span>
+                  <span className="text-amber-400 font-bold">{contextualEvidence.experimentValue} {contextualEvidence.metricUnit}</span>
                 </div>
                 <div className="flex items-center justify-between font-mono-tech">
                   <span className="text-zinc-400">VEREDICTO:</span>
                   <span
                     className={`font-black uppercase px-2 py-0.5 rounded text-[10px] ${
-                      latestEvidence.verdict === 'MEJORA'
+                      contextualEvidence.verdict === 'MEJORA'
                         ? 'bg-emerald-500/20 text-emerald-300'
-                        : latestEvidence.verdict === 'EMPEORA'
+                        : contextualEvidence.verdict === 'EMPEORA'
                         ? 'bg-rose-500/20 text-rose-300'
                         : 'bg-zinc-800 text-zinc-300'
                     }`}
                   >
-                    {latestEvidence.verdict}
+                    {contextualEvidence.verdict}
                   </span>
                 </div>
               </div>
 
               <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
                 <div className="text-[10px] font-mono-tech text-zinc-400">
-                  CONFIANZA: <strong className="text-emerald-400">{latestEvidence.confidence}</strong>
+                  {getAssessmentLabel(contextualEvidence.assessmentKind)}: <strong className="text-cyan-300">{contextualEvidence.confidence}</strong>
                 </div>
                 <button
                   type="button"
@@ -656,7 +970,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               </div>
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-black/40 border border-zinc-800 text-center space-y-2">
+            <div className={isMetrology ? 'metrology-empty-state' : 'p-4 rounded-xl bg-black/40 border border-zinc-800 text-center space-y-2'}>
               <Activity className="w-8 h-8 text-zinc-600 mx-auto" />
               <div className="text-xs font-bold text-zinc-300">Sin Mediciones Grabadas</div>
               <p className="text-[11px] text-zinc-500">
@@ -664,6 +978,19 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               </p>
             </div>
           )}
+
+          {isMetrology && renderEvidenceHistory?.({
+            items: evidenceHistory,
+            activeId: contextualEvidence?.experimentId,
+            onSelect: (evidence) => {
+              setLatestEvidence(evidence);
+              setPersistenceState(evidence.workspaceExperimentId ? 'LINKED' : 'LOCAL_ONLY');
+              if (isMetrology && evidence.labId !== activeSubLab.id) {
+                onSelectSubLab(evidence.labId);
+                setCurrentStep(9);
+              }
+            },
+          })}
 
           {/* Quick Active Case Banner if active */}
           {activeCase && (
@@ -675,6 +1002,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveCase(null)}
+                  aria-label={isMetrology ? 'Cerrar caso en curso' : undefined}
                   className="text-zinc-500 hover:text-white"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -690,7 +1018,14 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
       {/* Metric Detail Modal (Qué es, Unidad, De dónde sale, Qué significa, Qué NO significa) */}
       {selectedMetricForInfo && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[#080a0f] border border-cyan-500/50 p-6 space-y-4 shadow-2xl">
+          <div
+            ref={isMetrology ? (node) => { prototypeDialogRef.current = node; } : undefined}
+            role={isMetrology ? 'dialog' : undefined}
+            aria-modal={isMetrology ? true : undefined}
+            aria-label={isMetrology ? selectedMetricForInfo.name : undefined}
+            tabIndex={isMetrology ? -1 : undefined}
+            className={`w-full max-w-lg rounded-2xl bg-[#080a0f] border border-cyan-500/50 p-6 space-y-4 shadow-2xl ${isMetrology ? 'metrology-dialog' : ''}`}
+          >
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <Info className="w-5 h-5 text-cyan-400" />
@@ -701,6 +1036,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedMetricForInfo(null)}
+                aria-label={isMetrology ? 'Cerrar detalle de métrica' : undefined}
                 className="p-1 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -748,7 +1084,14 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
       {/* Guided Cases Modal */}
       {isCasesModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-[#080b10] border border-zinc-700 p-6 flex flex-col space-y-4 shadow-2xl">
+          <div
+            ref={isMetrology ? (node) => { prototypeDialogRef.current = node; } : undefined}
+            role={isMetrology ? 'dialog' : undefined}
+            aria-modal={isMetrology ? true : undefined}
+            aria-label={isMetrology ? `Casos guiados de diagnóstico del Tomo ${tomeNumber}` : undefined}
+            tabIndex={isMetrology ? -1 : undefined}
+            className={`w-full max-w-2xl max-h-[85vh] rounded-2xl bg-[#080b10] border border-zinc-700 p-6 flex flex-col space-y-4 shadow-2xl ${isMetrology ? 'metrology-dialog' : ''}`}
+          >
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <ClipboardList className="w-5 h-5 text-cyan-400" />
@@ -764,6 +1107,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
               <button
                 type="button"
                 onClick={() => setIsCasesModalOpen(false)}
+                aria-label={isMetrology ? 'Cerrar casos guiados' : undefined}
                 className="p-1.5 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
@@ -799,7 +1143,8 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                       onClick={() => {
                         onSelectSubLab(c.targetSubLabId);
                         setActiveCase(c);
-                        setActiveHypothesis(c.hypothesis);
+                        if (isMetrology) setMetrologyHypotheses(previous => ({ ...previous, [c.targetSubLabId]: c.hypothesis }));
+                        else setActiveHypothesis(c.hypothesis);
                         setIsCasesModalOpen(false);
                       }}
                       className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-mono-tech text-xs font-bold transition-all cursor-pointer"
@@ -817,7 +1162,14 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
       {/* Tutor EVO Drawer */}
       {isTutorOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end">
-          <aside className="w-full max-w-md bg-[#080b11] border-l border-zinc-800 p-6 flex flex-col justify-between overflow-y-auto space-y-6 shadow-2xl">
+          <aside
+            ref={isMetrology ? (node) => { prototypeDialogRef.current = node; } : undefined}
+            role={isMetrology ? 'dialog' : undefined}
+            aria-modal={isMetrology ? true : undefined}
+            aria-label={isMetrology ? 'Tutor EVO, asesor pericial' : undefined}
+            tabIndex={isMetrology ? -1 : undefined}
+            className={`w-full max-w-md bg-[#080b11] border-l border-zinc-800 p-6 flex flex-col justify-between overflow-y-auto space-y-6 shadow-2xl ${isMetrology ? 'metrology-dialog' : ''}`}
+          >
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2">
@@ -829,6 +1181,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsTutorOpen(false)}
+                  aria-label={isMetrology ? 'Cerrar Tutor EVO' : undefined}
                   className="p-1 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white"
                 >
                   <X className="w-4 h-4" />
@@ -885,16 +1238,23 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
       )}
 
       {/* Expediente Report Full Modal */}
-      {showExpedienteModal && latestEvidence && (
+      {showExpedienteModal && contextualEvidence && (
         <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-3xl my-8 rounded-2xl bg-[#06080c] border border-emerald-500/50 p-6 sm:p-8 space-y-6 shadow-2xl text-xs text-zinc-200">
+          <div
+            ref={isMetrology ? (node) => { prototypeDialogRef.current = node; } : undefined}
+            role={isMetrology ? 'dialog' : undefined}
+            aria-modal={isMetrology ? true : undefined}
+            aria-label={isMetrology ? `Expediente técnico ${contextualEvidence.experimentId}` : undefined}
+            tabIndex={isMetrology ? -1 : undefined}
+            className={`w-full max-w-3xl my-8 rounded-2xl bg-[#06080c] border border-emerald-500/50 p-6 sm:p-8 space-y-6 shadow-2xl text-xs text-zinc-200 ${isMetrology ? 'metrology-dialog' : ''}`}
+          >
             <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
               <div>
                 <span className="font-mono-tech text-[10px] text-emerald-400 font-bold uppercase tracking-widest block">
                   INFORME PERICIAL DE LABORATORIO EVO
                 </span>
                 <h2 className="text-lg font-display font-black text-white uppercase mt-0.5">
-                  EXPEDIENTE TÉCNICO // {latestEvidence.experimentId}
+                  EXPEDIENTE TÉCNICO // {contextualEvidence.experimentId}
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -909,6 +1269,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowExpedienteModal(false)}
+                  aria-label={isMetrology ? 'Cerrar expediente técnico' : undefined}
                   className="p-1.5 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white"
                 >
                   <X className="w-4 h-4" />
@@ -919,16 +1280,17 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="p-3.5 rounded-xl bg-black/60 border border-zinc-800 space-y-1 font-mono-tech text-xs">
                 <div className="text-zinc-500 text-[10px]">LABORATORIO</div>
-                <div className="font-bold text-white">{latestEvidence.labTitle}</div>
+                <div className="font-bold text-white">{contextualEvidence.labTitle}</div>
                 <div className="text-zinc-500 text-[10px] pt-1">ESTÁNDAR APLICADO</div>
-                <div className="text-cyan-300">{latestEvidence.technicalStandard}</div>
+                <div className="text-cyan-300">{contextualEvidence.technicalStandard}</div>
               </div>
 
               <div className="p-3.5 rounded-xl bg-black/60 border border-zinc-800 space-y-1 font-mono-tech text-xs">
                 <div className="text-zinc-500 text-[10px]">ORIGEN DE DATOS</div>
-                <div>{getOriginBadge(latestEvidence.dataOrigin)}</div>
-                <div className="text-zinc-500 text-[10px] pt-1">NIVEL DE CONFIANZA</div>
-                <div className="text-emerald-400 font-bold">{latestEvidence.confidence}</div>
+                <div>{getOriginBadge(contextualEvidence.dataOrigin, contextualEvidence.assessmentKind)}</div>
+                <div className="text-zinc-500 text-[10px] pt-1">{getAssessmentLabel(contextualEvidence.assessmentKind)}</div>
+                <div className="text-cyan-300 font-bold">{contextualEvidence.confidence}</div>
+                <p className="text-[10px] leading-relaxed text-zinc-400">{contextualEvidence.confidenceRationale}</p>
               </div>
             </div>
 
@@ -937,7 +1299,7 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 HIPÓTESIS DE TRABAJO
               </div>
               <p className="p-3 rounded-xl bg-black/40 border border-zinc-800 font-sans-editorial text-zinc-300">
-                {latestEvidence.hypothesis}
+                {contextualEvidence.hypothesis}
               </p>
             </div>
 
@@ -949,19 +1311,19 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
                   <div className="text-zinc-500 text-[10px]">BASELINE (A)</div>
                   <div className="font-bold text-white text-sm mt-0.5">
-                    {latestEvidence.baselineValue} {latestEvidence.metricUnit}
+                    {contextualEvidence.baselineValue} {contextualEvidence.metricUnit}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
                   <div className="text-zinc-500 text-[10px]">EXPERIMENTO (B)</div>
                   <div className="font-bold text-amber-400 text-sm mt-0.5">
-                    {latestEvidence.experimentValue} {latestEvidence.metricUnit}
+                    {contextualEvidence.experimentValue} {contextualEvidence.metricUnit}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
                   <div className="text-zinc-500 text-[10px]">DELTA (B - A)</div>
                   <div className="font-bold text-cyan-300 text-sm mt-0.5">
-                    {latestEvidence.deltaValue} {latestEvidence.metricUnit}
+                    {contextualEvidence.deltaValue} {contextualEvidence.metricUnit}
                   </div>
                 </div>
               </div>
@@ -972,10 +1334,10 @@ export const EvoLabFramework: React.FC<EvoLabFrameworkProps> = ({
                 INTERPRETACIÓN Y CONCLUSIÓN FORENSE
               </div>
               <p className="p-3 rounded-xl bg-black/40 border border-zinc-800 font-sans-editorial text-zinc-300 leading-relaxed">
-                {latestEvidence.interpretation}
+                {contextualEvidence.interpretation}
               </p>
               <div className="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40 text-emerald-200 font-sans-editorial">
-                <strong>Veredicto Final:</strong> {latestEvidence.verdict} — {latestEvidence.conclusion}
+                <strong>Veredicto Final:</strong> {contextualEvidence.verdict} — {contextualEvidence.conclusion}
               </div>
             </div>
 

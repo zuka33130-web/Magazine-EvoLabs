@@ -66,7 +66,7 @@ export const EVO_TOMES_EXPANDED_DATA: EvoTomeExpandedItem[] = [
     ],
     associatedLab: {
       name: 'Lab Hot-Swap de Hardware (ns)',
-      description: 'Cálculo de latencia real en nanosegundos (ns), overclocking seguro y bifurcaciones PCIe en tiempo real.',
+      description: 'Modelo determinista de latencias en nanosegundos (ns), escenarios de frecuencia y bifurcaciones PCIe; no modifica hardware físico.',
       type: 'Simulación',
       status: 'DISPONIBLE',
       labRealStatus: 'REAL_FUNCTIONAL',

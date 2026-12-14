@@ -45,9 +45,13 @@ export class ThermalSimulationEngine {
     gpuLoadPct: number,
     ssdReadMBps: number,
     _elapsedSeconds: number,
-    dtSeconds: number = 1.0
+    dtSeconds: number = 1.0,
+    ambientTemperatureC: number = ThermalSimulationEngine.DEFAULT_AMBIENT_C
   ): ThermalSimulationState {
-    const ambient = prevState ? prevState.ambientTemperatureC : this.DEFAULT_AMBIENT_C;
+    const declaredAmbient = Number.isFinite(ambientTemperatureC)
+      ? Math.max(-20, Math.min(60, ambientTemperatureC))
+      : ThermalSimulationEngine.DEFAULT_AMBIENT_C;
+    const ambient = prevState ? prevState.ambientTemperatureC : declaredAmbient;
     const cpuTjMax = 100.0;
     const gpuThermalLimit = 83.0;
 
@@ -58,9 +62,10 @@ export class ThermalSimulationEngine {
     const hasKnownCpuBoost = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.boostClockGhz > 0;
     const hasKnownCpuBase = machine.cpu.provenance !== 'UNKNOWN' && machine.cpu.baseClockGhz > 0;
 
-    const isDedicatedGpu = machine.gpu.isDedicated;
+    const isDedicatedGpu = machine.gpu.isDedicated === true;
     const hasKnownGpuThermal =
-      machine.gpu.provenance !== 'UNKNOWN' && (!isDedicatedGpu || machine.gpu.powerW > 0);
+      machine.gpu.provenance !== 'UNKNOWN' && machine.gpu.isDedicated !== null &&
+      (!isDedicatedGpu || (machine.gpu.powerW ?? 0) > 0);
     const hasKnownStorage = machine.storage.provenance !== 'UNKNOWN' && machine.storage.type !== 'UNKNOWN';
     const hasKnownFans = Boolean(machine.fans && machine.fans.provenance !== 'UNKNOWN' && machine.fans.count > 0);
 
@@ -88,7 +93,8 @@ export class ThermalSimulationEngine {
           : hasKnownCpuBase
           ? Math.round(machine.cpu.baseClockGhz * 1000)
           : null,
-        gpuEffectiveClockMhz: isDedicatedGpu && hasKnownGpuThermal ? 2600 : null,
+        // MachineGPU does not carry verified base/boost clocks; never invent them.
+        gpuEffectiveClockMhz: null,
         fanSpeedPct: hasKnownCooler || hasKnownFans ? 30 : null,
         cpuFanRpm: hasKnownCooler ? 800 : null,
         gpuFanRpm: isDedicatedGpu && hasKnownGpuThermal ? 0 : null,
@@ -186,14 +192,9 @@ export class ThermalSimulationEngine {
       cpuEffectiveClockMhz = Math.round(machine.cpu.baseClockGhz * 1000);
     }
 
-    let gpuEffectiveClockMhz: number | null = null;
-    if (hasKnownGpuThermal) {
-      gpuEffectiveClockMhz = isDedicatedGpu ? 2650 : 1500;
-      if (gpuThermalHeadroom !== null && gpuThermalHeadroom < 5.0) {
-        const gpuPenaltyMhz = Math.round((5.0 - Math.max(0, gpuThermalHeadroom)) * 60);
-        gpuEffectiveClockMhz = Math.max(isDedicatedGpu ? 1800 : 1100, gpuEffectiveClockMhz - gpuPenaltyMhz);
-      }
-    }
+    // Thermal headroom/throttling is modelled, but an effective GPU clock requires
+    // a declared clock specification that MachineGPU currently does not provide.
+    const gpuEffectiveClockMhz: number | null = null;
 
     const thermalSoakFactorPct =
       newCaseTemp !== null

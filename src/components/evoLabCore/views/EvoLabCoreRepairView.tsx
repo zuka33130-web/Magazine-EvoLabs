@@ -370,11 +370,11 @@ export const EvoLabCoreRepairView: React.FC<EvoLabCoreRepairViewProps> = ({
         metricName: 'Inspección Mecánica / Sensor Térmico en Banco',
         value: 'Base fría / Disipador sin presión de contacto',
         unit: 'Inspección Física',
-        provenance: 'MEASURED',
-        source: 'Verificación Física Directa en Banco de Pruebas',
+        provenance: 'USER_ENTERED',
+        source: 'CHECKLIST_MANUAL_BANCO_SIN_CAPTURA_SENSORIAL',
         timestamp: new Date().toISOString(),
-        confidencePct: 99,
-        verdictNote: 'El IHS del procesador no transfería calor a la masa del disipador.',
+        confidencePct: null,
+        verdictNote: 'Observación declarada por el técnico en checklist; no es telemetría MEASURED ni prueba sensorial automática.',
       },
     ]);
 

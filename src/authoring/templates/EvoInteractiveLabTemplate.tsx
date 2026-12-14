@@ -13,6 +13,7 @@ import { LabSchema } from '../schema';
 import { EvoEvidenceResultTemplate } from './EvoEvidenceResultTemplate';
 
 interface EvoInteractiveLabTemplateProps {
+  onOpenEvidenceWorkspace?: () => void;
   lab: LabSchema;
   onLabCompleted?: () => void;
 }
@@ -20,6 +21,7 @@ interface EvoInteractiveLabTemplateProps {
 export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps> = ({
   lab,
   onLabCompleted,
+  onOpenEvidenceWorkspace,
 }) => {
   const [completedSteps, setCompletedSteps] = useState<Record<string, boolean>>({});
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
@@ -29,6 +31,7 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
     `[SISTEMA] Estado base cargado con ${Object.keys(lab.initialSystemState).length} variables operativas.`,
   ]);
 
+  const isExample = lab.origin === 'TEMPLATE_EXAMPLE';
   const activeStep = lab.steps[activeStepIndex];
   const allStepsDone = lab.steps.length > 0 && lab.steps.every((s) => completedSteps[s.id] === true);
 
@@ -40,7 +43,7 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
     setTerminalLogs((prev) => [
       ...prev,
       `> EJECUTANDO: ${step.title}`,
-      `[OK] ${step.expectedOutcome} (PROVENANCE: ${step.provenance})`,
+      `${isExample ? '[VISTA PREVIA · NO MEDIDO]' : '[PASO CONFIRMADO]'} ${step.expectedOutcome} (PROVENANCE: ${step.provenance})`,
     ]);
 
     if (activeStepIndex < lab.steps.length - 1) {
@@ -75,6 +78,7 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
           </span>
         </div>
 
+        {isExample && <div className="w-fit rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold text-amber-300">SIMULACIÓN DE PLANTILLA · NO EJECUTA INSTRUMENTAL</div>}
         <h2 className="text-2xl font-black text-white font-mono">{lab.title}</h2>
         <p className="text-xs text-zinc-300 italic">{lab.objective}</p>
 
@@ -135,7 +139,7 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
                         onClick={() => handleExecuteStep(step.id)}
                         className="px-3 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black text-[11px] font-bold font-mono transition-all flex items-center gap-1 cursor-pointer"
                       >
-                        <Play className="w-3 h-3" /> Ejecutar Medición
+                        <Play className="w-3 h-3" /> {isExample ? 'Simular paso' : 'Confirmar paso'}
                       </button>
                     )}
                   </div>
@@ -180,10 +184,10 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
       {allStepsDone && lab.evidenceGenerated.length > 0 && (
         <div className="pt-4 border-t border-zinc-800">
           <h3 className="text-sm font-bold text-emerald-400 font-mono uppercase tracking-wider">
-            Evidencia Generada por el Laboratorio
+            {isExample ? 'Ejemplo de artefacto · no acreditativo' : 'Definiciones de evidencia del laboratorio'}
           </h3>
           {lab.evidenceGenerated.map((ev) => (
-            <EvoEvidenceResultTemplate key={ev.id} evidence={ev} />
+            <EvoEvidenceResultTemplate key={ev.id} evidence={ev} onOpenEvidenceWorkspace={onOpenEvidenceWorkspace} />
           ))}
         </div>
       )}
@@ -192,7 +196,7 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
       <div className="p-5 rounded-2xl bg-[#090c13] border border-zinc-800 flex items-center justify-between">
         <span className="text-xs font-mono text-zinc-400">
           Estado del Lab: {allStepsDone ? (
-            <strong className="text-emerald-400">LABORATORIO FINALIZADO CON ÉXITO</strong>
+            <strong className="text-emerald-400">{isExample ? 'VISTA PREVIA COMPLETADA · SIN ACREDITACIÓN' : 'RECORRIDO DE PASOS COMPLETADO'}</strong>
           ) : (
             <strong className="text-amber-400">EN PROCESO ({Object.keys(completedSteps).length}/{lab.steps.length} pasos)</strong>
           )}
@@ -203,7 +207,7 @@ export const EvoInteractiveLabTemplate: React.FC<EvoInteractiveLabTemplateProps>
             onClick={onLabCompleted}
             className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-black font-mono text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shadow-lg"
           >
-            <span>Certificar Laboratorio</span>
+            <span>{isExample ? 'Cerrar vista previa' : 'Enviar a revisión'}</span>
             <ShieldCheck className="w-4 h-4" />
           </button>
         )}

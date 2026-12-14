@@ -1,0 +1,816 @@
+{
+  "schemaVersion": "EVO_ARCHIVE_RESERVE_V1",
+  "updatedAtUtc": "2026-12-14T00:31:22.982196+00:00",
+  "policy": "Preserve before retirement. Every payload is immutable by convention, SHA-256 verified and restorable to its exact original path. Restoration requires review, inventory regeneration and regression tests.",
+  "batches": [
+    {
+      "batchId": "2026-12-12-foundational-cleanup-v1",
+      "title": "Limpieza fundacional: wrappers y runners legacy",
+      "archivedAtUtc": "2026-12-14T00:31:22.983536+00:00",
+      "sourceBranch": "arena/1eac5b5e-magazine-evolabs",
+      "sourceHead": "753aef5c112459a74867e4d165d6ef9c1360632a",
+      "note": "HEAD 753aef5 es el ancestro Git; el working tree también contenía lotes posteriores sin commit que se conservaron intactos.",
+      "entryCount": 42,
+      "entries": [
+        {
+          "originalPath": "diagnostic-test.ts",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/diagnostic-test.ts",
+          "sha256": "eddb39a967c6d0c0369914a19871c724d5c0294d8e244d032eeda732d1669590",
+          "bytes": 1657,
+          "classification": "OBSOLETO_RIESGO_OPERATIVO",
+          "reason": "Script suelto sin consumidor que escribe en una colección Firestore real.",
+          "replacement": "scripts/evo-payments.test.ts y harnesses de servicios con fixtures.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "test-runner.mjs",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/test-runner.mjs",
+          "sha256": "a242fc1f7f63b341a32e0c6e243e64d8e5be78f875616ebda4ca5ee19e11ef9a",
+          "bytes": 6870,
+          "classification": "OBSOLETO_E2E",
+          "reason": "Runner E2E legacy: borra todo localStorage, usa localhost y selectores de una UI anterior.",
+          "replacement": "scripts/evo-hardware-browser.mjs, evo-services-browser.mjs y evo-observability-browser.mjs.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "temp_zip_extracted/package-lock.json",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/temp_zip_extracted/package-lock.json",
+          "sha256": "82e14ffe7210961bdd2b46e6359010d3b79b75ed0126d5a081dc22a95b6dd0f2",
+          "bytes": 85714,
+          "classification": "RESIDUO_EXTRACCION",
+          "reason": "Lockfile huérfano de una extracción; su grafo difiere del lockfile canónico de raíz.",
+          "replacement": "package-lock.json",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector11/Tomo02Sector11View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector11/Tomo02Sector11View.tsx",
+          "sha256": "31faf15187bd2d99d6098594791b54ade941a9734a7228e9a60d15eed17011ff",
+          "bytes": 18439,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector12/Tomo02Sector12View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector12/Tomo02Sector12View.tsx",
+          "sha256": "7fb9d6b2a3b6020d87331a1cd739e5f9342064d18ce31e1ba9038a4ecbf49b9e",
+          "bytes": 18467,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector13/Tomo02Sector13View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector13/Tomo02Sector13View.tsx",
+          "sha256": "1a456b4d048335cac96979b8bc57f26ea41fe4d0284be362d3466c5ab91f87f1",
+          "bytes": 19684,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector14/Tomo02Sector14View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector14/Tomo02Sector14View.tsx",
+          "sha256": "cdda04508836f3d5f0ed5b59356497cb921c5a823ce168b94a64ce03f7158db8",
+          "bytes": 20387,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector15/Tomo02Sector15View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector15/Tomo02Sector15View.tsx",
+          "sha256": "ea16a4529305feacfdc4defe13cb2f239f2dc67be68f1fde835cc5efd46b4c1e",
+          "bytes": 20395,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector16/Tomo02Sector16View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector16/Tomo02Sector16View.tsx",
+          "sha256": "d7d2001716734f84c7c2c8c53ef1c177cd22c22a853125bc73703ee3b7f58705",
+          "bytes": 20426,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector17/Tomo02Sector17View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector17/Tomo02Sector17View.tsx",
+          "sha256": "5b1a7928607b0d878966328b91d2fb89d34076c54f9050a1c06930db6dae454c",
+          "bytes": 21864,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector18/Tomo02Sector18View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector18/Tomo02Sector18View.tsx",
+          "sha256": "1380dd0c7e3772d21d09dc08f3931275862614eb10a76314848f1b2feb1e95e5",
+          "bytes": 21240,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector19/Tomo02Sector19View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector19/Tomo02Sector19View.tsx",
+          "sha256": "e2c6b7798ba4da5e832236148aaa791ee08c66766671ba3b3ba86a78a0b17093",
+          "bytes": 21302,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector20/Tomo02Sector20View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector20/Tomo02Sector20View.tsx",
+          "sha256": "c927febded1c4760207b05b01580cefdf43404bb384410c135a5503dcaf9a2ee",
+          "bytes": 21303,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector21/Tomo02Sector21View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector21/Tomo02Sector21View.tsx",
+          "sha256": "2472c5a283331694e7ee161ee350a88bb530481ded8d434216bcbdcbc271604f",
+          "bytes": 19080,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector22/Tomo02Sector22View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector22/Tomo02Sector22View.tsx",
+          "sha256": "3b953b9de7290069fce8fc7f33dcb86b95c3bc47d3e8699aad6ef99b0bccc64e",
+          "bytes": 18827,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector23/Tomo02Sector23View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector23/Tomo02Sector23View.tsx",
+          "sha256": "52757bf87b2c06ee7d9bea3b8a5b5f616f5dc885d853703fdbe4ed4aedc55a82",
+          "bytes": 18023,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector24/Tomo02Sector24View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector24/Tomo02Sector24View.tsx",
+          "sha256": "04794ae373abf78237d8635382490e1ec6e2fe81d3372d8f33ace59d77908e9d",
+          "bytes": 18049,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector25/Tomo02Sector25View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector25/Tomo02Sector25View.tsx",
+          "sha256": "0c7856f76e365bae80caaf40979d4c050251027702344431bad270bc06fbe488",
+          "bytes": 13699,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector26/Tomo02Sector26View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector26/Tomo02Sector26View.tsx",
+          "sha256": "d4c21dd259d128efba89e0692d5a0e886f1c0258787002afd0f650f7d87ac4bd",
+          "bytes": 13686,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector27/Tomo02Sector27View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector27/Tomo02Sector27View.tsx",
+          "sha256": "29a8d0759cd61570e5d10ccb3e2e61b026ca35e27d74b23ca576a41074ed0ba7",
+          "bytes": 15633,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector28/Tomo02Sector28View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector28/Tomo02Sector28View.tsx",
+          "sha256": "272e3648031de1c90439b1bc4aa485fa3f141196e7971f4437b80e967ea1cf7e",
+          "bytes": 16686,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector29/Tomo02Sector29View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector29/Tomo02Sector29View.tsx",
+          "sha256": "4ec27cb1dce7475d65053a94456ce104f9510f5f094b8f69da5efcf1b52bba7c",
+          "bytes": 16654,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector30/Tomo02Sector30View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector30/Tomo02Sector30View.tsx",
+          "sha256": "cba0cd04aff2ac65e6a3fd76d20d1fab05d9a3b96757a2c7b87e461c5c1dbd5e",
+          "bytes": 16571,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector31/Tomo02Sector31View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector31/Tomo02Sector31View.tsx",
+          "sha256": "76f79b46afa268a1a8a4a779eb14b8d36ddc8a0c566bf47ab9aae8327150caf1",
+          "bytes": 16395,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector32/Tomo02Sector32View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector32/Tomo02Sector32View.tsx",
+          "sha256": "b7ddfbca2d800af2dc99e72ef3bfced4ed38c5b4cffb02a75f02871c03c8b524",
+          "bytes": 16344,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector33/Tomo02Sector33View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector33/Tomo02Sector33View.tsx",
+          "sha256": "97f99aa173b06827733b1b0686612860bcb7d31a6c4c15d7ac127e68977e3c7d",
+          "bytes": 16389,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector34/Tomo02Sector34View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector34/Tomo02Sector34View.tsx",
+          "sha256": "5f5f2dddcf36c8e94158a089684d3ebe507acc6879f100982da9ebf990d8e62c",
+          "bytes": 19785,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector35/Tomo02Sector35View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector35/Tomo02Sector35View.tsx",
+          "sha256": "ebfc2b9a0513a0c91a67788ca0b21b68e3c360262c0f6e40a418fc8cb6ea5067",
+          "bytes": 19799,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector36/Tomo02Sector36View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector36/Tomo02Sector36View.tsx",
+          "sha256": "de229028d6a2e3851df8bd5c8c5ab851d9f680bc25204c40d87872ed1c6c6aad",
+          "bytes": 19766,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector37/Tomo02Sector37View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector37/Tomo02Sector37View.tsx",
+          "sha256": "e0e44f205e2f1a97b9daca016d66fe8c937eb21721d9fa6aaaa252076175d774",
+          "bytes": 17945,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector38/Tomo02Sector38View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector38/Tomo02Sector38View.tsx",
+          "sha256": "329e44f68ae56ac01b9e7928e086b719dcec0a810488d97cc2819ac880c523d0",
+          "bytes": 17913,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/tomo02/sector39/Tomo02Sector39View.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/tomo02/sector39/Tomo02Sector39View.tsx",
+          "sha256": "45864db96febc1b6f908f9cdcfa069a5434cb1ecc9dff750ed6087d0b6086cca",
+          "bytes": 17296,
+          "classification": "WRAPPER_LEGACY_DESCONECTADO",
+          "reason": "Contenedor editorial anterior sin consumidores; el lector avanzado reutiliza directamente diagramas, misiones, tests y casos del mismo sector.",
+          "replacement": "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx + advanced/tomo02ResourceRegistry.ts",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page02Welcome.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page02Welcome.tsx",
+          "sha256": "151d20eb9c8c8480787159914d8f706454250bc3a4dcdb7e682fef31917d4156",
+          "bytes": 8786,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page03Index.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page03Index.tsx",
+          "sha256": "846815b640ce56a9d1d0622adddfb74f15d6a64780106cad1c6181c81e58086c",
+          "bytes": 239,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page05Chapter01.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page05Chapter01.tsx",
+          "sha256": "233d545d1137bdd29d1787389f2994ef3f0fb1f533b549e68be60e95b006225d",
+          "bytes": 8808,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page06Chapter02.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page06Chapter02.tsx",
+          "sha256": "60ad255cab65b2a19372bbfa67d13c57ea382bc5d12eb9937a586165eb4882f0",
+          "bytes": 7913,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page07Chapter03.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page07Chapter03.tsx",
+          "sha256": "b295e512dcc3ee6af65f724d43b0d1999fc3adfb5af12cf45de23136f52f17f1",
+          "bytes": 4045,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page08Chapter04.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page08Chapter04.tsx",
+          "sha256": "03529f6f146093b382405a1c5b759bdbf7944fc48fbc2808f4ae58d94e3f4c1f",
+          "bytes": 7882,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page09Chapter05.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page09Chapter05.tsx",
+          "sha256": "f29cdb93b0a2c33375dd283b050e0c0f959c3da89c0d5f93c16f95e853caf04f",
+          "bytes": 6361,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page10Chapter06.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page10Chapter06.tsx",
+          "sha256": "7542d681420999df056155f02e3c6835f8ee1e0af3a7536f8a15a94f24fb4458",
+          "bytes": 7621,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page11Chapter07.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page11Chapter07.tsx",
+          "sha256": "9a24187e3e36a36b142ae8663d6d656ba81a908336c643f2234f16594dd61f03",
+          "bytes": 8342,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        },
+        {
+          "originalPath": "src/components/magazine/Page12BackCover.tsx",
+          "archivedPath": "archive/reserve/2026-12-12-foundational-cleanup-v1/payload/src/components/magazine/Page12BackCover.tsx",
+          "sha256": "1c8d4203810af8b7049a71b81342327ff471e4ec042efeda4a7912b9a21133f9",
+          "bytes": 163,
+          "classification": "EDICION_EDITORIAL_REEMPLAZADA",
+          "reason": "Página de la primera maqueta A4 sin consumidores; fue reemplazada por la edición expandida de 46 páginas.",
+          "replacement": "src/components/magazine/EvoMagazineView.tsx y páginas activas del dossier/magazine.",
+          "activeConsumers": [],
+          "activeDisposition": "RETIRED_FROM_ACTIVE",
+          "gitHistory": [
+            {
+              "commit": "753aef5c112459a74867e4d165d6ef9c1360632a",
+              "date": "2026-12-12T19:26:59-03:00",
+              "subject": "feat(agent): enhance Windows inventory and agent capabilities"
+            }
+          ],
+          "recovery": "node scripts/evo-archive-reserve.mjs restore 2026-12-12-foundational-cleanup-v1 --execute"
+        }
+      ]
+    }
+  ]
+}

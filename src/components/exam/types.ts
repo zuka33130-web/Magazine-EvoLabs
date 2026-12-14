@@ -81,6 +81,10 @@ export interface ExamBank {
   questionsPerAttempt: number; // usually 15
   isUnderDevelopment?: boolean;
   developmentNote?: string;
+  /** Optional bank contract metadata; legacy banks default to 1.0.0 / comprehension only. */
+  version?: string;
+  assessmentScope?: 'COMPREHENSION_ONLY';
+  competencyIds?: string[];
   questions: ExamQuestion[];
 }
 
@@ -133,6 +137,12 @@ export interface ExamAttemptRecord {
   passed: boolean;
   categoryBreakdown: CategoryBreakdown[];
   incorrectQuestionIds: string[];
+  /** Replay metadata added in EVO_EDUCATION_V1; legacy attempts remain readable. */
+  attemptSeed?: string;
+  bankVersion?: string;
+  questionIds?: string[];
+  userAnswers?: UserExamAnswer[];
+  assessmentScope?: 'COMPREHENSION_ONLY';
 }
 
 export interface EvoTomeExamEngineProps {

@@ -10,12 +10,12 @@ const STORAGE_KEY_ONBOARDING_DISMISSED = 'evo_tutor_onboarding_dismissed_v1';
 const STORAGE_KEY_LAST_LOCATION = 'evo_tutor_last_location_v1';
 
 const DEFAULT_LOCATION: TutorLocation = {
-  academySection: 'MUNDO EVO',
+  academySection: 'CAMPUS EVO',
   tomoTitle: 'EVO LABS',
-  whatIs: 'Centro principal de navegación y exploración de EVO LABS.',
-  whatFor: 'Permite visualizar todos los Tomos, acceder al recorrido guiado y retomar tu progreso.',
-  currentAction: 'Seleccioná un Tomo de la colección o hacé clic en "Continuar mi recorrido".',
-  whyItMatters: 'Comprender el mapa global de EVO LABS te ayuda a trazar tu plan de estudio sin perderte.',
+  whatIs: 'Centro de tareas para conectar teoría, banco, instrumental y evidencias.',
+  whatFor: 'Permite elegir una tarea, conservar la máquina activa y retomar tu progreso.',
+  currentAction: 'Elegí una intención o usá “Iniciar misión” para continuar el Tomo 01.',
+  whyItMatters: 'Conectar concepto, práctica y evidencia evita estudiar o diagnosticar sin contexto.',
   nextStep: 'Ingresá al Tomo 01 (Conocé tu PC) para aprender la base del silicio y componentes.',
   activityType: 'mundo',
 };
@@ -113,6 +113,15 @@ export const TutorEvoProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setActiveTutorTab(tab);
     setIsTutorOpen(true);
   }, []);
+
+  useEffect(() => {
+    const openFromNavigation = (event: Event) => {
+      const tab = (event as CustomEvent<'explain' | 'glossary' | 'map' | 'tour'>).detail;
+      openTutorWithTab(tab || 'explain');
+    };
+    window.addEventListener('evo_open_tutor', openFromNavigation);
+    return () => window.removeEventListener('evo_open_tutor', openFromNavigation);
+  }, [openTutorWithTab]);
 
   const startZeroKnowledgeTour = useCallback(() => {
     setMode('guiado');

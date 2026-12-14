@@ -383,14 +383,14 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
       <header className="no-print sticky top-0 z-50 bg-[#090b10]/95 backdrop-blur-md border-b border-zinc-800/90 px-3 sm:px-6 py-2.5 flex items-center justify-between text-xs font-mono-tech shadow-xl magazine-header-bar">
         
         {/* Left: Magazine Badge & Volume Info */}
-        <div className="flex items-center gap-3">
+        <div className="magazine-toolbar__identity flex items-center gap-3">
           <button
             type="button"
             onClick={onBackToTomo01 || onBackToApp}
             className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700/80 hover:border-yellow-400 text-zinc-300 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer font-bold font-mono-tech text-xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>← VOLVER AL TOMO 01</span>
+            <span className="magazine-toolbar__back-full">VOLVER AL TOMO 01</span><span className="magazine-toolbar__back-short">VOLVER</span>
           </button>
 
           <div className="hidden md:flex items-center gap-2">
@@ -406,7 +406,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
         </div>
 
         {/* Center: Page Controls & Jump Selector */}
-        <div className="flex items-center gap-1.5 sm:gap-3">
+        <div className="magazine-toolbar__pages flex items-center gap-1.5 sm:gap-3">
           {/* Quick Page Jump Dropdown */}
           <select
             value={currentPage}
@@ -428,7 +428,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
           </select>
 
           {/* Prev / Next Buttons */}
-          <div className="flex items-center border border-zinc-800 rounded bg-[#12151d]">
+          <div className="magazine-toolbar__pager flex items-center border border-zinc-800 rounded bg-[#12151d]">
             <button
               type="button"
               disabled={currentPage <= 1}
@@ -440,12 +440,12 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
                   if (el) el.scrollIntoView({ behavior: 'smooth' });
                 }
               }}
-              className="p-1.5 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors cursor-pointer"
-              title="Página anterior"
+              className="magazine-toolbar__arrow p-1.5 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors cursor-pointer"
+              title="Página anterior" aria-label="Página anterior"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-2 text-[11px] text-zinc-300 font-bold">
+            <span className="magazine-toolbar__count px-2 text-[11px] text-zinc-300 font-bold">
               {currentPage}/{totalPages}
             </span>
             <button
@@ -459,8 +459,8 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
                   if (el) el.scrollIntoView({ behavior: 'smooth' });
                 }
               }}
-              className="p-1.5 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors cursor-pointer"
-              title="Página siguiente"
+              className="magazine-toolbar__arrow p-1.5 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors cursor-pointer"
+              title="Página siguiente" aria-label="Página siguiente"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -468,9 +468,9 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
         </div>
 
         {/* Right: Layout Switcher, PDF Export & Interactive Return */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="magazine-toolbar__actions flex items-center gap-2 sm:gap-2.5">
           {/* View Mode Toggle Buttons */}
-          <div className="hidden lg:flex items-center bg-[#12151d] border border-zinc-800 rounded p-0.5 text-[10px]">
+          <div className="magazine-toolbar__modes hidden lg:flex items-center bg-[#12151d] border border-zinc-800 rounded p-0.5 text-[10px]">
             <button
               type="button"
               onClick={() => setViewMode('continuous')}
@@ -887,20 +887,20 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
       </main>
 
       {/* Bottom 3-Stage Navigation Deck */}
-      <footer className="no-print border-t border-zinc-800 bg-[#090b10]/95 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono-tech sticky bottom-0 z-40">
+      <footer className="magazine-bottom-deck no-print border-t border-zinc-800 bg-[#090b10]/95 backdrop-blur-md px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono-tech sticky bottom-0 z-40">
         <div className="flex items-center gap-2 text-zinc-400">
           <span className="w-2 h-2 rounded-full bg-yellow-400" />
           <span>ETAPA 01: LEER & ENTENDER (MAGAZINE A4)</span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="magazine-bottom-deck__actions flex items-center gap-3">
           <button
             type="button"
             onClick={onBackToTomo01 || onBackToApp}
             className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-bold transition-all cursor-pointer flex items-center gap-1.5"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-zinc-400" />
-            <span>← VOLVER AL TOMO 01</span>
+            <span className="magazine-bottom-deck__full">VOLVER AL TOMO 01</span><span className="magazine-bottom-deck__short">TOMO 01</span>
           </button>
 
           {onOpenInteractive && (
@@ -910,7 +910,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
               className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-yellow-400 text-yellow-200 font-bold transition-all cursor-pointer flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5 text-yellow-400" />
-              <span>MAGAZINE DIGITAL INTERACTIVO →</span>
+              <span className="magazine-bottom-deck__full">MAGAZINE DIGITAL INTERACTIVO →</span><span className="magazine-bottom-deck__short">INTERACTIVO</span>
             </button>
           )}
 
@@ -921,7 +921,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({
               className="px-3.5 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/80 border border-yellow-600/60 text-yellow-300 font-bold transition-all cursor-pointer flex items-center gap-1.5"
             >
               <Layers className="w-3.5 h-3.5 text-yellow-400" />
-              <span>LABORATORIO →</span>
+              <span>LABORATORIO</span><span className="magazine-bottom-deck__full">→</span>
             </button>
           )}
         </div>

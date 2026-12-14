@@ -195,24 +195,24 @@ export interface TelemetryDeltaResult {
   metricType: 'SIMULATED' | 'SYSTEM_REPORTED' | 'MEASURED';
   serviceName: string;
   before: {
-    ramUsedMb: number;
-    cpuIdlePercent: number;
-    runningProcesses: number;
-    runningServices: number;
-    diskQueueLength: number;
+    ramUsedMb: number | null;
+    cpuIdlePercent: number | null;
+    runningProcesses: number | null;
+    runningServices: number | null;
+    diskQueueLength: number | null;
   };
   after: {
-    ramUsedMb: number;
-    cpuIdlePercent: number;
-    runningProcesses: number;
-    runningServices: number;
-    diskQueueLength: number;
+    ramUsedMb: number | null;
+    cpuIdlePercent: number | null;
+    runningProcesses: number | null;
+    runningServices: number | null;
+    diskQueueLength: number | null;
   };
   delta: {
-    ramMb: number;
-    cpuPercent: number;
-    processes: number;
-    services: number;
+    ramMb: number | null;
+    cpuPercent: number | null;
+    processes: number | null;
+    services: number | null;
   };
   whatYouGained: string;
   whatYouLost: string;

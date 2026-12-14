@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 import {
   X,
   Sparkles,
@@ -42,6 +43,9 @@ export const TutorEvoDrawer: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('TODOS');
   const [activeLevel, setActiveLevel] = useState<TutorLevel>('simple');
   const [activeTourStep, setActiveTourStep] = useState<number>(0);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isTutorOpen, () => setIsTutorOpen(false), drawerRef, closeButtonRef);
 
   // Filter glossary terms
   const allTerms = useMemo(() => Object.values(TUTOR_GLOSSARY_TERMS), []);
@@ -89,7 +93,7 @@ export const TutorEvoDrawer: React.FC = () => {
       />
 
       {/* Drawer Container */}
-      <div className="relative w-full max-w-2xl bg-[#090d16] border-l border-zinc-800 h-full flex flex-col shadow-2xl text-zinc-100 font-sans-editorial overflow-hidden z-10 animate-in slide-in-from-right duration-300">
+      <div ref={drawerRef} className="relative w-full max-w-2xl bg-[#090d16] border-l border-zinc-800 h-full flex flex-col shadow-2xl text-zinc-100 font-sans-editorial overflow-hidden z-10 animate-in slide-in-from-right duration-300">
         {/* Top Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-800 bg-[#0c111d] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -137,9 +141,11 @@ export const TutorEvoDrawer: React.FC = () => {
             </div>
 
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={() => setIsTutorOpen(false)}
               className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+              aria-label="Cerrar Tutor EVO"
               title="Cerrar Tutor EVO"
             >
               <X className="w-5 h-5" />

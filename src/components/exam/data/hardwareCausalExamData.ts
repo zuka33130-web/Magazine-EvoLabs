@@ -1,0 +1,92 @@
+import type { ExamBank } from '../types';
+
+export const HARDWARE_CAUSAL_EXAM_BANK: ExamBank = {
+  tomoId: 'vertical-hw-causal',
+  tomoNumber: 'LAB',
+  tomoTitle: 'MEMORIA, EVIDENCIA Y CAUSALIDAD TÉRMICA',
+  tomoTagline: 'Evaluación de comprensión integradora. Aprobar no reemplaza la práctica ni valida hardware físico.',
+  accentColor: '#EAB308',
+  secondaryColor: '#38BDF8',
+  passingScorePercent: 75,
+  questionsPerAttempt: 4,
+  version: '1.0.0',
+  assessmentScope: 'COMPREHENSION_ONLY',
+  competencyIds: ['comp-memory-latency', 'comp-thermal-causal-diagnosis', 'comp-method-evidence'],
+  questions: [
+    {
+      id: 'hwc-q01-tcl', tomoId: 'vertical-hw-causal', type: 'SINGLE_CHOICE', category: 'Memoria y latencia', competencyArea: 'FUNDAMENTOS',
+      prompt: 'Un kit declara DDR5-6000 CL30. ¿Cuál es su tCL teórico usando CL × 2000 / MT/s?',
+      contextNote: 'El resultado es latencia CAS teórica, no latencia total del sistema.',
+      relatedChapterNumber: '02', relatedChapterTitle: 'Cómo trabajan juntos',
+      options: [
+        { id: 'a', label: '5 ns', isCorrect: false, explanation: '5 ns correspondería a CL15 a 6000 MT/s.' },
+        { id: 'b', label: '10 ns', isCorrect: true, explanation: '30 × 2000 / 6000 = 10 ns.' },
+        { id: 'c', label: '18 ns', isCorrect: false, explanation: 'No se divide MT/s entre CL.' },
+        { id: 'd', label: 'UNKNOWN porque falta tRCD', isCorrect: false, explanation: 'tRCD falta para latencia completa, pero tCL puede calcularse con CL y MT/s.' },
+      ],
+      technicalRationale: 'El factor 2000 convierte transferencias por segundo y ciclos a nanosegundos para DDR.',
+      practicalApplication: 'Declarar siempre la fórmula y el alcance “sólo tCL teórico”.',
+    },
+    {
+      id: 'hwc-q02-unknown-phy', tomoId: 'vertical-hw-causal', type: 'EVIDENCE', category: 'Procedencia y UNKNOWN', competencyArea: 'VALIDACION_CONCLUSION',
+      prompt: 'Conocés 6000 MT/s y CL30, pero no la topología eléctrica de canales. ¿Qué puede afirmarse?',
+      relatedChapterNumber: '02', relatedChapterTitle: 'Cómo trabajan juntos',
+      options: [
+        { id: 'a', label: 'Dual-channel porque el kit tiene dos módulos; PHY 96 GB/s', isCorrect: false, explanation: 'Dos sticks no prueban cableado/entrenamiento dual-channel.' },
+        { id: 'b', label: 'tCL teórico 10 ns; ancho PHY UNKNOWN hasta conocer canales', isCorrect: true, explanation: 'Cada dato usa únicamente sus entradas suficientes.' },
+        { id: 'c', label: 'tCL 0 ns y PHY 0 GB/s hasta medir', isCorrect: false, explanation: 'UNKNOWN no se convierte en cero y tCL sí es calculable.' },
+        { id: 'd', label: 'La RAM es el cuello de botella', isCorrect: false, explanation: 'Un dato aislado no diagnostica el sistema bajo carga.' },
+      ],
+      technicalRationale: 'La suficiencia se evalúa por campo: CL+MT/s bastan para tCL; PHY además exige canales explícitos.',
+    },
+    {
+      id: 'hwc-q03-scope', tomoId: 'vertical-hw-causal', type: 'MULTIPLE_CHOICE', category: 'Límites del modelo', competencyArea: 'INTERPRETACION',
+      prompt: 'Seleccioná TODAS las magnitudes que NO quedan medidas por calcular tCL teórico.',
+      relatedChapterNumber: '02', relatedChapterTitle: 'Cómo trabajan juntos',
+      options: [
+        { id: 'a', label: 'Latencia total de acceso con colas y controlador', isCorrect: true, explanation: 'Requiere medición del subsistema completo.' },
+        { id: 'b', label: 'Estabilidad XMP/EXPO bajo carga', isCorrect: true, explanation: 'Una fórmula no prueba estabilidad eléctrica.' },
+        { id: 'c', label: 'Percentiles de frametime de un juego', isCorrect: true, explanation: 'Requieren captura de la carga.' },
+        { id: 'd', label: 'El cociente CL × 2000 / MT/s', isCorrect: false, explanation: 'Ése es exactamente el cálculo teórico disponible.' },
+      ],
+      technicalRationale: 'Separar cálculo DERIVED de medición física evita falsos diagnósticos.',
+    },
+    {
+      id: 'hwc-q04-protocol', tomoId: 'vertical-hw-causal', type: 'SEQUENCE', category: 'Diseño experimental', competencyArea: 'VALIDACION_CONCLUSION',
+      prompt: 'Ordená el protocolo mínimo para evaluar una perturbación de refrigeración en un clon.',
+      relatedChapterNumber: '07', relatedChapterTitle: 'Laboratorio final',
+      sequenceSteps: [
+        { id: 'clone', text: 'Crear un clon con identidad y snapshot de origen', correctIndex: 0 },
+        { id: 'baseline', text: 'Capturar baseline con seed, carga y duración declaradas', correctIndex: 1 },
+        { id: 'perturb', text: 'Cambiar únicamente la capacidad de refrigeración virtual y repetir', correctIndex: 2 },
+        { id: 'restore', text: 'Retirar la perturbación y reproducir el control', correctIndex: 3 },
+      ],
+      technicalRationale: 'Sin baseline y control posterior, una diferencia aislada no sostiene una comparación causal reproducible.',
+    },
+    {
+      id: 'hwc-q05-diagnosis', tomoId: 'vertical-hw-causal', type: 'DIAGNOSTIC_CASE', category: 'Diagnóstico causal', competencyArea: 'DIAGNOSTICO_APLICACION',
+      prompt: 'En el mismo clon, seed y carga, al reducir sólo la capacidad de disipación sube la temperatura CPU y aparece limitación térmica. ¿Cuál es la conclusión válida?',
+      contextNote: 'Todas las muestras tienen provenance=SIMULATED.',
+      relatedChapterNumber: '04', relatedChapterTitle: 'Encontrá el límite',
+      options: [
+        { id: 'a', label: 'El cooler físico de mi PC está roto', isCorrect: false, explanation: 'El modelo no observa el cooler físico.' },
+        { id: 'b', label: 'En el modelo, la reducción de disipación explica la respuesta; en hardware físico sería una hipótesis a medir', isCorrect: true, explanation: 'Respeta causalidad del experimento y límite de transferencia.' },
+        { id: 'c', label: 'Hay que aumentar MT/s de RAM', isCorrect: false, explanation: 'La variable RAM no cambió ni explica el mecanismo térmico.' },
+        { id: 'd', label: 'La fuente física tiene exactamente 20 W menos de headroom', isCorrect: false, explanation: 'No se midió PSU física ni ese delta exacto.' },
+      ],
+      technicalRationale: 'Un experimento controlado demuestra comportamiento del modelo; la transferencia física requiere instrumentación y muestras reales.',
+    },
+    {
+      id: 'hwc-q06-ram-ab', tomoId: 'vertical-hw-causal', type: 'CAUSE_EFFECT', category: 'Memoria y latencia', competencyArea: 'INTERPRETACION',
+      prompt: 'Configuración A: DDR4-3600 CL18. Configuración B: DDR5-4800 CL40. ¿Cuál presenta menor tCL teórico?',
+      relatedChapterNumber: '02', relatedChapterTitle: 'Cómo trabajan juntos',
+      options: [
+        { id: 'a', label: 'A: 10 ns frente a B ≈ 16,67 ns', isCorrect: true, explanation: '18×2000/3600=10; 40×2000/4800≈16,67.' },
+        { id: 'b', label: 'B siempre, porque DDR5 es una generación posterior', isCorrect: false, explanation: 'La generación no reemplaza el cociente CL/MT/s.' },
+        { id: 'c', label: 'Empatan a 18 ns', isCorrect: false, explanation: 'CL no es nanosegundos.' },
+        { id: 'd', label: 'A demuestra más FPS en cualquier aplicación', isCorrect: false, explanation: 'Menor tCL no implica rendimiento global universal.' },
+      ],
+      technicalRationale: 'Comparar MT/s sin normalizar CL a tiempo produce conclusiones comerciales engañosas.',
+    },
+  ],
+};

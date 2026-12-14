@@ -7,6 +7,7 @@ import {
   EvoAgentClient,
   type AgentHealth,
   type AgentServicesResponse,
+  type AgentConnectionDiagnostic,
 } from '../../components/evoLabCore/services/evoAgentClient';
 import {
   createUnavailableServicesSnapshot,
@@ -16,12 +17,14 @@ import type { ServicesCategorySnapshot } from '../types/process.types';
 
 export interface ServicesTransport {
   pingAgent: (timeoutMs?: number) => Promise<AgentHealth | null>;
+  getConnectionDiagnostic?: () => AgentConnectionDiagnostic | null;
   fetchWindowsServices: () => Promise<AgentServicesResponse | null>;
 }
 
 export const defaultServicesTransport: ServicesTransport = {
   pingAgent: (timeoutMs) => EvoAgentClient.pingAgent(timeoutMs),
-  fetchWindowsServices: () => EvoAgentClient.fetchWindowsServices(),
+  getConnectionDiagnostic: () => EvoAgentClient.getLastConnectionDiagnostic(),
+  fetchWindowsServices: () => EvoAgentClient.fetchWindowsServicesStrict(),
 };
 
 export interface ServicesCollectResult {
@@ -51,7 +54,7 @@ export class ServicesCollector {
     }
 
     if (!health || health.status !== 'OK') {
-      const err = 'AGENT_NOT_CONNECTED: EVO Local Agent no responde en 127.0.0.1:43921.';
+      const err = this.transport.getConnectionDiagnostic?.()?.message || `AGENT_NOT_CONNECTED: EVO Local Agent no responde en ${EvoAgentClient.getAgentEndpoint()}.`;
       return {
         snapshot: createUnavailableServicesSnapshot(err, { ...params, nowMs }, 'UNAVAILABLE'),
         health,
@@ -69,7 +72,8 @@ export class ServicesCollector {
     }
 
     if (health.pairingRequired) {
-      const err = 'PAIRING_REQUIRED: emparejá el origen para consultar servicios de Windows.';
+      const diagnostic = this.transport.getConnectionDiagnostic?.();
+      const err = diagnostic?.state === 'TOKEN_INVALID' ? diagnostic.message : 'PAIRING_REQUIRED: emparejá el origen para consultar servicios de Windows.';
       return {
         snapshot: createUnavailableServicesSnapshot(err, { ...params, nowMs }, 'UNAVAILABLE'),
         health,

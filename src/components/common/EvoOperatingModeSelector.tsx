@@ -18,7 +18,7 @@ export const EvoOperatingModeSelector: React.FC<EvoOperatingModeSelectorProps> =
     return (
       <div
         className={`inline-flex items-center p-0.5 rounded-full bg-black/60 border border-white/[0.08] backdrop-blur-xl shadow-sm font-mono-tech select-none ${className}`}
-        title={`Modo de Instrumentación Activo: ${isPericial ? 'PERICIAL (Telemetría de Kernel & Nanosegundos)' : 'ESENCIAL (Diagnóstico Directo)'}`}
+        title={`Nivel de detalle activo: ${isPericial ? 'PERICIAL (unidades y campos técnicos disponibles)' : 'ESENCIAL (lectura resumida)'}`}
       >
         <button
           type="button"
@@ -63,29 +63,29 @@ export const EvoOperatingModeSelector: React.FC<EvoOperatingModeSelectorProps> =
     <div
       className={`p-4 sm:p-5 rounded-3xl bg-black/60 border border-white/[0.08] backdrop-blur-xl shadow-2xl font-mono-tech select-none relative overflow-hidden ${className}`}
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[10px] text-zinc-400 uppercase tracking-widest font-bold">
-              MODO DE INSTRUMENTACIÓN & TELEMETRÍA
+              NIVEL DE DETALLE TÉCNICO
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[9px] bg-white/[0.04] text-zinc-300 border border-white/[0.08]">
-              AUDIT
+            <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full text-[9px] bg-white/[0.04] text-zinc-300 border border-white/[0.08]">
+              UI
             </span>
           </div>
           <p className="text-xs text-zinc-300 font-sans-editorial">
             {isPericial
-              ? 'Nivel Pericial activado: Análisis de nanosegundos (ns), colas DPC en microsegundos (µs) y registros de kernel.'
-              : 'Nivel Esencial activado: Lectura clara, diagnósticos directos y semáforos de optimización recomendada.'}
+              ? 'Nivel Pericial: muestra unidades ns/µs y campos de kernel cuando la fuente activa los provee; no habilita sensores por sí solo.'
+              : 'Nivel Esencial: resume la lectura y el próximo paso, conservando procedencia y estados UNKNOWN.'}
           </p>
         </div>
 
         {/* Industrial Dual-Capsule Toggle */}
-        <div className="flex items-center p-0.5 rounded-full bg-black/80 border border-white/[0.08] shadow-inner shrink-0">
+        <div className="flex items-center self-start max-w-full overflow-x-auto p-0.5 rounded-full bg-black/80 border border-white/[0.08] shadow-inner shrink-0">
           <button
             type="button"
             onClick={() => setMode('esencial')}
-            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-200 flex items-center gap-2 cursor-pointer ${
               !isPericial
                 ? 'bg-amber-400 text-black shadow-[0_0_14px_rgba(251,191,36,0.35)]'
                 : 'text-zinc-400 hover:text-white'
@@ -103,7 +103,7 @@ export const EvoOperatingModeSelector: React.FC<EvoOperatingModeSelectorProps> =
           <button
             type="button"
             onClick={() => setMode('pericial')}
-            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all duration-200 flex items-center gap-2 cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all duration-200 flex items-center gap-2 cursor-pointer ${
               isPericial
                 ? 'bg-cyan-400 text-black shadow-[0_0_14px_rgba(34,211,238,0.4)]'
                 : 'text-zinc-400 hover:text-white'

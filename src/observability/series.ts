@@ -1,4 +1,4 @@
-import { EOE_SCHEMA_VERSION, EOE_LIMITS, METRICS, averageTimerMs, type ObservabilityFrame, type TelemetrySample, type MetricUnit } from '../../evo-agent/src/observabilityProtocol';
+import { EOE_SCHEMA_VERSION, EOE_LIMITS, METRICS, averageTimerMs, derivationMethodForMetric, derivationMatchesSample, metricProvenance, type DerivationEvidence, type ObservabilityFrame, type TelemetrySample, type MetricUnit } from '../../evo-agent/src/observabilityProtocol';
 export type { TelemetrySample, MetricUnit } from '../../evo-agent/src/observabilityProtocol';
 export interface RecordedFrame extends ObservabilityFrame { agentSessionId: string; receivedAtUtc: string; timestampKind: 'CAPTURE' | 'CAPTURE_ATTEMPT' }
 const utcTime = (value: unknown): number | null => typeof value === 'string' && /Z$/.test(value) && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
@@ -30,6 +30,19 @@ export function normalizeFrame(input: unknown, sessionId: string, expectedInterv
     const finite = typeof s.value === 'number' && Number.isFinite(s.value) && s.value >= 0 && (d.unit !== '%' || s.metricId === 'agent.cpu' || s.value <= 100);
     if (s.value !== null && !finite) error = 'INVALID_METRIC_VALUE';
     let evidence: TelemetrySample['counterEvidence'];
+    let derivationEvidence: DerivationEvidence | undefined;
+    const derivationMethod = derivationMethodForMetric(s.metricId);
+    const rawProvenance = metricProvenance(s.metricId);
+    const expectedProvenance: NonNullable<TelemetrySample['provenance']> = rawProvenance === 'SYSTEM_REPORTED' ? 'AGENT_REPORTED' : rawProvenance;
+    if (s.value !== null && finite && s.validity === 'VALID' && s.provenance !== undefined && s.provenance !== expectedProvenance) error = 'PROVENANCE_MISMATCH';
+    if (derivationMethod && s.value !== null && finite) {
+      if (!s.derivationEvidence) error = 'DERIVATION_EVIDENCE_MISSING';
+      else {
+        const checked = derivationMatchesSample(s);
+        if (!checked.valid) error = 'DERIVATION_EVIDENCE_MISMATCH';
+        else derivationEvidence = s.derivationEvidence;
+      }
+    }
     if (['disk.readLatency', 'disk.writeLatency'].includes(s.metricId) && s.value !== null) {
       const e = s.counterEvidence;
       if (e && ['startTicks', 'endTicks', 'startBase', 'endBase', 'frequencyHz'].every(k => typeof e[k] === 'string' && /^\d{1,24}$/.test(e[k]))) {
@@ -41,23 +54,53 @@ export function normalizeFrame(input: unknown, sessionId: string, expectedInterv
     if (stale) error = 'STALE_CAPTURE';
     const valid = s.validity === 'VALID' && finite && !error && s.lost === false;
     return {
-      ...(evidence ? { counterEvidence: evidence } : {}), sessionId, metricId: s.metricId, timestampUtc: sampleAt === null ? new Date(stamp).toISOString() : new Date(sampleAt).toISOString(),
+      ...(evidence ? { counterEvidence: evidence } : {}), ...(derivationEvidence ? { derivationEvidence } : {}), sessionId, metricId: s.metricId, timestampUtc: sampleAt === null ? new Date(stamp).toISOString() : new Date(sampleAt).toISOString(),
       value: valid ? s.value : null, unit: d.unit, source: error === 'UNVERIFIED_SOURCE' ? 'UNKNOWN' : d.source,
       sampleIntervalMs: Number.isFinite(s.sampleIntervalMs) && s.sampleIntervalMs > 0 ? s.sampleIntervalMs : expectedIntervalMs,
+      provenance: valid ? expectedProvenance : 'UNKNOWN',
       validity: valid ? 'VALID' : s.validity === 'WARMUP' && !stale ? 'WARMUP' : error ? 'ERROR' : 'UNKNOWN',
       captureError: valid ? null : error || 'COUNTER_UNAVAILABLE', lost: s.lost === true || stale,
       late: s.late === true || stale || receivedAt - (sampleAt ?? stamp) > expectedIntervalMs * 1.5,
       agentVersion: raw.agentVersion, schemaVersion: EOE_SCHEMA_VERSION,
     };
   });
-  for (const [metricId, d] of Object.entries(METRICS)) if (!seen.has(metricId)) samples.push({ sessionId, metricId, timestampUtc: new Date(stamp).toISOString(), value: null, unit: d.unit, source: 'UNKNOWN', sampleIntervalMs: expectedIntervalMs, validity: 'UNKNOWN', captureError: 'METRIC_NOT_PROVIDED', lost: false, late: stale, agentVersion: raw.agentVersion, schemaVersion: EOE_SCHEMA_VERSION });
-  const validProcesses = !stale && Array.isArray(raw.processes) ? raw.processes.slice(0, 10).filter((p: any) => Number.isInteger(p?.pid) && p.pid > 0 && typeof p.name === 'string').map((p: any) => ({ pid: p.pid, name: p.name.slice(0, 120), cpuPercent: typeof p.cpuPercent === 'number' && Number.isFinite(p.cpuPercent) && p.cpuPercent >= 0 ? p.cpuPercent : null, workingSetBytes: typeof p.workingSetBytes === 'number' && Number.isFinite(p.workingSetBytes) && p.workingSetBytes >= 0 ? p.workingSetBytes : null })) : [];
-  return { schemaVersion: EOE_SCHEMA_VERSION, agentVersion: raw.agentVersion, agentSessionId: raw.sessionId, timestampKind: 'CAPTURE', sessionId, sequence: raw.sequence, timestampUtc: new Date(stamp).toISOString(), receivedAtUtc: new Date(receivedAt).toISOString(), platform: raw.platform, samples, processes: validProcesses, processError: stale ? 'STALE_CAPTURE' : typeof raw.processError === 'string' ? raw.processError.slice(0, 240) : validProcesses.length ? null : 'PROCESS_COUNTER_UNAVAILABLE' };
+  for (const [metricId, d] of Object.entries(METRICS)) if (!seen.has(metricId)) samples.push({ sessionId, metricId, timestampUtc: new Date(stamp).toISOString(), value: null, unit: d.unit, source: 'UNKNOWN', sampleIntervalMs: expectedIntervalMs, validity: 'UNKNOWN', captureError: 'METRIC_NOT_PROVIDED', provenance: 'UNKNOWN', lost: false, late: stale, agentVersion: raw.agentVersion, schemaVersion: EOE_SCHEMA_VERSION });
+  const byMetric = new Map(samples.map(sample => [sample.metricId, sample]));
+  const validValue = (id: string) => {
+    const sample = byMetric.get(id);
+    return sample?.validity === 'VALID' && !sample.lost && sample.value !== null ? sample.value : null;
+  };
+  const invalidateDerivation = (id: string, reason: string) => {
+    const sample = byMetric.get(id);
+    if (!sample || sample.validity !== 'VALID') return;
+    sample.value = null; sample.validity = 'ERROR'; sample.captureError = reason; sample.provenance = 'UNKNOWN';
+    sample.derivationEvidence = undefined;
+  };
+  if (byMetric.get('memory.used')?.validity === 'VALID') {
+    const total = validValue('memory.physical'), available = validValue('memory.available');
+    const evidenceInputs = byMetric.get('memory.used')!.derivationEvidence?.inputs || [];
+    if (total === null || available === null) invalidateDerivation('memory.used', 'DERIVATION_FRAME_INPUT_UNAVAILABLE');
+    else if (evidenceInputs.find(i => i.id === 'totalBytes')?.value !== total || evidenceInputs.find(i => i.id === 'availableBytes')?.value !== available) invalidateDerivation('memory.used', 'DERIVATION_FRAME_INPUT_MISMATCH');
+  }
+  if (byMetric.get('memory.pressure')?.validity === 'VALID') {
+    const total = validValue('memory.physical'), used = validValue('memory.used');
+    const evidenceInputs = byMetric.get('memory.pressure')!.derivationEvidence?.inputs || [];
+    if (total === null || used === null) invalidateDerivation('memory.pressure', 'DERIVATION_FRAME_INPUT_UNAVAILABLE');
+    else if (evidenceInputs.find(i => i.id === 'totalBytes')?.value !== total || evidenceInputs.find(i => i.id === 'usedBytes')?.value !== used) invalidateDerivation('memory.pressure', 'DERIVATION_FRAME_INPUT_MISMATCH');
+  }
+  const seenPids = new Set<number>();
+  let duplicatePid = false;
+  const validProcesses = !stale && Array.isArray(raw.processes) ? raw.processes.slice(0, 10).filter((p: any) => {
+    if (!Number.isInteger(p?.pid) || p.pid <= 0 || typeof p.name !== 'string') return false;
+    if (seenPids.has(p.pid)) { duplicatePid = true; return false; }
+    seenPids.add(p.pid); return true;
+  }).map((p: any) => ({ pid: p.pid, name: p.name.slice(0, 120), cpuPercent: typeof p.cpuPercent === 'number' && Number.isFinite(p.cpuPercent) && p.cpuPercent >= 0 ? p.cpuPercent : null, workingSetBytes: typeof p.workingSetBytes === 'number' && Number.isFinite(p.workingSetBytes) && p.workingSetBytes >= 0 ? p.workingSetBytes : null })) : [];
+  return { schemaVersion: EOE_SCHEMA_VERSION, agentVersion: raw.agentVersion, agentSessionId: raw.sessionId, timestampKind: 'CAPTURE', sessionId, sequence: raw.sequence, timestampUtc: new Date(stamp).toISOString(), receivedAtUtc: new Date(receivedAt).toISOString(), platform: raw.platform, samples, processes: validProcesses, processTotalCount: Number.isSafeInteger(raw.processTotalCount) && raw.processTotalCount >= 0 ? raw.processTotalCount : null, processSelection: 'TOP_CPU_RAM_UNION', processError: stale ? 'STALE_CAPTURE' : duplicatePid ? 'DUPLICATE_PROCESS_PID' : typeof raw.processError === 'string' ? raw.processError.slice(0, 240) : validProcesses.length ? null : 'PROCESS_COUNTER_UNAVAILABLE' };
 }
 export function missingFrame(sessionId: string, error: string, intervalMs: number, at = Date.now()): RecordedFrame {
   const stamp = new Date(at).toISOString();
   return { schemaVersion: EOE_SCHEMA_VERSION, agentVersion: 'UNKNOWN', sessionId, agentSessionId: 'UNKNOWN', timestampKind: 'CAPTURE_ATTEMPT', sequence: 0, timestampUtc: stamp, receivedAtUtc: stamp, platform: 'UNKNOWN', processes: [], processError: error,
-    samples: Object.entries(METRICS).map(([metricId, d]) => ({ sessionId, metricId, timestampUtc: stamp, value: null, unit: d.unit, source: 'UNKNOWN', sampleIntervalMs: intervalMs, validity: 'ERROR', captureError: error, lost: true, late: false, agentVersion: 'UNKNOWN', schemaVersion: EOE_SCHEMA_VERSION })) };
+    samples: Object.entries(METRICS).map(([metricId, d]) => ({ sessionId, metricId, timestampUtc: stamp, value: null, unit: d.unit, source: 'UNKNOWN', sampleIntervalMs: intervalMs, provenance: 'UNKNOWN', validity: 'ERROR', captureError: error, lost: true, late: false, agentVersion: 'UNKNOWN', schemaVersion: EOE_SCHEMA_VERSION })) };
 }
 export function statistics(samples: TelemetrySample[]) {
   const values = samples.filter(s => s.validity === 'VALID' && !s.lost && s.value !== null && Number.isFinite(s.value)).map(s => s.value!).sort((a, b) => a - b);
@@ -82,7 +125,7 @@ export class BoundedSeries {
 }
 /** CSV uses explicit columns and guards spreadsheet formulas in every string field. */
 export function exportCsv(frames: RecordedFrame[]): string {
-  const columns: (keyof TelemetrySample)[] = ['sessionId', 'metricId', 'timestampUtc', 'value', 'unit', 'source', 'sampleIntervalMs', 'validity', 'captureError', 'lost', 'late', 'agentVersion', 'schemaVersion', 'counterEvidence'];
+  const columns: (keyof TelemetrySample)[] = ['sessionId', 'metricId', 'timestampUtc', 'value', 'unit', 'source', 'sampleIntervalMs', 'provenance', 'validity', 'captureError', 'lost', 'late', 'agentVersion', 'schemaVersion', 'counterEvidence', 'derivationEvidence'];
   const cell = (v: unknown) => { const text = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return '"' + (/^[\s]*[=+\-@]/.test(text) ? "'" : '') + text.replace(/"/g, '""') + '"'; };
   return [columns.join(','), ...frames.flatMap(f => f.samples.map(s => columns.map(k => cell(s[k])).join(',')))].join('\r\n');
 }

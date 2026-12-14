@@ -5,9 +5,10 @@ import { GameForgeStudio } from '../game-forge/GameForgeStudio';
 
 interface Tomo12MasterPageProps {
   onBack?: () => void;
+  initialChapterId?: string;
 }
 
-export const Tomo12MasterPage: React.FC<Tomo12MasterPageProps> = ({ onBack }) => {
+export const Tomo12MasterPage: React.FC<Tomo12MasterPageProps> = ({ onBack, initialChapterId }) => {
   const [showStudio, setShowStudio] = useState(false);
 
   return (
@@ -21,6 +22,7 @@ export const Tomo12MasterPage: React.FC<Tomo12MasterPageProps> = ({ onBack }) =>
         sources={TOMO_12_META.sources}
         themeColor={TOMO_12_META.themeColor}
         onBack={onBack}
+      initialChapterId={initialChapterId}
         customLabAction={{
           label: 'GAME FORGE STUDIO',
           onClick: () => setShowStudio(true),

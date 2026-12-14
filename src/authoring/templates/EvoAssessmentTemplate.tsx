@@ -25,6 +25,26 @@ export const EvoAssessmentTemplate: React.FC<EvoAssessmentTemplateProps> = ({ ch
     setIsSubmitted(false);
   };
 
+  if (check.checkType === 'EXTERNAL_ASSESSMENT' && check.externalAssessment) {
+    const ref = check.externalAssessment;
+    return (
+      <div className="my-4 space-y-3 rounded-2xl border border-amber-500/30 bg-[#0b0e14] p-5 font-sans text-zinc-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+          <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-300">ASSESSMENT ENGINE · BANCO REFERENCIADO</span>
+          <span className="font-mono text-[10px] text-zinc-500">{check.id}</span>
+        </div>
+        <h4 className="text-sm font-bold text-white">{check.label}</h4>
+        <p className="text-xs leading-relaxed text-zinc-300">{check.explanation}</p>
+        <div className="grid gap-2 font-mono text-[11px] text-zinc-400 sm:grid-cols-3">
+          <span>Banco: <strong className="text-amber-300">{ref.examBankId}</strong></span>
+          <span>Mínimo: <strong className="text-amber-300">{ref.passingScorePercent}%</strong></span>
+          <span>Alcance: <strong className="text-amber-300">{ref.scope}</strong></span>
+        </div>
+        <p className="text-[11px] text-zinc-500">Esta plantilla no copia ni califica preguntas. El intento se inicia desde EVO Education o el lector del tomo.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="p-5 rounded-2xl bg-[#0b0e14] border border-amber-500/30 space-y-4 text-zinc-100 font-sans my-4 shadow-xl">
       {/* Header */}

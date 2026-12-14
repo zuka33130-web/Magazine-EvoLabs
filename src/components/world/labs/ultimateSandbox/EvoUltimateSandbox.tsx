@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import JSZip from 'jszip';
 import { UserHardwarePassport } from '../../../../types';
+import { EVO_HARDWARE_PASSPORT_UPDATED_EVENT, loadPreferredHardwarePassport } from '../../../../services/hardwareRecordStorage';
 import {
   Cpu,
   Monitor,
@@ -391,7 +392,7 @@ export const PSU_OPTIONS: PsuOption[] = [
     rating: '80+ White / Genérica',
     priceUsd: 35,
     label: '400 Watts',
-    desc: 'Apta solo para componentes de muy bajo consumo.',
+    desc: 'Preset didáctico de 400 W; calidad, riel +12 V y protecciones del modelo real: UNKNOWN.',
   },
   {
     id: 'psu-600w',
@@ -399,7 +400,7 @@ export const PSU_OPTIONS: PsuOption[] = [
     rating: '80+ Bronze',
     priceUsd: 65,
     label: '600 Watts Bronze',
-    desc: 'Equilibrio perfecto para configuraciones de gama media.',
+    desc: 'Preset didáctico de 600 W; 80+ Bronze describe eficiencia en ensayo, no calidad eléctrica ni garantía de compatibilidad.',
   },
   {
     id: 'psu-850w',
@@ -407,7 +408,7 @@ export const PSU_OPTIONS: PsuOption[] = [
     rating: '80+ Gold ATX 3.0',
     priceUsd: 130,
     label: '850 Watts Gold',
-    desc: 'Potencia limpia y sobrada para componentes de gama alta.',
+    desc: 'Preset didáctico ATX 3.0 de 850 W; verificá fabricante, conectores y transitorios para una build física.',
   },
   {
     id: 'psu-1200w',
@@ -415,7 +416,7 @@ export const PSU_OPTIONS: PsuOption[] = [
     rating: '80+ Platinum',
     priceUsd: 220,
     label: '1200 Watts Platinum',
-    desc: 'Respaldo absoluto para GPUs 4K extremas y procesadores desbloqueados.',
+    desc: 'Preset didáctico de 1200 W; 80+ Platinum no acredita por sí solo raíl +12 V, ripple ni margen transitorio.',
   },
 ];
 
@@ -489,22 +490,22 @@ const DIDACTIC_EXPLANATIONS: Record<string, { title: string; analogy: string; de
   bottleneck: {
     title: '¿Qué es el Cuello de Botella (Bottleneck)?',
     analogy: '🍾 Es como ponerle el motor de una Ferrari a una bicicleta.',
-    detail: 'Ocurre cuando una parte es demasiado lenta para seguirle el ritmo a otra. Si tu CPU está al 98% y la GPU al 40%, la gráfica está durmiendo esperando órdenes.',
+    detail: 'Es una hipótesis sobre qué recurso limita una carga concreta. CPU al 98% y GPU al 40% puede ser una pista en ese escenario, pero hay que descartar límites de FPS, esperas, API y medición antes de atribuir causa.',
   },
   storage_io: {
     title: '¿Qué es la Saturación de I/O de Disco?',
     analogy: '📦 Es un camión de mudanzas que no da abasto.',
-    detail: 'Los juegos modernos cargan gigabytes de texturas en tiempo real. Un disco mecánico HDD tarda tanto en responder que el juego se congela mientras espera que los modelos 3D aparezcan.',
+    detail: 'Un almacenamiento lento puede aumentar cargas o frametimes cuando el juego espera datos por streaming; el efecto depende del motor, caché y escena, no es un congelamiento universal.',
   },
   opp_power: {
     title: '¿Qué es la Protección OPP de la Fuente?',
     analogy: '⚡ Es la llave térmica de tu casa.',
-    detail: 'Si tus componentes intentan chupar más electricidad de la que la fuente puede entregar, la fuente corta la corriente en seco para evitar incendiarse.',
+    detail: 'OPP/OCP son protecciones cuyo umbral y respuesta dependen del diseño. Una suma de TDP/TGP o watts de catálogo no predice su disparo: hacen falta el modelo exacto, el raíl de 12 V, los transitorios y mediciones instrumentadas.',
   },
   thermal_throttling: {
     title: '¿Qué es el Thermal Throttling?',
     analogy: '🔥 Es un atleta que baja el ritmo para no desmayarse de calor.',
-    detail: 'Al superar los 95°C por pasta térmica seca o polvo, el silicio reduce su velocidad a la mitad para no quemarse, causando caídas brutales de rendimiento.',
+    detail: 'Al alcanzar un límite térmico o de potencia específico del modelo, el firmware puede reducir clock/voltaje. El umbral y la magnitud varían; una temperatura alta no demuestra pasta seca, polvo ni daño inminente.',
   },
   roi_fps: {
     title: '¿Cómo se calcula el Retorno de Inversión ($ por FPS)?',
@@ -525,7 +526,7 @@ export interface SystemAnalysisInput {
   activeProcesses: string[];
   gameType: 'esports' | 'aaa';
   resolution: '1080p' | '1440p' | '4k';
-  degradationMonths: number;
+  coolingStressPct: number;
   xmpEnabled?: boolean;
   casLatency?: number;
   cpuUndervoltMv?: number;
@@ -549,171 +550,79 @@ export interface EvoMaxDiagnosticOutput {
 // ============================================================================
 // TELEMETRY DETECTOR HELPER
 // ============================================================================
-export function detectHardwareFromTelemetry(passport?: UserHardwarePassport | null): {
-  cpuId: string;
-  gpuId: string;
-  ramId: string;
-  storageId: string;
-  psuId: string;
+export interface SandboxHardwareMatch {
+  cpuId: string | null;
+  gpuId: string | null;
+  ramId: string | null;
+  storageId: string | null;
+  psuId: string | null;
   isDetected: boolean;
-  isIgpu: boolean;
-  detectedGpuName: string;
-  detectedCpuName: string;
-  detectedRamGb: number;
-} {
-  let rawPassport = passport;
-  let rawJson: any = null;
+  recordOrigin: 'PHYSICAL_AGENT' | 'USER_RECORD' | 'NONE';
+  isIgpu: boolean | null;
+  detectedGpuName: string | null;
+  detectedCpuName: string | null;
+  detectedRamGb: number | null;
+}
 
-  if (!rawPassport) {
-    try {
-      const saved = localStorage.getItem('evo_c01_specs');
-      if (saved) rawPassport = JSON.parse(saved);
-    } catch {}
-  }
+function hasExactModelToken(input: string, pattern: RegExp): boolean {
+  return pattern.test(input.replace(/\(R\)|\(TM\)|®|™/gi, ' ').replace(/[^A-Z0-9]+/gi, ' ').replace(/\s+/g, ' ').trim());
+}
 
-  try {
-    const rawAuto = localStorage.getItem('evo_autodetected_hardware');
-    if (rawAuto) rawJson = JSON.parse(rawAuto);
-  } catch {}
+/** Exact model matching only. An unmatched catalog model remains null, never another SKU. */
+export function detectHardwareFromTelemetry(passport?: UserHardwarePassport | null): SandboxHardwareMatch {
+  const record = passport ?? loadPreferredHardwarePassport();
+  const cpuName = String(record?.cpuModel || '').trim() || null;
+  const gpuName = String(record?.gpuModel || '').trim() || null;
+  const ramGb = record?.ramTotalGB ?? record?.ramCapacityGb ?? record?.ramSizeGb ?? null;
+  const cpu = cpuName?.toUpperCase() || '';
+  const gpu = gpuName?.toUpperCase() || '';
 
-  const gpuName = (rawPassport?.gpuModel || rawJson?.GPU || '').toUpperCase();
-  const cpuName = (rawPassport?.cpuModel || rawJson?.CPU || '').toUpperCase();
-  const ramGb = Number(rawPassport?.ramSizeGb || rawPassport?.ramCapacityGb || rawJson?.RAM_GB || 0);
-  const vramGb = Number(
-    rawPassport?.vramGb !== undefined
-      ? rawPassport.vramGb
-      : rawJson?.VRAM_GB !== undefined
-      ? rawJson.VRAM_GB
-      : 8
-  );
-
-  const isDetected = Boolean(gpuName || cpuName || ramGb > 0);
-
-  // REGLA DE DETECCIÓN: Si el string de la GPU global incluye "UHD" o "Radeon Graphics" o "Intel HD" o "Iris" o "Vega",
-  // o si la VRAM_GB detectada es <= 2, fuerza el selector de GPU del simulador al valor "Gráfica Integrada (iGPU)"
-  const isVega = gpuName.includes('VEGA') || (cpuName.includes('5600G') && !gpuName.includes('RTX') && !gpuName.includes('GTX'));
-  const isIgpu =
-    isVega ||
-    gpuName.includes('UHD') ||
-    gpuName.includes('RADEON GRAPHICS') ||
-    gpuName.includes('INTEL HD') ||
-    gpuName.includes('IRIS') ||
-    gpuName.includes('INTEGRATED') ||
-    (vramGb <= 2 &&
-      !gpuName.includes('GTX') &&
-      !gpuName.includes('RTX') &&
-      !gpuName.includes('RX 6') &&
-      !gpuName.includes('RX 7') &&
-      !gpuName.includes('RX 5')) ||
-    vramGb === 0;
-
-  let gpuId = 'gpu-rtx-4060';
-  if (isIgpu && isDetected) {
-    gpuId = isVega ? 'gpu-igpu-vega' : 'gpu-igpu-intel';
-  } else if (gpuName.includes('4090') || gpuName.includes('7900') || vramGb >= 20) {
-    gpuId = 'gpu-rtx-4090';
-  } else if (
-    gpuName.includes('4070') ||
-    gpuName.includes('4080') ||
-    gpuName.includes('7800') ||
-    gpuName.includes('3080') ||
-    vramGb >= 16
-  ) {
-    gpuId = 'gpu-rtx-4070ti-super';
-  } else if (
-    gpuName.includes('3060') ||
-    (vramGb >= 10 && vramGb < 16)
-  ) {
-    gpuId = 'gpu-rtx-3060';
-  } else if (
-    gpuName.includes('4060') ||
-    gpuName.includes('6600') ||
-    gpuName.includes('2060') ||
-    vramGb >= 6
-  ) {
-    gpuId = 'gpu-rtx-4060';
-  } else if (
-    gpuName.includes('1650') ||
-    gpuName.includes('6400') ||
-    gpuName.includes('1050') ||
-    gpuName.includes('580') ||
-    vramGb >= 3
-  ) {
-    gpuId = 'gpu-gtx-1650';
-  } else if (isDetected) {
-    gpuId = isVega ? 'gpu-igpu-vega' : 'gpu-igpu-intel';
-  }
-
-  // CPU Detection:
-  let cpuId = 'cpu-i5-13400';
-  if (
-    cpuName.includes('N100') ||
-    cpuName.includes('N95') ||
-    cpuName.includes('CELERON') ||
-    cpuName.includes('PENTIUM') ||
-    cpuName.includes('ATHLON')
-  ) {
-    cpuId = 'cpu-n100';
-  } else if (cpuName.includes('1220P') || cpuName.includes('I3') || cpuName.includes('RYZEN 3')) {
-    cpuId = 'cpu-i3-1220p';
-  } else if (cpuName.includes('5600G')) {
-    cpuId = 'cpu-ryzen-5600g';
-  } else if (
-    cpuName.includes('7950') ||
-    cpuName.includes('I9') ||
-    cpuName.includes('14900') ||
-    cpuName.includes('13900')
-  ) {
-    cpuId = 'cpu-ryzen-7950x3d';
-  } else if (cpuName.includes('7800X3D') || cpuName.includes('X3D')) {
-    cpuId = 'cpu-ryzen-7800x3d';
-  } else if (
-    cpuName.includes('13700') ||
-    cpuName.includes('14700') ||
-    cpuName.includes('I7') ||
-    cpuName.includes('RYZEN 7')
-  ) {
-    cpuId = 'cpu-i7-13700k';
-  } else if (
-    cpuName.includes('13400') ||
-    cpuName.includes('12400') ||
-    cpuName.includes('5600') ||
-    cpuName.includes('I5') ||
-    cpuName.includes('RYZEN 5') ||
-    cpuName.includes('ULTRA 5')
-  ) {
-    cpuId = 'cpu-i5-13400';
-  }
-
-  // RAM Detection:
-  let ramId = 'ram-16gb-dual';
-  if (ramGb > 0 && ramGb <= 8) {
-    ramId = 'ram-8gb-single';
-  } else if (ramGb > 24) {
-    ramId = 'ram-32gb-dual';
-  } else if (ramGb > 8) {
-    ramId = 'ram-16gb-dual';
-  }
-
-  // PSU Detection:
-  let psuId = 'psu-600w';
-  if (isIgpu) {
-    psuId = 'psu-400w';
-  } else if (gpuId === 'gpu-rtx-4090' || cpuId === 'cpu-ryzen-7950x3d' || cpuId === 'cpu-i7-13700k') {
-    psuId = 'psu-850w';
-  }
-
+  const cpuMatchers: Array<[string, RegExp]> = [
+    ['cpu-n100', /\bINTEL\b.*\bN100\b/i],
+    ['cpu-i3-1220p', /\bINTEL\b.*\b(?:I3[ -]?)?1220P\b/i],
+    ['cpu-ryzen-5600g', /\b(?:AMD\s+)?RYZEN\s+5\s+5600G\b/i],
+    ['cpu-i5-13400', /\bINTEL\b.*\b(?:I5[ -]?)?13400\b/i],
+    ['cpu-i7-13700k', /\bINTEL\b.*\b(?:I7[ -]?)?13700K\b/i],
+    ['cpu-ryzen-7800x3d', /\b(?:AMD\s+)?RYZEN\s+7\s+7800X3D\b/i],
+    ['cpu-ryzen-7950x3d', /\b(?:AMD\s+)?RYZEN\s+9\s+7950X3D\b/i],
+  ];
+  const gpuMatchers: Array<[string, RegExp]> = [
+    ['gpu-igpu-vega', /\b(?:AMD\s+)?RADEON\b.*\bVEGA\s*7\b/i],
+    ['gpu-igpu-intel', /\bINTEL\b.*\bUHD\s+GRAPHICS\b/i],
+    ['gpu-gtx-1650', /\b(?:NVIDIA\s+)?(?:GEFORCE\s+)?GTX\s+1650\b(?!\s*(?:SUPER|TI))/i],
+    ['gpu-rtx-3060', /\b(?:NVIDIA\s+)?(?:GEFORCE\s+)?RTX\s+3060\b(?!\s*TI)/i],
+    ['gpu-rtx-4060', /\b(?:NVIDIA\s+)?(?:GEFORCE\s+)?RTX\s+4060\b(?!\s*TI)/i],
+    ['gpu-rtx-4070ti-super', /\b(?:NVIDIA\s+)?(?:GEFORCE\s+)?RTX\s+4070\s+TI\s+SUPER\b/i],
+    ['gpu-rtx-4090', /\b(?:NVIDIA\s+)?(?:GEFORCE\s+)?RTX\s+4090\b/i],
+  ];
+  const cpuId = cpuMatchers.find(([, pattern]) => hasExactModelToken(cpu, pattern))?.[0] ?? null;
+  const matchedGpuId = gpuMatchers.find(([, pattern]) => hasExactModelToken(gpu, pattern))?.[0] ?? null;
+  const reportedVram = record?.gpuVramGB ?? record?.vramGb;
+  const matchedGpuOption = GPU_OPTIONS.find(option => option.id === matchedGpuId);
+  const gpuId = matchedGpuOption && typeof reportedVram === 'number' && !matchedGpuOption.isIgpu && matchedGpuOption.vramGb !== reportedVram
+    ? null
+    : matchedGpuId;
+  const ramSpeed = record?.ramConfiguredClockMhz ?? record?.ramSpeedMhz;
+  const channels = record?.ramChannels;
+  const ramId = ramGb === 16 && channels === 2 && ramSpeed === 3200
+    ? 'ram-16gb-dual'
+    : ramGb === 32 && channels === 2 && ramSpeed === 6000
+      ? 'ram-32gb-dual'
+      : ramGb === 8 && channels === 1 && ramSpeed === 2666
+        ? 'ram-8gb-single'
+        : null;
+  const storageId = record?.storageType === 'HDD' ? 'storage-hdd'
+    : record?.storageType === 'SATA SSD' ? 'storage-sata-ssd'
+      : null; // "NVMe M.2" does not prove PCIe generation.
+  const isIgpu = gpuId === 'gpu-igpu-intel' || gpuId === 'gpu-igpu-vega' ? true : gpuId ? false : null;
   return {
-    cpuId,
-    gpuId,
-    ramId,
-    storageId: 'storage-nvme-gen4',
-    psuId,
-    isDetected,
+    cpuId, gpuId, ramId, storageId, psuId: null, // PSU cannot be inferred from CPU/GPU SKU.
+    isDetected: record?.recordOrigin === 'PHYSICAL_AGENT' && record.isVerified === true,
+    recordOrigin: record?.recordOrigin === 'PHYSICAL_AGENT' ? 'PHYSICAL_AGENT' : record ? 'USER_RECORD' : 'NONE',
     isIgpu,
-    detectedGpuName: rawPassport?.gpuModel || rawJson?.GPU || (isVega ? 'AMD Radeon Vega 7' : 'Intel UHD Graphics'),
-    detectedCpuName: rawPassport?.cpuModel || rawJson?.CPU || 'CPU Detectada',
-    detectedRamGb: ramGb || 16,
+    detectedGpuName: gpuName,
+    detectedCpuName: cpuName,
+    detectedRamGb: typeof ramGb === 'number' && Number.isFinite(ramGb) && ramGb > 0 ? ramGb : null,
   };
 }
 
@@ -727,7 +636,7 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     activeProcesses,
     gameType,
     resolution,
-    degradationMonths,
+    coolingStressPct,
     xmpEnabled = true,
     casLatency = 36,
     cpuUndervoltMv = 0,
@@ -736,22 +645,22 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     networkType = 'fiber_ethernet',
   } = input;
 
-  // 1. EVALUAR ENERGÍA (OPP/OCP)
+  // 1. Razón aritmética didáctica; NO dimensiona PSU ni predice OPP/apagados.
   const totalWattsDemanded = cpu.powerWatts + gpu.powerWatts + 55;
-  const isPowerExceeded = totalWattsDemanded > psu.watts;
+  const isNominalBudgetExceeded = totalWattsDemanded > psu.watts;
 
-  if (isPowerExceeded) {
+  if (isNominalBudgetExceeded) {
     return {
-      status: 'CRITICAL',
-      severityLevel: 10,
-      title: '¡APAGÓN POR FUENTE (OPP)!',
+      status: 'WARNING',
+      severityLevel: 5,
+      title: 'SIMULATED: SUMA NOMINAL SUPERA EL PRESET PSU',
       message:
-        '¡APAGÓN POR FUENTE (OPP)! Tu sistema exige más energía de la que la fuente puede entregar. Cambiar el procesador o la gráfica aquí quemará los componentes. Actualiza la fuente de poder inmediatamente.',
-      recommendation: `Instalá una fuente de al menos ${totalWattsDemanded + 150}W Gold ATX 3.0 para evitar daños irreversibles en el silicio.`,
+        'La suma de referencias de catálogo de este escenario supera los watts nominales del preset elegido. Es una alerta aritmética del modelo, no consumo medido ni evidencia de OPP, apagado o daño.',
+      recommendation: 'Para continuar este ejercicio virtual, elegí un preset con nominal mayor a la suma mostrada. Dimensionar una PSU física queda UNKNOWN sin modelo exacto, riel +12 V, conectores, curva de eficiencia y requisitos transitorios del fabricante.',
       targetComponent: 'psu',
-      quickFixActionText: 'Instalar Fuente 850W Gold',
-      logSummary: `[OPP CRASH] Demanda: ${totalWattsDemanded}W > Capacidad: ${psu.watts}W. Protección OPP activada.`,
-      impactScore: '100% Pérdida de Sistema (Blackout)',
+      quickFixActionText: 'Probar preset PSU 850 W (sólo UI)',
+      logSummary: `[PRESUPUESTO SIMULATED] Suma de referencias ${totalWattsDemanded} W > preset ${psu.watts} W. OPP/apagado real: UNKNOWN.`,
+      impactScore: 'Sin predicción de apagado ni pérdida porcentual real',
     };
   }
 
@@ -771,26 +680,26 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     }
   });
 
-  // Degradation thermal calculation (with undervolt discount)
-  const undervoltDiscountC = Math.round(Math.abs(cpuUndervoltMv) * 0.25);
-  const dustTemp = +(degradationMonths * 0.28).toFixed(1);
-  const thermalMultiplier = 1 + (degradationMonths / 60) * 0.45;
+  // Escenario térmico SIMULATED: penalización explícita, sin inferir meses ni estado de pasta.
+  const undervoltDiscountC = cpuUndervoltMv < 0 ? Math.round(Math.abs(cpuUndervoltMv) * 0.25) : 0;
+  const dustTemp = +(coolingStressPct * 0.168).toFixed(1);
+  const thermalMultiplier = 1 + (coolingStressPct / 100) * 0.45;
   const estimatedCpuTemp = Math.max(35, Math.round((40 + 44) * thermalMultiplier + dustTemp - undervoltDiscountC));
-  const isThermalThrottling = (degradationMonths >= 36 && cpuUndervoltMv > -20) || estimatedCpuTemp >= 95;
+  const isThermalThrottling = estimatedCpuTemp >= 95;
 
   // 2. EVALUAR DEGRADACIÓN TÉRMICA (THERMAL THROTTLING)
   if (isThermalThrottling) {
     return {
       status: 'THERMAL',
       severityLevel: 8,
-      title: 'ESTRANGULAMIENTO TÉRMICO (TjMax 95°C)',
+      title: 'UMBRAL TÉRMICO DEL ESCENARIO SIMULATED (95 °C)',
       message:
-        'Tu pasta térmica se cristalizó por el paso del tiempo y el disipador acumuló polvo. El procesador bajó su reloj a la mitad para no quemarse.',
-      recommendation: 'Hacé clic en [🛠️ Mantenimiento EVO] para limpiar y repastar o aplica Undervolt de -20mV/-30mV en el BIOS.',
+        'En el escenario térmico SIMULATED, el deslizador aplica una penalización didáctica de disipación. No representa meses, polvo medido ni estado de pasta; el clock/temperatura son salidas del modelo, no sensores del host.',
+      recommendation: 'Restablecé el escenario de refrigeración o probá el preset de undervolt sólo en la UI. En un PC físico, verificá sensores, montaje y flujo de aire; cualquier undervolt externo exige prueba de estabilidad.',
       targetComponent: 'maintenance',
-      quickFixActionText: 'Ejecutar Mantenimiento EVO',
-      logSummary: `[THERMAL THROTTLING] Tiempo: ${degradationMonths}m. Temp silicio: ${estimatedCpuTemp}°C > TjMax (95°C). Reloj recortado al 50%.`,
-      impactScore: '-50% Frecuencia de Reloj',
+      quickFixActionText: 'Restablecer escenario térmico (sólo UI)',
+      logSummary: `[THERMAL SIMULATED] Penalización ${coolingStressPct}/100 · temperatura modelada ${estimatedCpuTemp}°C ≥ umbral didáctico 95°C · clock del escenario reducido.`,
+      impactScore: 'Clock y FPS proyectados por el modelo; no medición del host',
     };
   }
 
@@ -808,14 +717,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 9,
-      title: 'SATURACIÓN DE RAM (PAGINACIÓN / SWAP)',
+      title: 'SIMULATED: DEMANDA DE RAM SUPERA EL PRESET',
       message:
-        'Saturación de RAM. El sistema está usando el disco como memoria (Paginación). Los micro-tirones no son culpa del procesador ni de la placa de video. Añade más RAM para resolver el cuello de botella.',
-      recommendation: 'Instalá 16 GB o 32 GB en Dual Channel. Notarás cómo el 1% Low salta de 4 FPS a más de 60 FPS al instante.',
+        'La demanda estimada del escenario supera la capacidad del preset RAM y el modelo aplica una penalización de paging. Paginación real, causa de tirones y 1% low físico requieren medición; no quedan demostrados aquí.',
+      recommendation: 'Probá otro preset de capacidad/topología sólo en la UI. En hardware físico verificá commit, hard faults, working set y un A/B controlado; no hay salto de FPS garantizado.',
       targetComponent: 'ram',
-      quickFixActionText: 'Subir a 32GB Dual Channel',
-      logSummary: `[RAM SWAP THRASHING] Demanda: ${totalRamNeeded}GB > RAM Física: ${ram.sizeGb}GB. Paginación forzada a disco.`,
-      impactScore: '1% Low hundido a 4 FPS',
+      quickFixActionText: 'Probar preset 32 GB Dual (sólo UI)',
+      logSummary: `[RAM SIMULATED] Demanda del escenario ${totalRamNeeded} GB > preset ${ram.sizeGb} GB; paging físico UNKNOWN.`,
+      impactScore: 'Penalización proyectada por el modelo; 1% low físico UNKNOWN',
     };
   }
 
@@ -824,14 +733,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 8,
-      title: 'SOBRECARGA DE INTERRUPCIONES DPC (POLLING RATE 4000Hz+)',
+      title: 'SIMULATED: ESCENARIO DE POLLING ALTO + CPU DE ENTRADA',
       message:
-        'Sobrecarga de interrupciones DPC. El mouse enviando 4000Hz/8000Hz satura los hilos de un CPU de entrada, inyectando micro-tirones severos (DPC latency spike).',
-      recommendation: 'Baja el polling rate del mouse a 1000Hz o actualiza a un CPU con mayor conteo de núcleos e IPC.',
+        'El modelo asigna una penalización al combinar polling ≥4000 Hz con este preset CPU. No midió DPC ni demuestra saturación: el efecto real depende de controladora, driver, USB e ISR/DPC y exige ETW.',
+      recommendation: 'Compará 1000/4000/8000 Hz dentro del escenario. En un PC real, medí ETW y frametimes antes de atribuir DPC o cambiar hardware.',
       targetComponent: 'cpu',
-      quickFixActionText: 'Ajustar Polling Rate a 1000Hz',
-      logSummary: `[DPC STORM] Mouse a ${mousePollingRate}Hz consume ~20% CPU en interrupciones de kernel en ${cpu.name.split(' ')[0]}.`,
-      impactScore: 'Micro-tirones constantes & DPC Spikes',
+      quickFixActionText: 'Probar 1000 Hz en el escenario',
+      logSummary: `[INPUT SIMULATED] Polling ${mousePollingRate} Hz + ${cpu.name.split(' ')[0]}: penalización del modelo; CPU kernel/DPC físicos UNKNOWN.`,
+      impactScore: 'Salida condicionada del modelo; DPC físico UNKNOWN sin ETW',
     };
   }
 
@@ -840,14 +749,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 8,
-      title: 'CONGESTIÓN DE RED & BUFFERBLOAT (WI-FI 2.4GHz)',
+      title: 'SIMULATED: PRESET WI-FI 2,4 GHz CONGESTIONADO',
       message:
-        'Saturación de red y Bufferbloat detectados: 7.5% de pérdida de paquetes y picos de 240ms. Tus FPS son altos pero sufrirás "Rubberbanding" (teletransportación de enemigos).',
-      recommendation: 'Conecta por cable Ethernet directo (Cat 6) o usa una red Wi-Fi 6E de 5GHz/6GHz sin contienda de canal.',
+        'Este preset inyecta 7,5% de pérdida y jitter/picos sintéticos para estudiar su efecto. No son mediciones de tu red ni prueban bufferbloat o rubberbanding en un juego concreto.',
+      recommendation: 'Compará presets de red en la UI. En una red real medí pérdida y latencia en reposo/bajo carga antes de recomendar Ethernet, canal o Wi-Fi 6E.',
       targetComponent: 'maintenance',
-      quickFixActionText: 'Cambiar a Fibra Ethernet Directa',
-      logSummary: `[BUFFERBLOAT CHOKE] Wi-Fi 2.4GHz saturado. Jitter ±48ms, Packet Loss 7.5%, Ping Spikes a 240ms.`,
-      impactScore: 'Rubberbanding & 7.5% Packet Loss',
+      quickFixActionText: 'Probar preset Ethernet (sólo UI)',
+      logSummary: `[RED SIMULATED] Preset congestionado: jitter/pérdida/picos sintéticos; red física UNKNOWN.`,
+      impactScore: 'Parámetros sintéticos del escenario, no medición de red',
     };
   }
 
@@ -856,14 +765,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 7,
-      title: 'CUELLO DE BOTELLA DE MEMORIA (XMP/EXPO DESACTIVADO)',
+      title: 'SIMULATED: PERFIL DE MEMORIA BASE SELECCIONADO',
       message:
-        'Cuello de botella de memoria detectado. Tu RAM opera a velocidades JEDEC base. Activa XMP para liberar el IPC del procesador.',
-      recommendation: 'Activa el perfil XMP / EXPO en el BIOS virtual para elevar la frecuencia a su especificación de fábrica y ganar hasta +15% de 1% Low.',
+        'El escenario representa un perfil de memoria menos agresivo (CL${casLatency} declarado en UI). No lee SPD/BIOS, no demuestra cuello de botella ni atribuye latencia de caché L3.',
+      recommendation: 'Compará perfiles sólo en la UI. En hardware real, XMP/EXPO es overclocking condicionado a placa/IMC/kit: verificá soporte, estabilidad y A/B; no hay +15% garantizado.',
       targetComponent: 'ram',
-      quickFixActionText: 'Activar Perfil XMP/EXPO',
-      logSummary: `[ANÁLISIS PERICIAL PROFUNDO] RAM operando en velocidad base JEDEC CL${casLatency}. Latencia de caché L3 penalizada.`,
-      impactScore: '-15% en 1% Low & Frametime inestable',
+      quickFixActionText: 'Probar perfil XMP/EXPO virtual',
+      logSummary: `[RAM SIMULATED] Perfil base del escenario CL${casLatency}; SPD/BIOS y latencia L3 físicos UNKNOWN.`,
+      impactScore: 'Delta exclusivo del modelo; 1% low físico UNKNOWN',
     };
   }
 
@@ -873,14 +782,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 7,
-      title: 'SATURACIÓN DE I/O (DISCO RÍGIDO)',
+      title: 'SIMULATED: DEMANDA DE STREAMING SOBRE PRESET HDD',
       message:
-        'Cuello de botella de I/O. El disco está al 100% de tiempo de actividad intentando mover datos. Actualiza a un SSD NVMe PCIe antes de tocar la gráfica.',
-      recommendation: 'Cambiá a un SSD NVMe PCIe 4.0 con DirectStorage para cargar texturas y escenarios sin micro-parones.',
+        'El modelo combina HDD con alta demanda de I/O y aplica una penalización de streaming. No lee Active Time, cola ni latencia del disco físico ni ordena prioridades de upgrade.',
+      recommendation: 'Probá un preset SSD/NVMe en la UI. En el host medí latencia/cola y verificá que el juego use DirectStorage; NVMe no garantiza ausencia de tirones.',
       targetComponent: 'storage',
-      quickFixActionText: 'Instalar SSD NVMe PCIe 4.0',
-      logSummary: `[STORAGE I/O CHOKE] Ancho de banda HDD: ${storage.speedMbS} MB/s saturado al 100%. Tirones en streaming de texturas.`,
-      impactScore: 'Texturas invisibles & Micro-parones',
+      quickFixActionText: 'Probar preset NVMe (sólo UI)',
+      logSummary: `[STORAGE SIMULATED] Referencia secuencial ${storage.speedMbS} MB/s bajo carga virtual; utilización/latencia física UNKNOWN.`,
+      impactScore: 'Penalización de streaming proyectada, no observación del host',
     };
   }
 
@@ -889,15 +798,15 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 8,
-      title: 'CUELLO DE BOTELLA GRÁFICO (iGPU) // SATURACIÓN DE VRAM COMPARTIDA',
+      title: 'SIMULATED: LÍMITE GRÁFICO DEL PRESET iGPU',
       message:
-        'Cuello de botella en Gráfica Integrada (iGPU). Tu procesador tiene potencia de sobra, pero la GPU integrada no tiene VRAM dedicada y comparte el bus de la memoria RAM del sistema. Para jugar con mayor fluidez y estabilidad competitiva, añade una placa de video dedicada.',
+        'El preset iGPU comparte memoria del sistema y recibe un límite gráfico del modelo. No demuestra que la CPU tenga potencia de sobra ni fija un techo de FPS para otra iGPU, RAM o juego.',
       recommendation:
-        'Instalar una placa de video dedicada (como NVIDIA GeForce RTX 4060 o AMD Radeon RX) multiplicará los FPS y liberará hasta 2GB de RAM del sistema.',
+        'Compará con un preset dGPU sólo en la UI. El delta físico y la memoria asignada a iGPU dependen de juego, resolución, RAM y firmware.',
       targetComponent: 'gpu',
-      quickFixActionText: 'Instalar GPU Dedicada (RTX 4060)',
-      logSummary: `[iGPU BOTTLENECK] Gráfica integrada (${gpu.name}) sin VRAM dedicada. Comparte bus RAM (${ram.speedMhz} MT/s). Techo limitado a 70-95 FPS.`,
-      impactScore: 'Render limitado a 70-95 FPS con 1% Low de 30-45 FPS',
+      quickFixActionText: 'Probar preset RTX 4060 (sólo UI)',
+      logSummary: `[iGPU SIMULATED] ${gpu.name} + RAM ${ram.speedMhz} MT/s; FPS/1% low son proyección del preset, no techo físico.`,
+      impactScore: 'Rango didáctico del escenario, no benchmark medido',
     };
   }
 
@@ -906,14 +815,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 8,
-      title: 'SATURACIÓN DE VRAM (TEXTURAS DESBORDADAS)',
+      title: 'SIMULATED: DEMANDA DE VRAM SUPERA EL PRESET',
       message:
-        'Saturación de VRAM. Las texturas están desbordando hacia la RAM principal, hundiendo el bus PCIe. Baja la calidad de texturas o actualiza a una gráfica con más VRAM.',
-      recommendation: 'Bajá la resolución de texturas a Medio/Alto o actualizá a una GPU de 12GB/16GB GDDR6.',
+        'La demanda estimada supera la VRAM del preset y el modelo aplica penalización. La migración real a RAM y su efecto en PCIe/frametimes dependen del motor, driver y residencia de recursos.',
+      recommendation: 'Compará texturas/VRAM en el escenario. En hardware real capturá VRAM dedicada/compartida y frametimes antes de elegir upgrade.',
       targetComponent: 'gpu',
-      quickFixActionText: 'Subir a RTX 4070 Ti (16GB)',
-      logSummary: `[VRAM OVERFLOW] Demanda: ${totalVramNeeded}GB > VRAM GPU: ${gpu.vramGb}GB. Desborde a RAM vía bus PCIe.`,
-      impactScore: 'Frametime en serrucho errático',
+      quickFixActionText: 'Probar preset GPU 16 GB (sólo UI)',
+      logSummary: `[VRAM SIMULATED] Demanda ${totalVramNeeded} GB > preset ${gpu.vramGb} GB; residencia y saturación PCIe físicas UNKNOWN.`,
+      impactScore: 'Dispersión modelada del escenario; frametime físico UNKNOWN',
     };
   }
 
@@ -926,14 +835,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
     return {
       status: 'WARNING',
       severityLevel: 7,
-      title: 'CUELLO DE BOTELLA EN PROCESADOR (CPU)',
+      title: 'SIMULATED: HIPÓTESIS DE LÍMITE CPU DEL PRESET',
       message:
-        'Cuello de botella en Procesador. Tu placa de video está esperando instrucciones (durmiendo). Comprar una gráfica más potente será un desperdicio de dinero. Invierte en un CPU con mayor IPC o caché.',
-      recommendation: 'Actualizá a un Ryzen 5 5600X o un Ryzen 7 7800X3D para que tu placa gráfica rinda al 99%.',
+        'La heurística del escenario proyecta límite CPU para esta combinación/carga. Utilización baja de GPU por sí sola no lo prueba: hay que descartar cap de FPS, esperas del motor, API y medición.',
+      recommendation: 'Probá otro preset CPU en la UI y compará la hipótesis. Ningún preset garantiza 99% de GPU ni constituye recomendación de compra para tu host.',
       targetComponent: 'cpu',
-      quickFixActionText: 'Instalar Ryzen 7 7800X3D',
-      logSummary: `[CPU BOTTLENECK] CPU (${cpu.name.split(' ')[0]}) limita GPU (${gpu.name.split(' ')[0]}). GPU rinde a < 60%.`,
-      impactScore: 'GPU Subutilizada al 40-60%',
+      quickFixActionText: 'Probar preset 7800X3D (sólo UI)',
+      logSummary: `[CPU SIMULATED] ${cpu.name.split(' ')[0]} + ${gpu.name.split(' ')[0]}: límite proyectado por heurística; utilización física UNKNOWN.`,
+      impactScore: 'Utilización proyectada por el modelo, no sensor del host',
     };
   }
 
@@ -941,14 +850,14 @@ export function analyzeSystemStateConditional(input: SystemAnalysisInput): EvoMa
   return {
     status: 'OPTIMAL',
     severityLevel: 0,
-    title: 'SISTEMA EQUILIBRADO & EFICIENTE',
+    title: 'ESCENARIO BASE SIN ALERTAS DEL MODELO',
     message:
-      'Todos los componentes trabajan en armonía. La placa de video entrega el 98% de su capacidad sin que la CPU, la RAM o el disco la frenen.',
-    recommendation: 'Configuración ideal. Excelente relación costo/rendimiento sin cuellos de botella.',
+      'Los presets y reglas SIMULATED no superan los umbrales internos de este ejercicio. No es telemetría del host ni prueba ausencia de límites en otra carga, resolución o escena.',
+    recommendation: 'Sin acción requerida en la UI. Para un PC físico, definí una carga y compará A/B con PresentMon/sensores; eficiencia real y contención quedan UNKNOWN aquí.',
     targetComponent: 'none',
-    quickFixActionText: 'Optimización Completa',
-    logSummary: '[METROLOGY OK] Flujo de datos balanceado. Bus PCIe y memorias sin contienda.',
-    impactScore: 'Fluidez 100% Óptima',
+    quickFixActionText: 'Mantener escenario base',
+    logSummary: '[SIMULATED BASE] Umbrales internos no superados; contención PCIe/memoria física UNKNOWN.',
+    impactScore: 'Proyección del escenario; fluidez física UNKNOWN',
   };
 }
 
@@ -972,11 +881,11 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
   const [activeStep, setActiveStep] = useState<'assembler' | 'windows' | 'gaming'>(initialStep);
 
   // Hardware State initialized directly from telemetry
-  const [selectedCpuId, setSelectedCpuId] = useState<string>(() => initialHardware.cpuId);
-  const [selectedGpuId, setSelectedGpuId] = useState<string>(() => initialHardware.gpuId);
-  const [selectedRamId, setSelectedRamId] = useState<string>(() => initialHardware.ramId);
-  const [selectedStorageId, setSelectedStorageId] = useState<string>(() => initialHardware.storageId);
-  const [selectedPsuId, setSelectedPsuId] = useState<string>(() => initialHardware.psuId);
+  const [selectedCpuId, setSelectedCpuId] = useState<string>(() => initialHardware.cpuId ?? 'cpu-i5-13400');
+  const [selectedGpuId, setSelectedGpuId] = useState<string>(() => initialHardware.gpuId ?? 'gpu-rtx-4060');
+  const [selectedRamId, setSelectedRamId] = useState<string>(() => initialHardware.ramId ?? 'ram-16gb-dual');
+  const [selectedStorageId, setSelectedStorageId] = useState<string>(() => initialHardware.storageId ?? 'storage-nvme-gen4');
+  const [selectedPsuId, setSelectedPsuId] = useState<string>(() => initialHardware.psuId ?? 'psu-600w');
   const [detectedHwInfo, setDetectedHwInfo] = useState(initialHardware);
 
   // Background Windows Processes State
@@ -992,173 +901,30 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
   // 1. HOOK DE SINCRONIZACIÓN INICIAL (useEffect) & BLOQUEO DE AUTO-ENGAÑO
   // =========================================================================
   useEffect(() => {
-    const syncFromTelemetry = () => {
-      let rawJson: any = null;
-      let rawPassport = passport;
-
-      try {
-        const rawAuto = localStorage.getItem('evo_autodetected_hardware');
-        if (rawAuto) rawJson = JSON.parse(rawAuto);
-      } catch {}
-
-      if (!rawPassport) {
-        try {
-          const saved = localStorage.getItem('evo_c01_specs');
-          if (saved) rawPassport = JSON.parse(saved);
-        } catch {}
+    const syncFromHardwareRecord = () => {
+      const match = detectHardwareFromTelemetry(passport);
+      setDetectedHwInfo(match);
+      // Exact matches may preselect a virtual analog; unmatched values keep the explicit bank preset.
+      if (match.cpuId) setSelectedCpuId(match.cpuId);
+      if (match.gpuId) {
+        setSelectedGpuId(match.gpuId);
+        if (match.isIgpu) { setSelectedGameType('esports'); setGameResolution('1080p'); }
       }
-
-      const gpuStr = String(rawPassport?.gpuModel || rawJson?.GPU || '').toUpperCase();
-      const cpuStr = String(rawPassport?.cpuModel || rawJson?.CPU || '').toUpperCase();
-      const vramNum = Number(
-        rawPassport?.vramGb !== undefined
-          ? rawPassport.vramGb
-          : rawJson?.VRAM_GB !== undefined
-          ? rawJson.VRAM_GB
-          : 0
-      );
-      const ramNum = Number(
-        rawPassport?.ramSizeGb ||
-        rawPassport?.ramCapacityGb ||
-        rawJson?.RAM_GB ||
-        0
-      );
-
-      const hasTelemetry = Boolean(gpuStr || cpuStr || ramNum > 0 || rawJson || rawPassport);
-
-      if (hasTelemetry) {
-        // LÓGICA GPU: Si telemetry.GPU incluye "UHD", "Intel", "Radeon Graphics", o si VRAM_GB es <= 2,
-        // SOBREESCRIBE automáticamente el estado local del selector de GPU a "Gráfica Integrada"
-        const isVegaDetected = gpuStr.includes('VEGA') || (cpuStr.includes('5600G') && !gpuStr.includes('RTX') && !gpuStr.includes('GTX'));
-        const isIgpuDetected =
-          isVegaDetected ||
-          gpuStr.includes('UHD') ||
-          gpuStr.includes('INTEL') ||
-          gpuStr.includes('RADEON GRAPHICS') ||
-          gpuStr.includes('IRIS') ||
-          gpuStr.includes('INTEGRATED') ||
-          (vramNum <= 2 &&
-            !gpuStr.includes('GTX') &&
-            !gpuStr.includes('RTX') &&
-            !gpuStr.includes('RX 6') &&
-            !gpuStr.includes('RX 7') &&
-            !gpuStr.includes('RX 5')) ||
-          vramNum === 0;
-
-        if (isIgpuDetected) {
-          setSelectedGpuId(isVegaDetected ? 'gpu-igpu-vega' : 'gpu-igpu-intel');
-          setSelectedPsuId('psu-400w');
-          setSelectedGameType('esports');
-          setGameResolution('1080p');
-        } else if (gpuStr.includes('4090') || gpuStr.includes('7900') || vramNum >= 20) {
-          setSelectedGpuId('gpu-rtx-4090');
-          setSelectedPsuId('psu-850w');
-        } else if (
-          gpuStr.includes('4070') ||
-          gpuStr.includes('4080') ||
-          gpuStr.includes('7800') ||
-          gpuStr.includes('3080') ||
-          vramNum >= 16
-        ) {
-          setSelectedGpuId('gpu-rtx-4070ti-super');
-          setSelectedPsuId('psu-850w');
-        } else if (
-          gpuStr.includes('3060') ||
-          (vramNum >= 10 && vramNum < 16)
-        ) {
-          setSelectedGpuId('gpu-rtx-3060');
-          setSelectedPsuId('psu-600w');
-        } else if (
-          gpuStr.includes('4060') ||
-          gpuStr.includes('6600') ||
-          gpuStr.includes('2060') ||
-          vramNum >= 6
-        ) {
-          setSelectedGpuId('gpu-rtx-4060');
-          setSelectedPsuId('psu-600w');
-        } else if (
-          gpuStr.includes('1650') ||
-          gpuStr.includes('6400') ||
-          gpuStr.includes('1050') ||
-          gpuStr.includes('580') ||
-          vramNum >= 3
-        ) {
-          setSelectedGpuId('gpu-gtx-1650');
-          setSelectedPsuId('psu-400w');
-        } else {
-          setSelectedGpuId(isVegaDetected ? 'gpu-igpu-vega' : 'gpu-igpu-intel');
-          setSelectedPsuId('psu-400w');
-        }
-
-        // LÓGICA CPU: Si telemetry.CPU incluye "i3" o "N100", fuerza el selector de CPU correspondiente
-        if (
-          cpuStr.includes('N100') ||
-          cpuStr.includes('N95') ||
-          cpuStr.includes('CELERON') ||
-          cpuStr.includes('PENTIUM') ||
-          cpuStr.includes('ATHLON')
-        ) {
-          setSelectedCpuId('cpu-n100');
-        } else if (cpuStr.includes('1220P') || cpuStr.includes('I3') || cpuStr.includes('RYZEN 3')) {
-          setSelectedCpuId('cpu-i3-1220p');
-        } else if (cpuStr.includes('5600G')) {
-          setSelectedCpuId('cpu-ryzen-5600g');
-        } else if (
-          cpuStr.includes('7950') ||
-          cpuStr.includes('I9') ||
-          cpuStr.includes('14900') ||
-          cpuStr.includes('13900')
-        ) {
-          setSelectedCpuId('cpu-ryzen-7950x3d');
-        } else if (cpuStr.includes('7800X3D') || cpuStr.includes('X3D')) {
-          setSelectedCpuId('cpu-ryzen-7800x3d');
-        } else if (
-          cpuStr.includes('13700') ||
-          cpuStr.includes('14700') ||
-          cpuStr.includes('I7') ||
-          cpuStr.includes('RYZEN 7')
-        ) {
-          setSelectedCpuId('cpu-i7-13700k');
-        } else if (
-          cpuStr.includes('13400') ||
-          cpuStr.includes('12400') ||
-          cpuStr.includes('5600') ||
-          cpuStr.includes('I5') ||
-          cpuStr.includes('RYZEN 5') ||
-          cpuStr.includes('ULTRA 5')
-        ) {
-          setSelectedCpuId('cpu-i5-13400');
-        }
-
-        // LÓGICA RAM: Fuerza el selector de RAM para que coincida con telemetry.RAM_GB
-        if (ramNum > 0 && ramNum <= 8) {
-          setSelectedRamId('ram-8gb-single');
-        } else if (ramNum > 24) {
-          setSelectedRamId('ram-32gb-dual');
-        } else if (ramNum > 8) {
-          setSelectedRamId('ram-16gb-dual');
-        }
-
-        setDetectedHwInfo(detectHardwareFromTelemetry(passport));
-      }
+      if (match.ramId) setSelectedRamId(match.ramId);
+      if (match.storageId) setSelectedStorageId(match.storageId);
+      // PSU stays a deliberate SIMULATED choice; no catalog SKU proves the installed PSU.
     };
-
-    // Synchronize immediately on mount
-    syncFromTelemetry();
-
-    window.addEventListener('evo_hardware_updated', syncFromTelemetry);
-    window.addEventListener('evo_telemetry_parsed', syncFromTelemetry);
-    window.addEventListener('storage', syncFromTelemetry);
-
+    syncFromHardwareRecord();
+    window.addEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, syncFromHardwareRecord);
+    window.addEventListener('storage', syncFromHardwareRecord);
     return () => {
-      window.removeEventListener('evo_hardware_updated', syncFromTelemetry);
-      window.removeEventListener('evo_telemetry_parsed', syncFromTelemetry);
-      window.removeEventListener('storage', syncFromTelemetry);
+      window.removeEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, syncFromHardwareRecord);
+      window.removeEventListener('storage', syncFromHardwareRecord);
     };
   }, [passport]);
 
   // Time Machine (Degradation Slider: 0 to 60 months)
-  const [degradationMonths, setDegradationMonths] = useState<number>(0);
+  const [coolingStressPct, setCoolingStressPct] = useState<number>(0);
   const [maintenanceCelebration, setMaintenanceCelebration] = useState<boolean>(false);
 
   // View Mode: 'deep_dive' | 'single_truth'
@@ -1201,17 +967,17 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
   const networkOscRef = useRef<HTMLCanvasElement | null>(null);
 
   // Quick preset applicator wrapped in useCallback
-  const applyPreset = useCallback((type: 'budget' | 'classic_bottleneck' | 'esports_pro' | 'titan' | 'vram_choke' | 'hdd_choke' | 'igpu_real') => {
-    if (type === 'igpu_real') {
-      setSelectedCpuId(detectedHwInfo.cpuId || 'cpu-i3-1220p');
-      setSelectedGpuId(detectedHwInfo.gpuId.includes('vega') ? 'gpu-igpu-vega' : 'gpu-igpu-intel');
-      setSelectedRamId(detectedHwInfo.ramId || 'ram-16gb-dual');
+  const applyPreset = useCallback((type: 'budget' | 'classic_bottleneck' | 'esports_pro' | 'titan' | 'vram_choke' | 'hdd_choke' | 'igpu_reference') => {
+    if (type === 'igpu_reference') {
+      setSelectedCpuId('cpu-i3-1220p');
+      setSelectedGpuId('gpu-igpu-intel');
+      setSelectedRamId('ram-16gb-dual');
       setSelectedStorageId('storage-nvme-gen4');
       setSelectedPsuId('psu-400w');
       setSelectedGameType('esports');
       setGameResolution('1080p');
       setActiveProcesses(['proc-discord']);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     } else if (type === 'budget') {
       setSelectedCpuId('cpu-n100');
       setSelectedGpuId('gpu-gtx-1650');
@@ -1221,7 +987,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       setSelectedGameType('esports');
       setGameResolution('1080p');
       setActiveProcesses(['proc-discord']);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     } else if (type === 'classic_bottleneck') {
       setSelectedCpuId('cpu-n100');
       setSelectedGpuId('gpu-rtx-4090');
@@ -1231,7 +997,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       setSelectedGameType('aaa');
       setGameResolution('1440p');
       setActiveProcesses(['proc-chrome', 'proc-render']);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     } else if (type === 'vram_choke') {
       setSelectedCpuId('cpu-ryzen-7800x3d');
       setSelectedGpuId('gpu-gtx-1650'); // 4GB VRAM in 4K AAA!
@@ -1241,7 +1007,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       setSelectedGameType('aaa');
       setGameResolution('4k');
       setActiveProcesses(['proc-chrome']);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     } else if (type === 'hdd_choke') {
       setSelectedCpuId('cpu-i7-13700k');
       setSelectedGpuId('gpu-rtx-4070ti-super');
@@ -1251,7 +1017,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       setSelectedGameType('aaa');
       setGameResolution('1440p');
       setActiveProcesses(['proc-antivirus']);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     } else if (type === 'esports_pro') {
       setSelectedCpuId('cpu-ryzen-7800x3d');
       setSelectedGpuId('gpu-rtx-4060');
@@ -1261,7 +1027,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       setSelectedGameType('esports');
       setGameResolution('1080p');
       setActiveProcesses([]);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     } else if (type === 'titan') {
       setSelectedCpuId('cpu-ryzen-7950x3d');
       setSelectedGpuId('gpu-rtx-4090');
@@ -1271,9 +1037,9 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       setSelectedGameType('aaa');
       setGameResolution('4k');
       setActiveProcesses(['proc-chrome', 'proc-discord']);
-      setDegradationMonths(0);
+      setCoolingStressPct(0);
     }
-  }, [detectedHwInfo]);
+  }, []);
 
   const toggleProcess = useCallback((procId: string) => {
     setActiveProcesses((prev) =>
@@ -1282,7 +1048,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
   }, []);
 
   const handlePerformMaintenance = useCallback(() => {
-    setDegradationMonths(0);
+    setCoolingStressPct(0);
     setMaintenanceCelebration(true);
     setTimeout(() => setMaintenanceCelebration(false), 3500);
   }, []);
@@ -1317,7 +1083,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       activeProcesses,
       gameType: selectedGameType,
       resolution: gameResolution,
-      degradationMonths,
+      coolingStressPct,
       xmpEnabled,
       casLatency,
       cpuUndervoltMv,
@@ -1334,7 +1100,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
     activeProcesses,
     selectedGameType,
     gameResolution,
-    degradationMonths,
+    coolingStressPct,
     xmpEnabled,
     casLatency,
     cpuUndervoltMv,
@@ -1346,17 +1112,16 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
   // Power metrics
   const powerMetrics = useMemo(() => {
     const motherboardAndPeripheralsWatts = 55;
-    const totalWattsRequired = selectedCpu.powerWatts + selectedGpu.powerWatts + motherboardAndPeripheralsWatts;
-    const psuCapacityWatts = selectedPsu.watts;
-    const isPowerExceeded = totalWattsRequired > psuCapacityWatts;
-    const powerLoadPercent = Math.round((totalWattsRequired / psuCapacityWatts) * 100);
+    const nominalComponentSumW = selectedCpu.powerWatts + selectedGpu.powerWatts + motherboardAndPeripheralsWatts;
+    const presetPsuNominalW = selectedPsu.watts;
+    const isNominalBudgetExceeded = nominalComponentSumW > presetPsuNominalW;
+    const nominalToPresetRatioPct = Math.round((nominalComponentSumW / presetPsuNominalW) * 100);
 
     return {
-      totalWattsRequired,
-      psuCapacityWatts,
-      isPowerExceeded,
-      powerLoadPercent,
-      deficitWatts: Math.max(0, totalWattsRequired - psuCapacityWatts),
+      nominalComponentSumW,
+      presetPsuNominalW,
+      isNominalBudgetExceeded,
+      nominalToPresetRatioPct,
     };
   }, [selectedCpu, selectedGpu, selectedPsu]);
 
@@ -1393,23 +1158,11 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
     };
   }, [activeProcesses, selectedCpu, selectedRam]);
 
-  // Thermodynamic degradation
-  const thermalDegradation = useMemo(() => {
-    const degradationRatio = 1 + (degradationMonths / 60) * 0.45;
-    const dustPenaltyC = +(degradationMonths * 0.28).toFixed(1);
-
-    return {
-      months: degradationMonths,
-      degradationRatio,
-      dustPenaltyC,
-      pasteState:
-        degradationMonths < 12
-          ? 'Óptima (Fresca)'
-          : degradationMonths < 30
-          ? 'Envejecida (Micro-fisuras)'
-          : 'Cristalizada (Pump-out Severo)',
-    };
-  }, [degradationMonths]);
+  // Escenario de penalización de refrigeración [SIMULATED]. Sin equivalencia en meses ni vida TIM.
+  const coolingModel = useMemo(() => ({
+    thermalPenaltyRatio: 1 + (coolingStressPct / 100) * 0.45,
+    modeledTempOffsetC: +(coolingStressPct * 0.168).toFixed(1),
+  }), [coolingStressPct]);
 
   // Telemetry Engine (Metrology & Latency & Network)
   const telemetry = useMemo(() => {
@@ -1441,41 +1194,6 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       networkJitterMs = 16;
       packetLossPercent = 2.0;
       bufferbloatGrade = 'C';
-    }
-
-    if (powerMetrics.isPowerExceeded) {
-      return {
-        isShutdown: true,
-        isThrottling: false,
-        fpsAvg: 0,
-        fps1Low: 0,
-        frametimeMs: 0,
-        gpuUsagePercent: 0,
-        cpuUsagePercent: 0,
-        ramUsagePercent: 0,
-        vramUsagePercent: 0,
-        diskIoPercent: 0,
-        cpuTempC: 30,
-        gpuTempC: 30,
-        ramUsedGb: 0,
-        vramUsedGb: 0,
-        bottleneckType: 'POWER_CRASH' as const,
-        mouseLatencyMs: +(1000 / mousePollingRate).toFixed(2),
-        renderLatencyMs: 0,
-        displayLatencyMs: +(1000 / monitorRefreshRate).toFixed(2),
-        dwmDesyncPenaltyMs: 0,
-        totalSystemLatencyMs: 0,
-        hasDpcOverload: false,
-        networkPingMs,
-        networkJitterMs,
-        packetLossPercent,
-        bufferbloatGrade,
-        isNetworkSaturated,
-        xmpActive: xmpEnabled,
-        casLatencyApplied: casLatency,
-        cpuUndervoltAppliedMv: cpuUndervoltMv,
-        thermalReductionC: 0,
-      };
     }
 
     const is4k = gameResolution === '4k';
@@ -1520,7 +1238,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
     let effectiveCpuMaxFps = maxCpuFps * availableCpuRatio;
 
     // Undervolt thermal reduction (0 to -30mV reduces 0 to ~7.5°C)
-    const undervoltDiscountC = Math.round(Math.abs(cpuUndervoltMv) * 0.25);
+    const undervoltDiscountC = cpuUndervoltMv < 0 ? Math.round(Math.abs(cpuUndervoltMv) * 0.25) : 0;
 
     // Mouse Polling Rate DPC Interrupt Overhead
     const hasDpcOverload = mousePollingRate >= 4000 && selectedCpu.tier === 'baja';
@@ -1530,12 +1248,12 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
     let rawCpuTemp = Math.max(
       32,
       Math.round(
-        (40 + (baseCpuUsage / 100) * (selectedCpu.powerWatts > 150 ? 44 : 32)) * thermalDegradation.degradationRatio +
-          thermalDegradation.dustPenaltyC -
+        (40 + (baseCpuUsage / 100) * (selectedCpu.powerWatts > 150 ? 44 : 32)) * coolingModel.thermalPenaltyRatio +
+          coolingModel.modeledTempOffsetC -
           undervoltDiscountC
       )
     );
-    let rawGpuTemp = Math.round((36 + (98 / 100) * (selectedGpu.powerWatts > 300 ? 38 : 28)) * (1 + (degradationMonths / 60) * 0.35) + thermalDegradation.dustPenaltyC);
+    let rawGpuTemp = Math.round((36 + (98 / 100) * (selectedGpu.powerWatts > 300 ? 38 : 28)) * (1 + (coolingStressPct / 100) * 0.35) + coolingModel.modeledTempOffsetC);
 
     const isCpuThrottling = rawCpuTemp >= 95;
     const isGpuThrottling = rawGpuTemp >= 88;
@@ -1550,7 +1268,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       rawGpuTemp = 89;
     }
 
-    let bottleneckType: 'POWER_CRASH' | 'RAM_SATURATION' | 'STORAGE_IO' | 'CPU_BOUND' | 'VRAM_SATURATION' | 'IGPU_BOTTLENECK' | 'THERMAL' | 'BALANCED' = 'BALANCED';
+    let bottleneckType: 'RAM_SATURATION' | 'STORAGE_IO' | 'CPU_BOUND' | 'VRAM_SATURATION' | 'IGPU_BOTTLENECK' | 'THERMAL' | 'BALANCED' = 'BALANCED';
     let finalFpsAvg = baseGpuFps;
     let gpuUsagePercent = 98;
     let cpuUsagePercent = baseCpuUsage;
@@ -1651,7 +1369,6 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
     ).toFixed(1);
 
     return {
-      isShutdown: false,
       isThrottling,
       fpsAvg: finalFpsAvg,
       fps1Low,
@@ -1683,7 +1400,6 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       thermalReductionC: undervoltDiscountC,
     };
   }, [
-    powerMetrics,
     gameResolution,
     selectedGameType,
     windowsMetrics,
@@ -1691,8 +1407,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
     selectedRam,
     selectedStorage,
     selectedCpu,
-    thermalDegradation,
-    degradationMonths,
+    coolingStressPct,
     activeProcesses,
     xmpEnabled,
     casLatency,
@@ -1770,21 +1485,6 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       frameCount++;
       const width = (canvas.width = canvas.parentElement?.clientWidth || 700);
       const height = (canvas.height = canvas.parentElement?.clientHeight || 380);
-
-      if (telemetry.isShutdown) {
-        ctx.fillStyle = '#050507';
-        ctx.fillRect(0, 0, width, height);
-
-        ctx.fillStyle = '#ef4444';
-        ctx.font = 'bold 16px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('⚡ [POWER SURGE / OPP CRASH] APAGÓN DE EMERGENCIA', width / 2, height / 2 - 15);
-        ctx.fillStyle = '#a1a1aa';
-        ctx.font = '12px sans-serif';
-        ctx.fillText('La fuente de poder no soportó el pico eléctrico de los componentes.', width / 2, height / 2 + 15);
-        animId = requestAnimationFrame(render);
-        return;
-      }
 
       const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
       bgGrad.addColorStop(0, '#040711');
@@ -1975,13 +1675,13 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono-tech font-bold bg-amber-400/20 text-amber-300 border border-amber-400/40 tracking-wider uppercase">
-                MOTOR DE TRIAGE METROLÓGICO EVO
+                MOTOR DIDÁCTICO DE ESCENARIOS · SIMULATED
               </span>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-mono-tech bg-cyan-400/10 text-cyan-300 border border-cyan-400/30">
                 EVOMaX PC // COPILOT PERSISTENTE
               </span>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-mono-tech bg-purple-400/10 text-purple-300 border border-purple-400/30">
-                MÁQUINA DEL TIEMPO (DEGRADACIÓN)
+                ESCENARIO TÉRMICO PARAMÉTRICO
               </span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black font-display text-white tracking-tight flex items-center gap-2">
@@ -1990,7 +1690,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
               <span className="text-zinc-400 text-sm font-normal font-mono-tech">EVOMaX PC COPILOT & TRIAGE</span>
             </h1>
             <p className="text-xs sm:text-sm text-zinc-300 max-w-3xl leading-relaxed">
-              El asistente inteligente <strong className="text-amber-300">EVOMaX PC Copilot</strong> compara constantemente el estado del silicio y emite advertencias condicionales sobre <strong className="text-rose-400">Energía (OPP)</strong>, <strong className="text-amber-400">RAM</strong>, <strong className="text-cyan-400">CPU</strong>, <strong className="text-emerald-400">VRAM</strong> y <strong className="text-purple-400">Disco</strong> con soluciones en un solo clic.
+              El asistente inteligente <strong className="text-amber-300">EVOMaX PC Copilot</strong> compara presets y reglas del escenario; emite hipótesis condicionales sobre <strong className="text-rose-400">presupuesto nominal PSU</strong>, <strong className="text-amber-400">RAM</strong>, <strong className="text-cyan-400">CPU</strong>, <strong className="text-emerald-400">VRAM</strong> y <strong className="text-purple-400">Disco</strong> con acciones que sólo cambian esta UI, nunca el PC físico.
             </p>
           </div>
 
@@ -1998,15 +1698,15 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
           <div className="flex flex-col gap-1.5 shrink-0 bg-black/60 p-3 rounded-xl border border-zinc-800/80">
             <span className="text-[10px] font-mono-tech font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>CASOS DE PRUEBA EN VIVO:</span>
+              <span>PRESETS DE ESCENARIO SIMULATED:</span>
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               <button
                 type="button"
-                onClick={() => applyPreset('igpu_real')}
+                onClick={() => applyPreset('igpu_reference')}
                 className="px-2.5 py-1 rounded-lg bg-purple-950/50 hover:bg-purple-900/60 text-[10px] font-mono-tech text-purple-200 border border-purple-400/50 text-left transition-all cursor-pointer font-bold shadow-[0_0_10px_rgba(168,85,247,0.2)]"
               >
-                💻 Mi PC Real (iGPU)
+                💻 i3 + iGPU [SIMULATED]
               </button>
               <button
                 type="button"
@@ -2360,45 +2060,42 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
             </div>
           </div>
 
-          {/* 5. PSU POWER LOAD */}
+          {/* 5. Razón aritmética del escenario; no es carga PSU medida ni dimensionamiento. */}
           <div className={`p-3 rounded-xl border transition-all ${
-            powerMetrics.isPowerExceeded
-              ? 'bg-rose-950/50 border-rose-500 animate-pulse shadow-[0_0_15px_rgba(239,68,68,0.4)]'
+            powerMetrics.isNominalBudgetExceeded
+              ? 'bg-amber-950/25 border-amber-500/50'
               : 'bg-black/60 border-zinc-800'
           }`}>
             <div className="flex justify-between text-[11px] font-mono mb-1">
               <span className="text-zinc-400 flex items-center gap-1 font-bold">
                 <Zap className="w-3 h-3 text-amber-400" />
-                <span>PSU LOAD</span>
+                <span>SUMA CATÁLOGO / PRESET PSU · SIM</span>
               </span>
-              <span className={powerMetrics.isPowerExceeded ? 'text-rose-400 font-bold' : 'text-zinc-300'}>
-                {powerMetrics.powerLoadPercent}%
+              <span className={powerMetrics.isNominalBudgetExceeded ? 'text-amber-300 font-bold' : 'text-zinc-300'}>
+                {powerMetrics.nominalToPresetRatioPct}%
               </span>
             </div>
             <div className="w-full h-2 rounded-full bg-zinc-900 overflow-hidden">
               <div
-                className={`h-full transition-all duration-300 ${
-                  powerMetrics.isPowerExceeded ? 'bg-rose-500' : 'bg-amber-400'
-                }`}
-                style={{ width: `${Math.min(100, powerMetrics.powerLoadPercent)}%` }}
+                className={`h-full transition-all duration-300 ${powerMetrics.isNominalBudgetExceeded ? 'bg-amber-400' : 'bg-cyan-500'}`}
+                style={{ width: `${Math.min(100, powerMetrics.nominalToPresetRatioPct)}%` }}
               />
             </div>
             <div className="text-[9px] font-mono text-zinc-500 mt-1 flex justify-between">
-              <span>{powerMetrics.totalWattsRequired}W</span>
-              <span>/ {selectedPsu.watts}W</span>
+              <span>{powerMetrics.nominalComponentSumW} W referencia</span>
+              <span>/ {selectedPsu.watts} W preset</span>
             </div>
+            <p className="mt-1 text-[9px] leading-snug text-zinc-500">No es consumo medido, eficiencia, margen transitorio ni recomendación de PSU física.</p>
           </div>
         </div>
       </div>
 
-      {/* ==================================================================== */}
-      {/* TIME MACHINE (DEGRADATION SLIDER)                                    */}
-      {/* ==================================================================== */}
+      {/* Escenario acotado de resistencia térmica; no predice envejecimiento ni vida de pasta. */}
       <div className="p-4 sm:p-5 rounded-2xl bg-[#0a0c12] border border-purple-500/30 shadow-xl space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span className="text-xs font-mono-tech font-bold text-purple-300 uppercase flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-purple-400" />
-            <span>MÁQUINA DEL TIEMPO // SIMULADOR DE ENVEJECIMIENTO FÍSICO (0 A 60 MESES)</span>
+            <span>ESCENARIO SIMULATED // PENALIZACIÓN DE REFRIGERACIÓN (0–100)</span>
           </span>
           <button
             type="button"
@@ -2411,47 +2108,45 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <div className="flex justify-between text-xs font-mono">
-            <span className="text-zinc-300 font-bold">Tiempo de uso continuo:</span>
-            <span className={`font-black ${degradationMonths > 36 ? 'text-rose-400' : degradationMonths > 18 ? 'text-amber-400' : 'text-emerald-400'}`}>
-              {degradationMonths === 0 ? 'NUEVO (0 MESES)' : `${degradationMonths} MESES (${(degradationMonths / 12).toFixed(1)} AÑOS)`}
-            </span>
+          <div className="flex justify-between gap-3 text-xs font-mono">
+            <label htmlFor="cooling-stress-scenario" className="text-zinc-300 font-bold">Penalización didáctica del modelo:</label>
+            <span className="font-black text-purple-300">{coolingStressPct} / 100 · SIMULATED</span>
           </div>
 
           <input
+            id="cooling-stress-scenario"
+            aria-label="Penalización didáctica de refrigeración del escenario"
             type="range"
-            min="0"
-            max="60"
-            step="3"
-            value={degradationMonths}
-            onChange={(e) => setDegradationMonths(Number(e.target.value))}
+            min={0}
+            max={100}
+            step={1}
+            value={coolingStressPct}
+            onChange={(e) => setCoolingStressPct(Number(e.target.value))}
             className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-400"
           />
 
-          <div className="flex justify-between text-[10px] text-zinc-500 font-mono">
-            <span>0m (Fábrica)</span>
-            <span>24m (Pasta seca)</span>
-            <span>48m (Polvo crítico)</span>
-            <span>60m (5 Años)</span>
+          <div className="flex justify-between gap-2 text-[10px] text-zinc-500 font-mono">
+            <span>0 · escenario base</span>
+            <span>50 · penalización intermedia</span>
+            <span>100 · penalización máxima</span>
           </div>
+          <p className="text-[10px] leading-relaxed text-zinc-500">Índice interno sin unidad temporal. No equivale a meses de uso, polvo medido, pump-out ni vida de pasta. Estado real de TIM/sensores: UNKNOWN.</p>
         </div>
 
-        <div className="flex items-center justify-between text-[11px] font-mono-tech pt-1 border-t border-zinc-800/80">
-          <span className="text-zinc-400">
-            Estado Pasta: <strong className="text-white">{thermalDegradation.pasteState}</strong>
-          </span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] font-mono-tech pt-1 border-t border-zinc-800/80">
+          <span className="text-zinc-400">Estado físico de pasta / cooler: <strong className="text-white">UNKNOWN</strong></span>
           <button
             type="button"
             onClick={handlePerformMaintenance}
-            className="text-amber-400 hover:text-amber-300 font-bold underline cursor-pointer"
+            className="text-amber-400 hover:text-amber-300 font-bold underline cursor-pointer text-left sm:text-right"
           >
-            Limpiar y Repastar
+            Restablecer escenario base (sólo UI)
           </button>
         </div>
 
         {maintenanceCelebration && (
-          <div className="p-2 rounded-lg bg-emerald-950/80 border border-emerald-400 text-emerald-300 text-xs font-bold text-center animate-in fade-in">
-            ✨ ¡Mantenimiento completado! Pasta térmica fresca y disipador limpio. Temperaturas restauradas al 100%.
+          <div className="p-2 rounded-lg bg-cyan-950/60 border border-cyan-500/50 text-cyan-200 text-xs font-bold text-center animate-in fade-in">
+            Escenario restablecido en React. No se limpió, repastó ni midió ningún PC físico.
           </div>
         )}
       </div>
@@ -2461,36 +2156,35 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
       {/* ==================================================================== */}
       {activeStep === 'assembler' && (
         <div className="space-y-6">
-          {detectedHwInfo.isDetected && (
-            <div className="p-3 sm:p-4 rounded-xl bg-[#091512] border border-emerald-500/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-[0_0_20px_rgba(16,185,129,0.15)]">
+          {detectedHwInfo.recordOrigin !== 'NONE' && (
+            <div className={`p-3 sm:p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${detectedHwInfo.isDetected ? 'bg-[#091512] border-emerald-500/50' : 'bg-amber-950/20 border-amber-500/50'}`}>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${detectedHwInfo.isDetected ? 'bg-emerald-500/20 border-emerald-400/40' : 'bg-amber-500/20 border-amber-400/40'}`}>
+                  <CheckCircle2 className={`w-4 h-4 ${detectedHwInfo.isDetected ? 'text-emerald-400' : 'text-amber-300'}`} />
                 </div>
                 <div>
-                  <div className="text-[11px] font-mono-tech font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
-                    <span>TELEMETRÍA DETECTADA (SYSTEM_REPORTED)</span>
-                    <span className="px-1.5 py-0.2 rounded text-[9px] bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
-                      EN VIVO
-                    </span>
+                  <div className={`text-[11px] font-mono-tech font-bold uppercase tracking-wider ${detectedHwInfo.isDetected ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {detectedHwInfo.isDetected ? 'INVENTARIO PHYSICAL · SYSTEM_REPORTED (NO STREAM EN VIVO)' : 'USER_RECORD IMPORTADO · NO VERIFICADO'}
                   </div>
                   <div className="text-xs text-zinc-300 mt-0.5">
-                    GPU: <strong className="text-white">{detectedHwInfo.detectedGpuName}</strong> • CPU: <strong className="text-white">{detectedHwInfo.detectedCpuName}</strong> • RAM: <strong className="text-white">{detectedHwInfo.detectedRamGb} GB</strong>
+                    GPU: <strong className="text-white">{detectedHwInfo.detectedGpuName ?? 'UNKNOWN'}</strong> • CPU: <strong className="text-white">{detectedHwInfo.detectedCpuName ?? 'UNKNOWN'}</strong> • RAM: <strong className="text-white">{detectedHwInfo.detectedRamGb === null ? 'UNKNOWN' : `${detectedHwInfo.detectedRamGb} GB`}</strong>
                   </div>
+                  <div className="text-[10px] text-zinc-500 mt-1">Las coincidencias seleccionan análogos del catálogo SIMULATED; no convierten la escena en medición REAL. Sin match exacto permanece el preset de banco.</div>
                 </div>
               </div>
               <button
                 type="button"
+                disabled={!detectedHwInfo.cpuId && !detectedHwInfo.gpuId && !detectedHwInfo.ramId && !detectedHwInfo.storageId}
                 onClick={() => {
-                  setSelectedCpuId(detectedHwInfo.cpuId);
-                  setSelectedGpuId(detectedHwInfo.gpuId);
-                  setSelectedRamId(detectedHwInfo.ramId);
-                  setSelectedStorageId(detectedHwInfo.storageId);
-                  setSelectedPsuId(detectedHwInfo.psuId);
+                  if (detectedHwInfo.cpuId) setSelectedCpuId(detectedHwInfo.cpuId);
+                  if (detectedHwInfo.gpuId) setSelectedGpuId(detectedHwInfo.gpuId);
+                  if (detectedHwInfo.ramId) setSelectedRamId(detectedHwInfo.ramId);
+                  if (detectedHwInfo.storageId) setSelectedStorageId(detectedHwInfo.storageId);
+                  // PSU remains UNKNOWN in the imported record; keep the user's virtual PSU choice.
                 }}
-                className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 hover:text-white border border-emerald-500/50 text-[11px] font-mono-tech font-bold transition-all cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 hover:text-white border border-emerald-500/50 text-[11px] font-mono-tech font-bold transition-all cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                APLICAR HARDWARE DETECTADO
+                APLICAR ANÁLOGOS SIMULATED COINCIDENTES
               </button>
             </div>
           )}
@@ -2708,8 +2402,6 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
                     className={`text-[10px] font-mono-tech font-bold px-2 py-0.5 rounded ${
                       telemetry.bottleneckType === 'BALANCED'
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                        : telemetry.bottleneckType === 'POWER_CRASH'
-                        ? 'bg-rose-600 text-white font-black animate-pulse'
                         : 'bg-amber-500 text-black font-black animate-pulse'
                     }`}
                   >
@@ -3025,8 +2717,8 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
               <div className="relative w-full h-[400px] sm:h-[480px] rounded-2xl overflow-hidden border-2 border-zinc-800 shadow-2xl bg-black">
                 <canvas ref={canvasRef} className="w-full h-full block" />
 
-                {!telemetry.isShutdown && (
-                  <div className="absolute top-4 left-4 z-20 bg-black/85 backdrop-blur-md border border-zinc-700/80 p-3.5 rounded-xl shadow-2xl font-mono text-[11px] sm:text-xs text-white space-y-1 select-none pointer-events-none min-w-[240px]">
+                <div className="absolute top-4 left-4 z-20 bg-black/85 backdrop-blur-md border border-zinc-700/80 p-3.5 rounded-xl shadow-2xl font-mono text-[11px] sm:text-xs text-white space-y-1 select-none pointer-events-none min-w-[240px]">
+                    <div className="text-[9px] font-bold text-cyan-300 border-b border-zinc-700 pb-1">OSD SIMULATED · NO SON SENSORES NI PRESENTMON DEL HOST</div>
                     {/* GPU Line */}
                     <div className="flex items-center gap-2 text-cyan-300">
                       <span className="w-8 font-bold">GPU</span>
@@ -3075,7 +2767,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
 
                     {/* End-to-End Latency Badge */}
                     <div className="pt-1.5 border-t border-zinc-800 flex items-center justify-between text-[10px]">
-                      <span className="text-zinc-400">LATENCIA TOTAL:</span>
+                      <span className="text-zinc-400">LATENCIA MODELADA (SIM):</span>
                       <span className={`font-bold font-mono ${telemetry.totalSystemLatencyMs > 40 ? 'text-rose-400' : 'text-emerald-300'}`}>
                         {telemetry.totalSystemLatencyMs} ms
                       </span>
@@ -3085,7 +2777,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
                     {telemetry.packetLossPercent > 0 && (
                       <div className="text-[10px] text-rose-400 font-bold animate-pulse flex items-center gap-1.5 pt-0.5 bg-rose-500/10 px-2 py-1 rounded border border-rose-500/30">
                         <WifiOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                        <span>PACKET LOSS: {telemetry.packetLossPercent}% (RUBBERBANDING)</span>
+                        <span>PACKET LOSS SIM: {telemetry.packetLossPercent}% (ESCENARIO DE RED)</span>
                       </div>
                     )}
 
@@ -3093,20 +2785,17 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
                     {telemetry.hasDpcOverload && (
                       <div className="text-[10px] text-amber-400 font-bold animate-pulse flex items-center gap-1 pt-0.5">
                         <Zap className="w-3 h-3" />
-                        <span>DPC OVERLOAD ({mousePollingRate}Hz // CPU INTERRUPTS)</span>
+                        <span>DPC DEL ESCENARIO ({mousePollingRate} Hz · SIN ETW DEL HOST)</span>
                       </div>
                     )}
                   </div>
-                )}
 
                 {/* Bottom In-Game Telemetry Summary Banner */}
                 <div className="absolute bottom-4 left-4 right-4 z-20 p-3 rounded-xl bg-black/85 backdrop-blur-md border border-zinc-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2">
                     <span
                       className={`w-3 h-3 rounded-full ${
-                        telemetry.isShutdown
-                          ? 'bg-rose-600 animate-ping'
-                          : telemetry.bottleneckType === 'IGPU_BOTTLENECK'
+                        telemetry.bottleneckType === 'IGPU_BOTTLENECK'
                           ? 'bg-purple-400 animate-pulse'
                           : telemetry.bottleneckType === 'RAM_SATURATION' || telemetry.bottleneckType === 'VRAM_SATURATION'
                           ? 'bg-rose-500 animate-pulse'
@@ -3116,9 +2805,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
                       }`}
                     />
                     <span className="font-bold text-white font-mono">
-                      {telemetry.isShutdown
-                        ? 'ESTADO: ¡APAGÓN POR FUENTE (OPP)!'
-                        : telemetry.bottleneckType === 'IGPU_BOTTLENECK'
+                      {telemetry.bottleneckType === 'IGPU_BOTTLENECK'
                         ? 'ESTADO: CUELLO DE BOTELLA GRÁFICO (iGPU) // SATURACIÓN DE VRAM COMPARTIDA'
                         : telemetry.bottleneckType === 'RAM_SATURATION'
                         ? 'ESTADO: SATURACIÓN DE RAM (SWAP A DISCO - 1% LOW EN 4 FPS)'
@@ -3128,7 +2815,7 @@ export const EvoUltimateSandbox: React.FC<EvoUltimateSandboxProps> = ({
                         ? 'ESTADO: SATURACIÓN DE VRAM (TEXTURAS DESBORDADAS)'
                         : telemetry.bottleneckType === 'CPU_BOUND'
                         ? 'ESTADO: CUELLO DE CPU (GPU OCIOSA)'
-                        : 'ESTADO: FLUIDEZ PERFECTA (GPU AL 98%)'}
+                        : 'ESCENARIO BALANCED DEL MODELO (NO CERTIFICA FLUIDEZ REAL)'}
                     </span>
                   </div>
 

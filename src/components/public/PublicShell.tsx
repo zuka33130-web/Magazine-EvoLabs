@@ -9,6 +9,7 @@ import { PublicFooter } from './PublicFooter';
 import { EVO_PRICING, EvoPriceItem } from '../../data/evoPricing';
 import { EvoPlanConfiguratorModal } from '../commerce/EvoPlanConfiguratorModal';
 import { EvoOrderSummaryModal } from '../commerce/EvoOrderSummaryModal';
+import { EVO_DOMAIN_THEMES, domainCssVariables } from '../../design-system/evoDomains';
 
 export type PublicNavigationTarget =
   | { type: 'PRACTICE_LAB'; labId: string }
@@ -36,6 +37,7 @@ export const PublicShell: React.FC<PublicShellProps> = ({
 }) => {
   const [activeSection, setActiveSection] = useState<PublicSection>(initialSection);
   const [sectionHistory, setSectionHistory] = useState<PublicSection[]>([]);
+  const mainRef = React.useRef<HTMLElement>(null);
   const isNavigatingBackRef = React.useRef(false);
   const prevSectionRef = React.useRef<PublicSection>(initialSection);
 
@@ -62,6 +64,29 @@ export const PublicShell: React.FC<PublicShellProps> = ({
     }
   }, [activeSection]);
 
+  const navigateSection = (section: PublicSection, replace = false) => {
+    setActiveSection(section);
+    const url = new URL(window.location.href);
+    if (section === 'inicio') url.searchParams.delete('public'); else url.searchParams.set('public', section);
+    window.history[replace ? 'replaceState' : 'pushState']({ publicSection: section }, '', url);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.requestAnimationFrame(() => mainRef.current?.focus({ preventScroll: true }));
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const value = new URLSearchParams(window.location.search).get('public') as PublicSection | null;
+      if (value && ['inicio', 'catalogo', 'laboratorios', 'herramientas', 'planes'].includes(value)) setActiveSection(value);
+      else setActiveSection('inicio');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  useEffect(() => {
+    const labels: Record<PublicSection, string> = { inicio: 'Ingeniería aplicada', catalogo: '12 Tomos', laboratorios: 'Laboratorios', herramientas: 'Herramientas', planes: 'Planes' };
+    document.title = `${labels[activeSection]} | EVO LABS`;
+  }, [activeSection]);
+
   const handleBack = () => {
     if (sectionHistory.length > 0) {
       const nextHistory = [...sectionHistory];
@@ -69,10 +94,12 @@ export const PublicShell: React.FC<PublicShellProps> = ({
       setSectionHistory(nextHistory);
       isNavigatingBackRef.current = true;
       setActiveSection(previous);
+      const url = new URL(window.location.href); if (previous === 'inicio') url.searchParams.delete('public'); else url.searchParams.set('public', previous); window.history.replaceState({ publicSection: previous }, '', url);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       isNavigatingBackRef.current = true;
       setActiveSection('inicio');
+      const url = new URL(window.location.href); url.searchParams.delete('public'); window.history.replaceState({ publicSection: 'inicio' }, '', url);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -92,7 +119,8 @@ export const PublicShell: React.FC<PublicShellProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#07090e] evo-global-ambient-bg text-zinc-100 flex flex-col relative font-sans-editorial select-none">
+    <div data-evo-platform="public" data-evo-domain="public" style={domainCssVariables(EVO_DOMAIN_THEMES.public)} className="min-h-screen w-full bg-[#07090e] evo-global-ambient-bg text-zinc-100 flex flex-col relative font-sans-editorial">
+      <a href="#evo-public-main" className="evo-skip-link">Saltar al contenido principal</a>
       {/* Fondo Global Unificado: #07090E con cuadrícula 26x26px estática compartida */}
       <div
         className="fixed inset-0 pointer-events-none z-0"
@@ -112,19 +140,17 @@ export const PublicShell: React.FC<PublicShellProps> = ({
         activeSection={activeSection}
         showBackButton={showBackButton}
         onBack={handleBack}
-        onNavigateSection={(section) => {
-          setActiveSection(section);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onNavigateSection={(section) => navigateSection(section)}
         onEnterPrivateApp={() => onEnterPrivateApp?.()}
       />
 
       {/* 2. Public Content Stage */}
-      <main className="relative z-10 flex-1 w-full">
+      <main ref={mainRef} id="evo-public-main" tabIndex={-1} className="relative z-10 flex-1 w-full">
         {activeSection === 'inicio' && (
           <PublicLanding
-            onExploreClick={() => setActiveSection('catalogo')}
-            onMethodClick={() => setActiveSection('inicio')}
+            onExploreClick={() => navigateSection('catalogo')}
+            onOpenLabs={() => navigateSection('laboratorios')}
+            onOpenTools={() => navigateSection('herramientas')}
             onOpenAuthPlaceholder={() => onEnterPrivateApp?.()}
             onOpenTomo={(tomeNum) => {
               if (onNavigateTarget) {
@@ -174,6 +200,7 @@ export const PublicShell: React.FC<PublicShellProps> = ({
         )}
         {activeSection === 'herramientas' && (
           <EvoPublicToolsCatalog
+            onOpenLabs={() => navigateSection('laboratorios')}
             onExecuteToolAction={(tool) => {
               if (onNavigateTarget) {
                 onNavigateTarget({ type: 'TOOL', toolId: tool.id });
@@ -184,13 +211,13 @@ export const PublicShell: React.FC<PublicShellProps> = ({
         {activeSection === 'planes' && (
           <EvoPublicPricing
             onSelectPlan={handleSelectPlan}
-            onSelectTomoOption={() => setActiveSection('catalogo')}
+            onSelectTomoOption={() => navigateSection('catalogo')}
           />
         )}
       </main>
 
       {/* 3. Public Footer */}
-      <PublicFooter />
+      <PublicFooter onNavigate={navigateSection} />
 
       {/* 4. Plan Configurator Modal (e.g. Pack 3 Tomos) */}
       {configuratorProduct && (
@@ -220,7 +247,7 @@ export const PublicShell: React.FC<PublicShellProps> = ({
             if (prod.selectionRule) {
               setConfiguratorProduct(prod);
             } else {
-              setActiveSection('planes');
+              navigateSection('planes');
             }
           }}
           onRequireAuthToCheckout={(_productId, _tomeIds) => {

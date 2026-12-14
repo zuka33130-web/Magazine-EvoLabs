@@ -99,10 +99,9 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
     case 'med-latency-calc':
       if (ctx.openLatencyCalculator) {
         ctx.openLatencyCalculator();
-      } else {
-        if (ctx.setActiveLabPanel) ctx.setActiveLabPanel('hardware');
-        ctx.setCurrentView('hotswap-lab');
-      }
+      } else if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('evo_open_latency_calc'));
+      } else return false;
       return true;
 
     case 'med-frametime-analyzer':
@@ -150,15 +149,9 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
       return true;
 
     case 'inv-digital-twin':
-      if (ctx.openDigitalTwin) {
-        ctx.openDigitalTwin();
-      } else {
-        ctx.setCurrentView('world-map');
-        if (ctx.setCampusSection) ctx.setCampusSection('diagnosticar');
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('evo_open_digital_twin'));
-        }, 120);
-      }
+      if (ctx.openDigitalTwin) ctx.openDigitalTwin();
+      else if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('evo_open_digital_twin'));
+      else return false;
       return true;
 
     case 'inv-workstations-sectors':
@@ -300,9 +293,8 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
 }
 
 /**
- * CANONICAL ROUTER FOR THE 10 TOMOS BY ID
- * Strictly opens readers only for Tomos with FULL_READER status (01, 02, 03, 04, 08).
- * Never falls back to Tomo 01 for invalid or unreadable tomos.
+ * CANONICAL ROUTER FOR THE 12 TOMOS BY ID.
+ * Opens each registered Tomo surface and never falls back to Tomo 01 for an invalid ID.
  */
 export function executeTomoById(
   tomeId: string | undefined | null,

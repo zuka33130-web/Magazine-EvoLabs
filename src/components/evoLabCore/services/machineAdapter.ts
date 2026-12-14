@@ -7,6 +7,31 @@
 import { Machine, EpistemicProvenance } from '../types';
 import { UserHardwarePassport } from '../../../types';
 import { WindowsDetectionService } from './windowsDetectionService';
+import { canonicalizeDataProvenance } from '../../../evoDataCore/types/provenance.types';
+import { createLegacyPhysicalMachineId, hasAgentPhysicalIdentity } from '../../../evoLab/physicalIdentity';
+import { EVO_PHYSICAL_MACHINE_UPDATED_EVENT, isUsablePhysicalHardwarePassport, savePhysicalHardwarePassport } from '../../../services/hardwareRecordStorage';
+
+function downgradeProvenanceToUserRecord<T>(value: T): T {
+  if (Array.isArray(value)) {
+    for (const item of value) downgradeProvenanceToUserRecord(item);
+    return value;
+  }
+  if (!value || typeof value !== 'object') return value;
+  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'provenance' && ['AGENT_REPORTED', 'SYSTEM_REPORTED', 'MEASURED', 'DETECTED', 'BROWSER_REPORTED'].includes(String(nested))) {
+      (value as Record<string, unknown>)[key] = 'USER_ENTERED';
+    } else if (key === 'canonicalProvenance' && nested !== 'UNKNOWN') {
+      (value as Record<string, unknown>)[key] = 'USER_ENTERED';
+    } else if (nested && typeof nested === 'object') {
+      downgradeProvenanceToUserRecord(nested);
+    }
+  }
+  return value;
+}
+
+function clipboardImportForIdentity(raw: any): boolean {
+  return raw?.source === 'WINDOWS_CIM_WMI_CLIPBOARD' || raw?.overallProvenance === 'USER_ENTERED' || raw?.provenance === 'USER_ENTERED';
+}
 
 export class MachineAdapter {
   private static numberOrNull(...values: unknown[]): number | null {
@@ -100,80 +125,39 @@ export class MachineAdapter {
     };
   }
 
-  /**
-   * Calibrated Reference Lab PC measured empirically on laboratory bench
-   */
+  /** Coherent SIMULATED desktop profile for controlled didactic scenarios; never a host measurement. */
   static createReferenceBenchmarkMachine(): Machine {
     return {
-      id: 'MCH-BENCH-REF-01',
-      alias: 'PC de Laboratorio Calibrada (Referencia)',
-      isDetected: true,
-      overallProvenance: 'MEASURED',
+      id: 'MCH-SIM-BENCH-REF-01',
+      alias: 'PC virtual AM5 de referencia',
+      source: 'PROFILE',
+      isDetected: false,
+      overallProvenance: 'SIMULATED',
       readyState: 'READY',
-      notes: 'Plataforma patrón de banco de pruebas. Medida empíricamente bajo instrumental de laboratorio.',
+      notes: 'Perfil SIMULATED coherente para prácticas; cada especificación es una entrada de escenario, no una medición ni calibración del host.',
       motherboard: {
-        model: 'EVO-BENCH-Z790-PRO',
-        socket: 'LGA1700',
-        ramSlots: 4,
-        ramType: 'DDR5',
-        pcieGen: 'PCIe 5.0 x16',
-        formFactor: 'ATX',
-        provenance: 'MEASURED',
+        model: 'Perfil virtual B650 ATX', socket: 'AM5', chipset: 'B650', ramSlots: 4,
+        ramType: 'DDR5', pcieGen: 'PCIe 4.0 x16', formFactor: 'ATX', provenance: 'SIMULATED',
       },
       cpu: {
-        model: 'Intel Core i3-1220P',
-        socket: 'LGA1700',
-        cores: 10,
-        threads: 12,
-        tdpW: 28,
-        hasIGPU: true,
-        provenance: 'MEASURED',
+        model: 'AMD Ryzen 7 7700X (perfil virtual)', socket: 'AM5', cores: 8, threads: 16,
+        baseClockGhz: 4.5, boostClockGhz: 5.4, tdpW: 105, hasIGPU: true,
+        hasIGPUProvenance: 'SIMULATED', provenance: 'SIMULATED',
       },
       ram: {
-        sizeGb: 16,
-        configuredSpeedMts: 5600,
-        type: 'DDR5',
-        channels: 2,
-        provenance: 'MEASURED',
+        sizeGb: 32, configuredSpeedMts: 6000, spdSpeedMts: 4800, type: 'DDR5', channels: 2,
+        slotsUsed: 2, totalSlots: 4, provenance: 'SIMULATED',
       },
       gpu: {
-        model: 'Intel UHD Graphics (Alder Lake-U 64 EU)',
-        vramGb: 8,
-        isDedicated: false,
-        powerW: 15,
-        provenance: 'MEASURED',
+        model: 'GeForce RTX 4060 8GB (perfil virtual)', vramGb: 8, isDedicated: true,
+        isDedicatedProvenance: 'SIMULATED', pcieGen: 'PCIe 4.0 x16', powerW: 115, provenance: 'SIMULATED',
       },
-      storage: {
-        model: 'Kingston KC3000 NVMe 1TB',
-        type: 'NVMe M.2',
-        capacityGb: 1000,
-        provenance: 'MEASURED',
-      },
-      psu: {
-        wattageW: 650,
-        rating: '80 PLUS Gold',
-        provenance: 'MEASURED',
-      },
-      cooling: {
-        type: 'Air Tower',
-        tdpCapacityW: 180,
-        provenance: 'MEASURED',
-      },
-      chassis: {
-        model: 'EVO Bench Open Frame ATX',
-        formFactor: 'ATX',
-        provenance: 'MEASURED',
-      },
-      fans: {
-        count: 4,
-        sizeMm: 120,
-        provenance: 'MEASURED',
-      },
-      display: {
-        resolution: '1920x1080',
-        refreshHz: 144,
-        provenance: 'MEASURED',
-      },
+      storage: { model: 'NVMe PCIe 4.0 1TB (perfil virtual)', type: 'NVMe M.2', capacityGb: 1000, provenance: 'SIMULATED' },
+      psu: { wattageW: 650, rating: '80 PLUS Gold (entrada de escenario)', provenance: 'SIMULATED' },
+      cooling: { model: 'Torre de aire 120W (entrada de escenario)', type: 'Air Tower', tdpCapacityW: 120, provenance: 'SIMULATED' },
+      chassis: { model: 'Gabinete ATX ventilado (perfil virtual)', formFactor: 'ATX', provenance: 'SIMULATED' },
+      fans: { count: 4, sizeMm: 120, provenance: 'SIMULATED' },
+      display: { resolution: '1920x1080', refreshHz: 144, provenance: 'SIMULATED' },
     };
   }
 
@@ -182,7 +166,11 @@ export class MachineAdapter {
    * Converts the payload into a Canonical Machine with strict provenance and sources.
    * Rejects error responses (401/503/error codes) and invalid payloads instead of fabricating AUTODETECT machines.
    */
-  static fromAgentPayload(raw: any): Machine {
+  static fromAgentPayload(raw: any, temporal: { nowMs: number; maxAgeMs?: number } = { nowMs: Date.now() }): Machine {
+    const maxAgeMs = temporal.maxAgeMs ?? 300_000;
+    if (!Number.isFinite(temporal.nowMs) || !Number.isFinite(maxAgeMs) || maxAgeMs <= 0 || maxAgeMs > 86_400_000) {
+      throw new Error('INVALID_TEMPORAL_EVALUATION_CONTEXT');
+    }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new Error('AUTODETECTION_FAILED: El payload del agente está vacío o tiene formato inválido.');
     }
@@ -221,11 +209,21 @@ export class MachineAdapter {
       throw new Error('AUTODETECTION_FAILED: El payload del agente no contiene hardware identificable.');
     }
 
+    const clipboardImport = clipboardImportForIdentity(raw);
+    const claimedCanonical = clipboardImport ? 'USER_ENTERED' : canonicalizeDataProvenance(raw.provenance ?? raw.overallProvenance);
+    const claimedPhysical = claimedCanonical === 'AGENT_REPORTED' || claimedCanonical === 'MEASURED';
+    const rawTimestampMs = typeof raw.timestamp === 'string' ? Date.parse(raw.timestamp) : Number.NaN;
+    const hasRawTimestamp = Number.isFinite(rawTimestampMs);
+    if (claimedPhysical && !hasRawTimestamp) throw new Error('INVALID_HARDWARE_TIMESTAMP: la captura física no declara timestamp UTC; no se sustituye por recepción.');
+    if (claimedPhysical && rawTimestampMs - temporal.nowMs > 120_000) throw new Error('INVALID_HARDWARE_TIMESTAMP_CLOCK_SKEW');
+    if (claimedPhysical && temporal.nowMs - rawTimestampMs > maxAgeMs) throw new Error('STALE_CAPTURE: el inventario físico superó el tiempo de validez; se requiere una nueva captura.');
+    const importedAtUtc = clipboardImport ? (hasRawTimestamp ? new Date(rawTimestampMs).toISOString() : new Date().toISOString()) : null;
+
     // If agent already packaged structured machine inventory, format into canonical telemetry
     const formattedTelemetry = {
       Protocol: raw.protocol || 'EVO_LOCAL_AGENT_V1',
-      Provenance: raw.overallProvenance || 'SYSTEM_REPORTED',
-      Timestamp: raw.timestamp || new Date().toISOString(),
+      Provenance: raw.source === 'WINDOWS_CIM_WMI_CLIPBOARD' ? 'USER_ENTERED' : (raw.overallProvenance ?? raw.provenance ?? 'UNKNOWN'),
+      Timestamp: importedAtUtc || (hasRawTimestamp ? new Date(rawTimestampMs).toISOString() : undefined),
       CPU: {
         Model: raw.cpu?.name || raw.cpu?.model || 'UNKNOWN',
         Cores: this.positiveOrNull(raw.cpu?.numberOfCores, raw.cpu?.cores),
@@ -329,9 +327,39 @@ export class MachineAdapter {
     };
 
     const machine = WindowsDetectionService.buildMachineFromTelemetry(formattedTelemetry);
+    const stableAgentId = typeof raw.machineId === 'string' && /^MCH-WIN-[a-f0-9]{16}$/i.test(raw.machineId)
+      ? raw.machineId : null;
+    const payloadCanonical = claimedCanonical;
+    const physicalOrigin = payloadCanonical === 'AGENT_REPORTED' || payloadCanonical === 'MEASURED';
+    if (stableAgentId && physicalOrigin) {
+      machine.id = stableAgentId;
+    } else {
+      machine.id = createLegacyPhysicalMachineId({
+        cpu: formattedTelemetry.CPU.Model,
+        board: [formattedTelemetry.Motherboard.Manufacturer, formattedTelemetry.Motherboard.Model],
+        bios: [formattedTelemetry.BIOS.Vendor, formattedTelemetry.BIOS.Version],
+        os: formattedTelemetry.OS.Edition,
+      });
+    }
+    if (typeof raw.alias === 'string' && raw.alias.trim()) machine.alias = raw.alias.trim();
     machine.machineType = undefined;
-    machine.source = 'AUTODETECT';
-    machine.notes = 'Telemetría capturada directamente por EVO Local Agent (Windows CIM/WMI nativo en 127.0.0.1:43921).';
+    machine.canonicalProvenance = payloadCanonical;
+    machine.source = physicalOrigin && !clipboardImport ? 'AUTODETECT' : payloadCanonical === 'SIMULATED' ? 'PROFILE' : 'IMPORTED';
+    machine.isDetected = physicalOrigin && !clipboardImport && hasAgentPhysicalIdentity({ ...machine, source: 'AUTODETECT', isDetected: true });
+    if (!machine.isDetected) {
+      machine.id = `${clipboardImport ? 'MCH-IMPORT' : 'MCH-UNVERIFIED'}-${machine.id.replace(/^MCH-(?:WIN|IMPORT)-/, '')}`;
+      machine.detectedAt = undefined;
+      machine.updatedAt = importedAtUtc || (hasRawTimestamp ? new Date(rawTimestampMs).toISOString() : undefined);
+    }
+    if (clipboardImport) {
+      machine.overallProvenance = 'USER_ENTERED';
+      downgradeProvenanceToUserRecord(machine);
+    }
+    machine.notes = clipboardImport
+      ? 'Inventario CIM/JSON importado por el usuario (USER_RECORD). No fue autenticado ni emparejado con EVO Local Agent; no acredita identidad física ni medición del host.'
+      : !physicalOrigin
+        ? `Payload estructurado con procedencia ${payloadCanonical}; no acredita identidad física ni medición del host y no se guarda como inventario PHYSICAL_AGENT.`
+        : `Inventario recibido desde EVO Local Agent por loopback (Windows CIM/WMI). Identidad: ${raw.machineIdentity?.kind || (stableAgentId ? 'AGENT_STABLE_ID' : 'LEGACY_PLATFORM_HASH')}; estabilidad ${raw.machineIdentity?.stable === false ? 'NO garantizada ante cambios de plataforma' : 'declarada por CIM'}.`;
     return machine;
   }
 
@@ -350,7 +378,7 @@ export class MachineAdapter {
       return this.createBlankMachine();
     }
     try {
-      return this.fromAgentPayload(WindowsDetectionService.toAgentInventoryPayload(rawTelemetry));
+      return this.fromAgentPayload(WindowsDetectionService.toAgentInventoryPayload(rawTelemetry), { nowMs: Date.now() });
     } catch {
       return this.createBlankMachine();
     }
@@ -363,7 +391,7 @@ export class MachineAdapter {
   /**
    * Maps a canonical Machine entity into UserHardwarePassport without inventing missing fields.
    */
-  static toHardwarePassport(machine: Machine): UserHardwarePassport {
+  static toHardwarePassport(machine: Machine, nowMs: number = Date.now()): UserHardwarePassport {
     const cores = machine.cpu.cores > 0 ? machine.cpu.cores : undefined;
     const threads = machine.cpu.threads > 0 ? machine.cpu.threads : undefined;
     const ramTotalGB = machine.ram.sizeGb > 0 ? machine.ram.sizeGb : undefined;
@@ -390,9 +418,12 @@ export class MachineAdapter {
 
     const validProvenances = new Set<NonNullable<UserHardwarePassport['provenance']>>([
       'MEASURED',
+      'AGENT_REPORTED',
+      'DERIVED',
       'SYSTEM_REPORTED',
       'DETECTED',
       'BROWSER_REPORTED',
+      'USER_ENTERED',
       'ESTIMATED',
       'SIMULATED',
       'UNKNOWN',
@@ -403,7 +434,18 @@ export class MachineAdapter {
       ? (machine.overallProvenance as NonNullable<UserHardwarePassport['provenance']>)
       : 'UNKNOWN';
 
+    const physical = hasAgentPhysicalIdentity(machine);
+    const canonicalProvenance = physical ? canonicalizeDataProvenance(machine.canonicalProvenance ?? prov)
+      : machine.source === 'IMPORTED' && machine.overallProvenance === 'USER_ENTERED' ? 'USER_ENTERED' as const
+      : canonicalizeDataProvenance(prov);
+    const capturedAt = machine.detectedAt || machine.updatedAt;
+    const captureMs = capturedAt ? Date.parse(capturedAt) : Number.NaN;
+    const stale = physical && (!Number.isFinite(captureMs) || captureMs - nowMs > 120_000 || nowMs - captureMs > 300_000);
+    const verifiedPhysical = physical && !stale && (canonicalProvenance === 'AGENT_REPORTED' || canonicalProvenance === 'MEASURED');
     return {
+      schemaVersion: 'EVO_HARDWARE_PASSPORT_V1',
+      recordOrigin: physical ? 'PHYSICAL_AGENT' : machine.source === 'IMPORTED' && machine.overallProvenance === 'USER_ENTERED' ? 'USER_RECORD' : 'VIRTUAL_DRAFT',
+      machineId: physical ? machine.id : undefined,
       cpuModel: machine.cpu.model !== 'UNKNOWN' ? machine.cpu.model : undefined,
       cpuCores: cpuCoresLabel,
       cores,
@@ -415,6 +457,8 @@ export class MachineAdapter {
       ramSpeedMhz: ramClockMhz,
       ramConfiguredClockMhz: ramClockMhz,
       ramSpdSpeedMhz: ramSpdMhz,
+      ramChannels: typeof machine.ram.channels === 'number' ? machine.ram.channels : null,
+      ramSlotsUsed: typeof machine.ram.slotsUsed === 'number' ? machine.ram.slotsUsed : null,
       ramType: machine.ram.type !== 'UNKNOWN' ? machine.ram.type : 'UNKNOWN',
       gpuModel: machine.gpu.model !== 'UNKNOWN' ? machine.gpu.model : undefined,
       vramGb: gpuVramGB,
@@ -433,9 +477,13 @@ export class MachineAdapter {
         machine.os?.version && machine.os.version !== 'UNKNOWN'
           ? machine.os.version
           : undefined,
-      capturedAt: machine.detectedAt || machine.updatedAt || new Date().toISOString(),
-      isVerified: prov === 'SYSTEM_REPORTED' || prov === 'MEASURED',
-      provenance: prov,
+      capturedAt: Number.isFinite(captureMs) ? new Date(captureMs).toISOString() : undefined,
+      expiresAtUtc: physical && Number.isFinite(captureMs) ? new Date(captureMs + 300_000).toISOString() : undefined,
+      validity: physical ? (stale ? 'STALE' : 'VALID') : canonicalProvenance === 'UNKNOWN' ? 'UNKNOWN' : 'VALID',
+      physicallyEligible: verifiedPhysical,
+      canonicalProvenance,
+      isVerified: verifiedPhysical,
+      provenance: physical ? prov : machine.source === 'IMPORTED' && machine.overallProvenance === 'USER_ENTERED' ? 'USER_ENTERED' : prov,
     };
   }
 
@@ -443,27 +491,27 @@ export class MachineAdapter {
    * Saves active machine to persistent storage and notifies the system
    */
   static saveActiveMachine(machine: Machine): void {
+    if (!hasAgentPhysicalIdentity(machine)) {
+      console.warn('[MachineAdapter] Borrador, referencia o ID físico débil rechazado en claves de inventario físico; use MachineWorkspaceRepository.');
+      return;
+    }
+    const passport = this.toHardwarePassport(machine);
+    if (passport.validity !== 'VALID' || !passport.physicallyEligible || !passport.isVerified) {
+      console.warn('[MachineAdapter] Captura física STALE o no verificada; no se persiste como pasaporte activo.');
+      return;
+    }
     if (typeof localStorage === 'undefined') {
       return;
     }
     try {
       localStorage.setItem('evo_lab_core_active_machine_v1', JSON.stringify(machine));
       localStorage.setItem('evo_autodetected_hardware', JSON.stringify(machine));
+      savePhysicalHardwarePassport(passport);
 
-      // Also append to saved machines list if not already there
-      const raw = localStorage.getItem('evo_lab_core_saved_machines_v1');
-      const list: Machine[] = raw ? JSON.parse(raw) : [];
-      const idx = list.findIndex((m) => m.id === machine.id);
-      if (idx >= 0) {
-        list[idx] = machine;
-      } else {
-        list.unshift(machine);
-      }
-      localStorage.setItem('evo_lab_core_saved_machines_v1', JSON.stringify(list));
-
-      // Broadcast update event
+      // Broadcast only guarded PHYSICAL inventory updates.
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('evo_hardware_updated', { detail: machine }));
+        window.dispatchEvent(new CustomEvent(EVO_PHYSICAL_MACHINE_UPDATED_EVENT, { detail: machine }));
       }
     } catch (err) {
       console.warn('[MachineAdapter] Error saving active machine (non-fatal):', err);
@@ -475,7 +523,7 @@ export class MachineAdapter {
    * RULE 8: If autodetection has not run, NEVER load a demo machine.
    * Returns a blank incomplete machine with status UNKNOWN.
    */
-  static loadExistingMachine(): Machine {
+  static loadExistingMachine(nowMs: number = Date.now()): Machine {
     if (typeof localStorage === 'undefined') {
       return this.createBlankMachine('PC Sin Detectar (Pendiente de Detección)');
     }
@@ -483,17 +531,14 @@ export class MachineAdapter {
       const active = localStorage.getItem('evo_lab_core_active_machine_v1');
       if (active) {
         const parsed = JSON.parse(active);
-        if (parsed && parsed.id && parsed.cpu) return parsed;
+        if (hasAgentPhysicalIdentity(parsed) && isUsablePhysicalHardwarePassport(this.toHardwarePassport(parsed, nowMs), nowMs)) return parsed;
       }
 
       const autodetected = localStorage.getItem('evo_autodetected_hardware');
       if (autodetected) {
-        return this.fromDetectedHardware(JSON.parse(autodetected));
-      }
-
-      const c01Specs = localStorage.getItem('evo_c01_specs');
-      if (c01Specs) {
-        return this.fromDetectedHardware(JSON.parse(c01Specs));
+        const parsed = JSON.parse(autodetected);
+        // Only canonical agent inventory is authoritative; pasted C01/CIM JSON is a user record.
+        if (hasAgentPhysicalIdentity(parsed) && isUsablePhysicalHardwarePassport(this.toHardwarePassport(parsed, nowMs), nowMs)) return parsed;
       }
     } catch (err) {
       console.warn('[MachineAdapter] Error loading stored machine:', err);
