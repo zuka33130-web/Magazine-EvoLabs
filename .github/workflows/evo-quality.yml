@@ -24,13 +24,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout con historial (baseline inmutable de Tomo 03)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # evo-tomo03-professional.test.ts compara módulos intactos contra 11bc22b.
           fetch-depth: 0
 
       - name: Node.js 22 + dependencias bloqueadas
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -87,7 +87,7 @@ jobs:
 
       - name: Publicar artefactos TEST de navegador únicamente ante fallo
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: evo-browser-failure-${{ github.run_id }}
           path: |

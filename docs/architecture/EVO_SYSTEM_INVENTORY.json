@@ -1,19 +1,19 @@
 {
   "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
-  "generatedAtUtc": "2026-12-14T19:18:53.065Z",
+  "generatedAtUtc": "2026-12-14T19:27:02.848Z",
   "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
   "git": {
     "branch": "arena/1eac5b5e-magazine-evolabs",
-    "head": "e4110a27bb564073d0a28576ab82005611a6fdcb",
+    "head": "b6c0c34be35e526e16bdd9e297831e3a80507338",
     "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
-    "remoteBranchHead": "e4110a27bb564073d0a28576ab82005611a6fdcb",
-    "workingTreeChanges": 334
+    "remoteBranchHead": "b6c0c34be35e526e16bdd9e297831e3a80507338",
+    "workingTreeChanges": 5
   },
   "fileReconciliation": {
     "selectionSource": "GIT_LS_FILES",
     "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
-    "versionableFiles": 1026,
-    "activeInventoryFiles": 981,
+    "versionableFiles": 1027,
+    "activeInventoryFiles": 982,
     "archiveReserveFiles": 43,
     "generatedInventoryFiles": 2,
     "otherSkippedPathFiles": 0,
@@ -22,7 +22,7 @@
     "status": "PASS"
   },
   "totals": {
-    "repositoryFilesExcludingGeneratedAndArchive": 981,
+    "repositoryFilesExcludingGeneratedAndArchive": 982,
     "frontendSourceModules": 825,
     "reachableFrontendModules": 775,
     "runtimeReachableSourceModules": 779,
@@ -105,7 +105,7 @@
       "checksCount": 13,
       "evidencesCount": 73
     },
-    "validatedAt": "2026-12-14T19:18:53.042Z"
+    "validatedAt": "2026-12-14T19:27:02.827Z"
   },
   "tomos": [
     {

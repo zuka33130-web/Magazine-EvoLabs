@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -51,9 +51,26 @@ jobs:
         env:
           EVO_PREVIEW_URL: ${{ env.EVO_PREVIEW_URL }}
         run: npm run evo:preview:smoke
+      - name: Publicar resumen verificable en GitHub Checks
+        if: always()
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          const file = 'artifacts/preview-smoke/report.json';
+          const lines = ['## EVO Public Preview · resultado externo', ''];
+          if (!fs.existsSync(file)) {
+            lines.push('**FAIL:** el runner no produjo `report.json`.');
+          } else {
+            const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+            lines.push(`- URL: ${r.baseUrl}`, `- Transporte: ${r.transport}`, `- Resultado: **${r.summary?.passed ?? 0}/${r.summary?.total ?? 0} PASS · ${r.summary?.failed ?? '?'} FAIL**`, `- Inicio/fin UTC: ${r.generatedAtUtc} / ${r.finishedAtUtc || 'UNKNOWN'}`, `- physicalWindowsHardwareValidated: **${r.physicalWindowsHardwareValidated}**`, '', '| Check | Estado | ms | Detalle |', '|---|---|---:|---|');
+            for (const c of r.checks || []) lines.push(`| ${String(c.name).replaceAll('|', '\|')} | ${c.status} | ${c.durationMs} | ${String(typeof c.detail === 'object' ? JSON.stringify(c.detail) : c.detail || '').replaceAll('|', '\|').replaceAll('\n', ' ').slice(0, 900)} |`);
+            lines.push('', '### Diagnóstico agregado', '```json', JSON.stringify({ failures: r.failures, pageErrors: r.pageErrors, sameOriginHttpErrors: r.sameOriginHttpErrors, unexpectedConsoleErrors: r.unexpectedConsoleErrors, externalConsoleWarnings: r.externalConsoleWarnings }, null, 2).slice(0, 50000), '```');
+          }
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          NODE
       - name: Publicar informe y capturas (incluso ante fallo)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: evo-public-preview-${{ github.run_id }}
           path: artifacts/preview-smoke/

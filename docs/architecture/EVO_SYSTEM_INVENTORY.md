@@ -1,18 +1,18 @@
 # EVO LABS — Inventario técnico reproducible
 
-Generado: 2026-12-14T19:18:53.065Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
+Generado: 2026-12-14T19:27:02.848Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 
 ## Estado Git
 
-- Rama: `arena/1eac5b5e-magazine-evolabs` · HEAD: `e4110a27bb564073d0a28576ab82005611a6fdcb` · main: `753aef5c112459a74867e4d165d6ef9c1360632a`
-- HEAD de la rama remota actual: `e4110a27bb564073d0a28576ab82005611a6fdcb`
-- Cambios de working tree al generar: **334** (incluye trabajo posterior sin commit; HEAD no es el inventario funcional completo).
+- Rama: `arena/1eac5b5e-magazine-evolabs` · HEAD: `b6c0c34be35e526e16bdd9e297831e3a80507338` · main: `753aef5c112459a74867e4d165d6ef9c1360632a`
+- HEAD de la rama remota actual: `b6c0c34be35e526e16bdd9e297831e3a80507338`
+- Cambios de working tree al generar: **5** (incluye trabajo posterior sin commit; HEAD no es el inventario funcional completo).
 
 ## Totales
 
 | Recurso | Cantidad |
 |---|---:|
-| repositoryFilesExcludingGeneratedAndArchive | 981 |
+| repositoryFilesExcludingGeneratedAndArchive | 982 |
 | frontendSourceModules | 825 |
 | reachableFrontendModules | 775 |
 | runtimeReachableSourceModules | 779 |
@@ -37,7 +37,7 @@ Generado: 2026-12-14T19:18:53.065Z · Esquema: `EVO_SYSTEM_INVENTORY_V1`
 ## Reconciliación con Git / checkout limpio
 
 - Selección reproducible: `git ls-files -co --exclude-standard -z`; un paquete fuente sin `.git` usa el walker determinista equivalente y debe satisfacer la misma ecuación. El método efectivo queda registrado en el JSON, sin convertir esa diferencia ambiental en drift funcional.
-- Ecuación: **1026 archivos seleccionados = 981 activos + 43 Reserva + 2 inventarios generados + 0 otras rutas excluidas**.
+- Ecuación: **1027 archivos seleccionados = 982 activos + 43 Reserva + 2 inventarios generados + 0 otras rutas excluidas**.
 - Estado: **PASS** · archivos activos de la selección ausentes del walker: **0**.
 
 ## Matriz de tomos
