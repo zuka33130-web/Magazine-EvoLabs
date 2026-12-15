@@ -33,8 +33,8 @@ export const Page04Topology: React.FC = () => {
           Una placa madre no es simplemente una base de plástico donde atornillar componentes: es una red de pistas y enlaces eléctricos. La topología concreta depende del procesador y del modelo de placa: algunas conexiones salen directamente de la CPU y otras pasan por el chipset. La foto es una referencia visual; no representa el cableado exacto de todos los equipos.
         </p>
         <figure className="relative overflow-hidden rounded-lg border border-yellow-400/30 bg-black/40">
-          <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/Computer_Motherboard_Closeup.jpg/1280px-Computer_Motherboard_Closeup.jpg" alt="Primer plano de una placa madre y sus componentes" loading="lazy" className="w-full h-28 sm:h-32 object-cover" />
-          <figcaption className="px-2 py-1 text-[8px] font-mono-tech text-zinc-400">PLACA MADRE // FOTOGRAFÍA DE REFERENCIA · LENHARTH SYSTEMS / CC0</figcaption>
+          <img src="/src/assets/images/cap_01_silicon_1789531835511.jpg" alt="Primer plano de una placa madre y sus componentes" loading="lazy" className="w-full h-28 sm:h-32 object-cover" />
+          <figcaption className="px-2 py-1 text-[8px] font-mono-tech text-zinc-400">SILICIO // RECURSO VISUAL DEL ARCHIVO EVO LABS</figcaption>
         </figure>
       </div>
 
