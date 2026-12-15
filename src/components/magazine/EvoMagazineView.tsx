@@ -23,7 +23,6 @@ interface EvoMagazineViewProps {
 type ViewMode = 'continuous' | 'single' | 'spread';
 const clampPage = (page: number) => Math.max(1, Math.min(TOMO01_PAGE_COUNT, page));
 const pad = (n: number) => String(n).padStart(2, '0');
-const EDITORIAL_PDF_URL = `${import.meta.env.BASE_URL || '/'}${TOMO01_EDITORIAL_PDF.slice(1)}`.replace(/([^:]\/)\/+/g, '$1');
 
 function initialPageFromLocation(fallback: number) {
   try {
@@ -231,7 +230,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
   };
 
   const downloadEditorialPdf = () => {
-    const anchor = document.createElement('a'); anchor.href = EDITORIAL_PDF_URL; anchor.download = TOMO01_EDITORIAL_PDF_FILENAME; document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    const anchor = document.createElement('a'); anchor.href = TOMO01_EDITORIAL_PDF; anchor.download = TOMO01_EDITORIAL_PDF_FILENAME; document.body.appendChild(anchor); anchor.click(); anchor.remove();
   };
 
   const displayCount = viewMode === 'spread' && spreadStart < 46 && spreadStart > 1 ? `${pad(spreadStart)}–${pad(spreadStart + 1)}` : pad(currentPage);
@@ -257,7 +256,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
           <div className="t01-toolbar__actions">
             <button type="button" className="t01-tool-button" onClick={() => setDrawerOpen(true)} title="Abrir bitácora y exportaciones"><NotebookPen size={15} /><span className="t01-tool-label">Bitácora</span></button>
             <button id="btn-imprimir-datos" type="button" className="t01-tool-button" onClick={printWithData} disabled={busy !== null} title="Imprimir con mis datos">{busy === 'print' ? <LoaderCircle size={15} className="animate-spin" /> : <Printer size={15} />}<span className="t01-tool-label">Imprimir con mis datos</span></button>
-            <a id="btn-descargar-pdf" className="t01-tool-button t01-toolbar__primary" href={EDITORIAL_PDF_URL} download={TOMO01_EDITORIAL_PDF_FILENAME} title="Descargar PDF editorial A4 preflightado"><Download size={15} /><span>PDF editorial</span></a>
+            <a id="btn-descargar-pdf" className="t01-tool-button t01-toolbar__primary" href={TOMO01_EDITORIAL_PDF} download={TOMO01_EDITORIAL_PDF_FILENAME} title="Descargar PDF editorial A4 preflightado"><Download size={15} /><span>PDF editorial</span></a>
           </div>
         </div>
         <div className="t01-toolbar__sub"><span><i />{notice}</span><span>A4 · 210×297 mm · 46/46</span><span>Texto vectorial + foto documental + SVG</span><a href={standalonePrintUrl} target="_blank" rel="noopener noreferrer">Pestaña limpia de impresión <ExternalLink size={10} style={{ verticalAlign: 'middle' }} /></a></div>

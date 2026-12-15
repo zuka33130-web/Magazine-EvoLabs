@@ -1,19 +1,19 @@
 {
   "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
-  "generatedAtUtc": "2026-12-15T01:49:28.487Z",
+  "generatedAtUtc": "2026-12-15T05:38:11.597Z",
   "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
   "git": {
     "branch": "arena/1eac5b5e-magazine-evolabs",
-    "head": "6b056e780958207d5ae98b5150a0dad291d01773",
+    "head": "6c769310cdb4e38618e789551494769d05298416",
     "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
-    "remoteBranchHead": "6b056e780958207d5ae98b5150a0dad291d01773",
-    "workingTreeChanges": 56
+    "remoteBranchHead": "6c769310cdb4e38618e789551494769d05298416",
+    "workingTreeChanges": 2
   },
   "fileReconciliation": {
     "selectionSource": "GIT_LS_FILES",
     "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
-    "versionableFiles": 1098,
-    "activeInventoryFiles": 1026,
+    "versionableFiles": 1135,
+    "activeInventoryFiles": 1063,
     "archiveReserveFiles": 70,
     "generatedInventoryFiles": 2,
     "otherSkippedPathFiles": 0,
@@ -22,10 +22,10 @@
     "status": "PASS"
   },
   "totals": {
-    "repositoryFilesExcludingGeneratedAndArchive": 1026,
-    "frontendSourceModules": 861,
-    "reachableFrontendModules": 809,
-    "runtimeReachableSourceModules": 813,
+    "repositoryFilesExcludingGeneratedAndArchive": 1063,
+    "frontendSourceModules": 873,
+    "reachableFrontendModules": 770,
+    "runtimeReachableSourceModules": 774,
     "tomos": 12,
     "schoolLevels": 9,
     "pedagogicalProfiles": 12,
@@ -39,17 +39,17 @@
     "tomo02MagazineHeadlines": 200,
     "tomo02Magazine40Articles": 40,
     "legacyTomo02Mappings": 27,
-    "publicAssets": 15,
-    "documents": 17,
-    "testAndVerificationScripts": 45,
+    "publicAssets": 19,
+    "documents": 18,
+    "testAndVerificationScripts": 48,
     "agentSourceModules": 11
   },
   "runtimeEntrypoints": [
     {
       "runtime": "BROWSER_SPA",
       "entrypoint": "src/main.tsx",
-      "reachableModules": 810,
-      "reachableSrcModules": 809
+      "reachableModules": 771,
+      "reachableSrcModules": 770
     },
     {
       "runtime": "EXPRESS_API",
@@ -105,7 +105,7 @@
       "checksCount": 13,
       "evidencesCount": 70
     },
-    "validatedAt": "2026-12-15T01:49:28.463Z"
+    "validatedAt": "2026-12-15T05:38:11.578Z"
   },
   "tomos": [
     {
@@ -1905,6 +1905,294 @@
       "path": "src/components/home/EvoTomeCommercialCard.tsx",
       "consumers": [],
       "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/AntesDespuesCompare.tsx",
+      "consumers": [
+        "src/components/magazine/Page15Chapter03Frametime.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/ChapterHeroOpener.tsx",
+      "consumers": [
+        "src/components/magazine/Page06Chapter01Opener.tsx",
+        "src/components/magazine/Page11Chapter02Opener.tsx",
+        "src/components/magazine/Page14Chapter03Opener.tsx",
+        "src/components/magazine/Page17Chapter04Opener.tsx",
+        "src/components/magazine/Page20Chapter05Opener.tsx",
+        "src/components/magazine/Page35Chapter06Opener.tsx",
+        "src/components/magazine/Page38Chapter07Opener.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/DossierP01Checkpoint.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP02PuertasArranque.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP03AppsInicio.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP04Operacion100Programas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP05SegundoPlano.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP06ServiciosWindows.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP07SysMainExperimento.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP08TareasProgramadas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP09TemporalesLimpieza.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP10LimpiezaProfunda.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP11MicroTweaks.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP12FinalCheckpoint.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/InternetDiceEvoMide.tsx",
+      "consumers": [
+        "src/components/magazine/Page05Mito01Ram.tsx",
+        "src/components/magazine/Page09Chapter01Mito02.tsx",
+        "src/components/magazine/Page13Chapter02Mito03.tsx",
+        "src/components/magazine/Page16Chapter03Mito04.tsx",
+        "src/components/magazine/Page19Chapter04Mito05.tsx",
+        "src/components/magazine/Page22Chapter05Mito06.tsx",
+        "src/components/magazine/Page37Chapter06Mito07.tsx",
+        "src/components/magazine/Page40Chapter07Mito08.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/Page01Cover.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page02Manifesto.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page03PactoLector.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page04MetodoEvo.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page04Topology.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page05Mito01Ram.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page05PruebaCero.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page06Chapter01Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page06SistemaEvo.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page07Chapter01Trampas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page07Index.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page08Chapter01PowerShell.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page09Chapter01Mito02.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page10Chapter01FichaEvo.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page11Chapter02Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page12Chapter02Latencias.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page13Chapter02Mito03.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page14Chapter03Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page15Chapter03Frametime.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page16Chapter03Mito04.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page17Chapter04Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page18Chapter04MurosTermicos.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page19Chapter04Mito05.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page20Chapter05Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page21Chapter05Kernel.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page22Chapter05Mito06.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page35Chapter06Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page36Chapter06ArbolForense.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page37Chapter06Mito07.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page38Chapter07Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page39Chapter07MatrizAB.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page40Chapter07Mito08.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page45FuentesTecnicas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page46BackCover.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/SemaforoEvo.tsx",
+      "consumers": [
+        "src/components/magazine/DossierP01Checkpoint.tsx",
+        "src/components/magazine/DossierP03AppsInicio.tsx",
+        "src/components/magazine/DossierP06ServiciosWindows.tsx",
+        "src/components/magazine/DossierP09TemporalesLimpieza.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/tomo01/types.ts",
+      "consumers": [
+        "src/components/magazine/MagazineMasterPage.tsx",
+        "src/components/magazine/tomo01/EditorialPrimitives.tsx",
+        "src/components/magazine/tomo01/LabProtocol.tsx",
+        "src/components/magazine/tomo01/TechnicalDiagrams.tsx",
+        "src/components/magazine/tomo01/Tomo01Page.tsx",
+        "src/components/magazine/tomo01/content.ts",
+        "src/components/magazine/tomo01/labs.ts",
+        "src/components/magazine/tomo01/sources.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
     },
     {
       "path": "src/components/navigation/EvoSidebarNav.tsx",

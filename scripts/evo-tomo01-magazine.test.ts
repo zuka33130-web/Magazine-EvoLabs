@@ -152,6 +152,9 @@ test('Integración pública activa: portada editorial y PDF canónico sólo en T
     assert.ok(source.includes('TOMO01_EDITORIAL_PDF') && source.includes('TOMO01_EDITORIAL_PDF_FILENAME'), `${surface}: falta descarga canónica`);
     assert.ok(source.includes('download={TOMO01_EDITORIAL_PDF_FILENAME}'), `${surface}: falta nombre nativo de descarga`);
   }
+  const reader = read('src/components/magazine/EvoMagazineView.tsx').toString('utf8');
+  assert.ok(!reader.includes('import.meta.env'), 'El lector debe seguir siendo compatible con los harness esbuild de CI');
+  assert.ok(reader.includes('href={TOMO01_EDITORIAL_PDF}'));
   const publicShell = read('src/components/public/PublicShell.tsx').toString('utf8');
   assert.ok(publicShell.includes("onOpenMagazineTomo01") && publicShell.includes("{ type: 'APP_SECTION', section: 'magazine' }"));
   const appRouter = read('src/App.tsx').toString('utf8');
