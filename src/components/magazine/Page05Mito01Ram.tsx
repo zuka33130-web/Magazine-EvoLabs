@@ -20,7 +20,7 @@ export const Page05Mito01Ram: React.FC = () => {
           consejoPopular="Poner la memoria RAM en los slots 1 y 3 da exactamente igual que en los slots 2 y 4: mientras hagan clic y Windows sume los GB, funcionan con el mismo rendimiento."
           fuentePopular="Comentarios habituales en videos de ensamblado y redes sociales"
           realidadTecnica="En muchas placas ATX con cuatro ranuras, el fabricante recomienda A2 y B2 para dos módulos; no es una regla universal. La topología de pistas (Daisy-Chain o T-Topology), el diseño de la placa, el controlador de memoria, el número de módulos y la BIOS influyen en la estabilidad y frecuencia alcanzable. A1/B1 no implica automáticamente una pérdida fija de rendimiento ni daño. Regla EVO: identificá las ranuras por sus etiquetas impresas y seguí el diagrama del manual exacto de tu motherboard."
-          experimento="Protocolo EVO didáctico: comparación de arranque y verificación de estabilidad de un kit de alta frecuencia instalado primero en slots A1/B1 y luego en la posición A2/B2 recomendada por el fabricante de la placa."
+          experimento="Protocolo EVO: consultá el manual del modelo exacto, instalá los módulos en las ranuras primarias indicadas y verificá capacidad, frecuencia efectiva, modo de canal y estabilidad. No fuerces una disposición alternativa solo para buscar una diferencia de rendimiento."
           herramientaMedicion="Prueba de memoria (MemTest86 o Windows Memory Diagnostic) + Monitor de errores de hardware (HWiNFO64 WHEA)"
           resultado="empeoro"
           resultadoDetalle="El resultado depende de la placa y del kit: registrá si inicia, la frecuencia efectiva, los errores WHEA y el resultado de una prueba de memoria. No presupongas que una posición siempre gana."
