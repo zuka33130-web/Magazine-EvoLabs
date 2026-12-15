@@ -3,6 +3,7 @@ build/
 dist/
 coverage/
 /artifacts/
+/.arena/
 .DS_Store
 *.log
 .env*

@@ -10,9 +10,11 @@ import {
   Sparkles,
   Lock,
   FileText,
+  Download,
 } from 'lucide-react';
 import { EvoTomeExpandedItem } from '../../data/evoTomesExpandedData';
 import { useEvoAccess } from '../../auth/EvoAccessContext';
+import { TOMO01_EDITORIAL_COVER, TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../../data/tomo01Editorial';
 
 interface EvoTomeCardExpandedProps {
   tome: EvoTomeExpandedItem;
@@ -213,7 +215,11 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
            =================================================================== */}
         <div className="lg:col-span-3 flex flex-col items-center sm:items-start justify-between h-full gap-4">
           <button type="button" onClick={() => onOpenDossier?.(tome.number)} className="w-full max-w-[240px] cursor-pointer text-left" aria-label={`Ver ficha del Tomo ${tome.number}: ${tome.title}`}>
-            <EvoTomeKeyArt tomeNumber={tome.number} title={tome.title} subtitle={tome.tagline} />
+            {tome.number === '01' ? (
+              <span className="block aspect-[2/3] w-full overflow-hidden rounded-xl border border-amber-400/25 bg-[#05080c] shadow-lg">
+                <img src={TOMO01_EDITORIAL_COVER} alt="Portada editorial de EVO LABS Tomo 01 · Conocé tu PC, de cero a laboratorio" width={840} height={1260} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.01]" />
+              </span>
+            ) : <EvoTomeKeyArt tomeNumber={tome.number} title={tome.title} subtitle={tome.tagline} />}
           </button>
 
           {/* Quick Magazine / Covers Button */}
@@ -223,8 +229,19 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
             className="w-full max-w-[220px] py-1.5 px-2.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 text-zinc-400 hover:text-white font-mono-tech text-[10px] uppercase font-bold border border-zinc-800/80 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <BookOpen className="w-3 h-3 text-amber-400" />
-            <span>VER PORTADA & ARTE →</span>
+            <span>{tome.number === '01' ? 'ABRIR MAGAZINE A4 →' : 'VER PORTADA & ARTE →'}</span>
           </button>
+          {tome.number === '01' && (
+            <a
+              id="btn-descargar-pdf-catalogo"
+              href={TOMO01_EDITORIAL_PDF}
+              download={TOMO01_EDITORIAL_PDF_FILENAME}
+              className="flex w-full max-w-[220px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 px-2.5 py-2 font-mono-tech text-[10px] font-bold uppercase text-amber-300 transition-colors hover:bg-amber-400/10"
+              title="PDF editorial preflightado · 46 páginas A4 · planilla en blanco"
+            >
+              <Download className="h-3.5 w-3.5" /> PDF A4 · 46 páginas
+            </a>
+          )}
         </div>
 
         {/* ===================================================================

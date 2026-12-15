@@ -168,7 +168,7 @@ export const PublicShell: React.FC<PublicShellProps> = ({
             }}
             onOpenMagazineTomo01={() => {
               if (onNavigateTarget) {
-                onNavigateTarget({ type: 'TOME', tomeNumber: '01' });
+                onNavigateTarget({ type: 'APP_SECTION', section: 'magazine' });
               }
             }}
             onOpenMagazineTomo02={() => {

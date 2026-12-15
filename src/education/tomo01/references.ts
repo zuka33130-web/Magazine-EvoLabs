@@ -1,6 +1,7 @@
 import type { EditorialReference } from '../contracts';
 
 const accessedAtUtc = '2026-12-14';
+const magazineAccessedAtUtc = '2026-12-12';
 const source = (
   id: string,
   organization: string,
@@ -11,6 +12,10 @@ const source = (
   scopeNote: string,
   epistemicClass: EditorialReference['epistemicClass'] = 'OFFICIAL_GUIDE',
 ): EditorialReference => ({ id, organization, title, url, version, publishedOrUpdatedUtc, accessedAtUtc, scopeNote, epistemicClass });
+const magazineSource = (
+  id: string, organization: string, title: string, url: string, scopeNote: string,
+  epistemicClass: EditorialReference['epistemicClass'] = 'OFFICIAL_GUIDE',
+): EditorialReference => ({ id, organization, title, url, version: 'Documentación oficial viva · edición A4', publishedOrUpdatedUtc: null, accessedAtUtc: magazineAccessedAtUtc, scopeNote, epistemicClass });
 
 export const TOMO01_REFERENCES = {
   siUnits: source('BIPM-SI', 'BIPM', 'The International System of Units (SI)', 'https://www.bipm.org/en/publications/si-brochure', 'SI Brochure · 9ª edición v2.01', '2022-12-01', 'Prefijos decimales y unidades coherentes; 1 kB = 1000 bytes.', 'NORMATIVE_FACT'),
@@ -39,6 +44,23 @@ export const TOMO01_REFERENCES = {
   intelX86: source('INTEL-SDM', 'Intel', 'Intel 64 and IA-32 Architectures Software Developer’s Manual', 'https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html', 'Volumen 1 · edición viva', null, 'Arquitectura básica, registros, pipeline conceptual y modelo de ejecución; no toda CPU implementa igual el pipeline.', 'MANUFACTURER_SPEC'),
   amdSoc: source('AMD-AM5', 'AMD', 'Socket AM5 Platform / Processor specifications', 'https://www.amd.com/en/products/processors/consumer/ryzen.html', 'Especificaciones por SKU · edición viva', null, 'Ejemplo de consulta por SKU/placa; nunca inferir carriles o memoria sólo por el nombre comercial.', 'MANUFACTURER_SPEC'),
   nistStats: source('NIST-SEMATECH', 'NIST/SEMATECH', 'e-Handbook of Statistical Methods — Exploratory Data Analysis', 'https://www.itl.nist.gov/div898/handbook/eda/eda.htm', 'Edición web oficial', null, 'Distribución, mediana, dispersión y análisis exploratorio; CV no aplica igual a valores con media cero.'),
+
+  // Edición Magazine A4 (corte 2026-12-12). Altas aditivas: las claves usadas
+  // por las lecciones A–I conservan su fecha y contenido histórico.
+  dpc: magazineSource('MS-DPC', 'Microsoft Learn', 'Introduction to DPC Objects', 'https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/introduction-to-dpc-objects', 'ISR, DPC y DISPATCH_LEVEL; una latencia DPC no se convierte en un umbral universal de FPS.'),
+  wpt: magazineSource('MS-WPR', 'Microsoft Learn', 'Windows Performance Toolkit', 'https://learn.microsoft.com/en-us/windows-hardware/test/wpt/', 'WPR/WPA para trazas temporales y atribución; una captura aislada no prueba causalidad.'),
+  services: magazineSource('MS-SERVICES', 'Microsoft Learn', 'Services · Service Control Manager', 'https://learn.microsoft.com/en-us/windows/win32/services/services', 'Automatic, Manual, trigger start y dependencias; detenido en una muestra no significa 0% permanente.'),
+  tasks: magazineSource('MS-TASKS', 'Microsoft Learn', 'Task Scheduler', 'https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-start-page', 'Acciones, triggers y exportación XML; deshabilitar no equivale a desinstalar.'),
+  startup: magazineSource('MS-STARTUP', 'Microsoft Learn', 'Win32_StartupCommand class', 'https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-startupcommand', 'Vista CIM de Run keys y carpetas de inicio; cobertura menor que Autoruns.'),
+  autoruns: magazineSource('MS-AUTORUNS', 'Microsoft Sysinternals', 'Autoruns for Windows', 'https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns', 'Inventario amplio de puntos de autoejecución; ocultar entradas Microsoft no vuelve seguro borrar terceros.'),
+  restore: magazineSource('MS-RESTORE', 'Microsoft Learn', 'System Restore', 'https://learn.microsoft.com/en-us/windows/win32/sr/system-restore', 'Alcance y límites de puntos de restauración; no reemplaza backup ni deshace cualquier tweak.'),
+  dism: magazineSource('MS-DISM', 'Microsoft Learn', 'Clean Up the WinSxS Folder', 'https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder', 'AnalyzeComponentStore y cleanup soportado; WinSxS no se borra con Explorer ni scripts.'),
+  drivers: magazineSource('MS-DRIVERS', 'Microsoft Learn', 'Device and Driver Installation', 'https://learn.microsoft.com/en-us/windows-hardware/drivers/install/', 'Paquetes, instalación y reversión de drivers; DDU no es requisito universal.'),
+  power: magazineSource('MS-POWER', 'Microsoft Learn', 'Power Management', 'https://learn.microsoft.com/en-us/windows/win32/power/power-management', 'Planes y estados dependen de edición, OEM y plataforma; GHz solicitados no son latencia garantizada.'),
+  pcieSpecifications: magazineSource('PCIE-SIG', 'PCI-SIG', 'PCI Express Specifications', 'https://pcisig.com/specifications', 'GT/s, lanes y codificación por generación; tasa PHY no equivale a throughput útil.', 'NORMATIVE_FACT'),
+  nvidiaReflex: magazineSource('NVIDIA-REFLEX', 'NVIDIA Developer', 'NVIDIA Reflex SDK', 'https://developer.nvidia.com/performance-rendering-tools/reflex', 'Control de cola y métricas de latencia del ecosistema soportado; no es click-to-photon universal.', 'MANUFACTURER_SPEC'),
+  presentMon: magazineSource('PRESENTMON', 'Intel / GameTechDev', 'PresentMon documentation and releases', 'https://github.com/GameTechDev/PresentMon', 'Métricas de presentación y GPU busy cuando está disponible; no mide por sí solo latencia física.', 'MANUFACTURER_SPEC'),
+  nistEdaMagazine: magazineSource('NIST-EDA', 'NIST/SEMATECH', 'e-Handbook · Exploratory Data Analysis', 'https://www.itl.nist.gov/div898/handbook/eda/eda.htm', 'Alias del ID impreso para mediana, dispersión, distribución y análisis gráfico; no prueba causalidad.'),
 } satisfies Record<string, EditorialReference>;
 
 export type Tomo01ReferenceKey = keyof typeof TOMO01_REFERENCES;

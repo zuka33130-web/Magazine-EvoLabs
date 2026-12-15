@@ -1,0 +1,100 @@
+[
+  {
+    "id": "desktop-open",
+    "sourcePixels": [
+      960,
+      1109
+    ],
+    "pixels": [
+      960,
+      1109
+    ],
+    "bytes": 203492,
+    "thumbBytes": 11714,
+    "sha256": "610ddff7fd618908ff0363ba7e53cc3baf9a3c07992479cb6041ec1b5bbbaa6d"
+  },
+  {
+    "id": "laptop-framework",
+    "sourcePixels": [
+      960,
+      723
+    ],
+    "pixels": [
+      960,
+      723
+    ],
+    "bytes": 148854,
+    "thumbBytes": 9942,
+    "sha256": "6c2f652d04fb763764f58b4a3285d0d5f1dc03920462b77c72fce0da4c9a404d"
+  },
+  {
+    "id": "mini-pc",
+    "sourcePixels": [
+      960,
+      876
+    ],
+    "pixels": [
+      960,
+      876
+    ],
+    "bytes": 110880,
+    "thumbBytes": 7734,
+    "sha256": "e108fc7022f2799b97f1fbf92b56fce8603ca2c76a109e7b93b765dbe0ea93ad"
+  },
+  {
+    "id": "am5-socket",
+    "sourcePixels": [
+      3024,
+      4032
+    ],
+    "pixels": [
+      1400,
+      1867
+    ],
+    "bytes": 451158,
+    "thumbBytes": 10270,
+    "sha256": "6aa8d03059ad95178d6da43f9e35eabdeb390f9e413bd1e52eb8068b8b0bcdf8"
+  },
+  {
+    "id": "ram-ddr5-sodimm",
+    "sourcePixels": [
+      960,
+      1114
+    ],
+    "pixels": [
+      960,
+      1114
+    ],
+    "bytes": 200788,
+    "thumbBytes": 10448,
+    "sha256": "4deaae8b286993657194fbe78135b26e5c897237681e24327f5272e250f10f4d"
+  },
+  {
+    "id": "nvme-980-pro",
+    "sourcePixels": [
+      3691,
+      1318
+    ],
+    "pixels": [
+      1800,
+      643
+    ],
+    "bytes": 81922,
+    "thumbBytes": 3468,
+    "sha256": "d5bbec84124397becf4556afed1d357aa469191905942868371b7946d8002189"
+  },
+  {
+    "id": "cpu-cooler-wraith",
+    "sourcePixels": [
+      960,
+      720
+    ],
+    "pixels": [
+      960,
+      720
+    ],
+    "bytes": 175550,
+    "thumbBytes": 12510,
+    "sha256": "ac3e4c3213e6e554c77a458cb083552adb664f0ee8a21cceae098cd4248ce584"
+  }
+]

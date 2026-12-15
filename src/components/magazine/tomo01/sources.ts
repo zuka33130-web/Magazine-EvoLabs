@@ -1,0 +1,38 @@
+import type { SourceReference } from './types';
+
+export const TOMO01_EDITORIAL_CUTOFF = '2026-12-12';
+
+export const TOMO01_SOURCES: SourceReference[] = [
+  { id: 'MS-CIM-GET', organism: 'Microsoft Learn', title: 'Get-CimInstance · CimCmdlets', url: 'https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance?view=powershell-7.6', use: 'Consulta CIM: snapshot, no sensor eléctrico.' },
+  { id: 'MS-CIM-COLLECT', organism: 'Microsoft Learn', title: 'Collecting information about computers', url: 'https://learn.microsoft.com/en-us/powershell/scripting/samples/collecting-information-about-computers?view=powershell-7.5', use: 'Campos OEM pueden faltar o ser ambiguos.' },
+  { id: 'MS-WMI-CPU', organism: 'Microsoft Learn', title: 'Win32_Processor', url: 'https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-processor', use: 'Cores, logical processors y límites WMI.' },
+  { id: 'MS-WMI-RAM', organism: 'Microsoft Learn', title: 'Win32_PhysicalMemory', url: 'https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory', use: 'Bytes SMBIOS; clock=0 es desconocido.' },
+  { id: 'MS-WMI-GPU', organism: 'Microsoft Learn', title: 'Win32_VideoController', url: 'https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-videocontroller', use: 'AdapterRAM uint32 no certifica VRAM moderna.' },
+  { id: 'MS-STORAGE-PHYSICAL', organism: 'Microsoft Learn', title: 'MSFT_PhysicalDisk', url: 'https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-physicaldisk', use: 'Medio, bus y Unspecified por separado.' },
+  { id: 'MS-MEMORY', organism: 'Microsoft Learn', title: 'Memory Performance Information', url: 'https://learn.microsoft.com/en-us/windows/win32/memory/memory-performance-information', use: 'Available, working set, commit y standby.' },
+  { id: 'MS-COUNTER', organism: 'Microsoft Learn', title: 'Get-Counter', url: 'https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-counter?view=powershell-7.6', use: 'Muestreo temporal y contadores localizados.' },
+  { id: 'MS-WDDM-GPUVA', organism: 'Microsoft Learn', title: 'GPU Virtual Memory in WDDM 2.0', url: 'https://learn.microsoft.com/en-us/windows-hardware/drivers/display/gpu-virtual-memory-in-wddm-2-0', use: 'Memoria local, compartida y mapeo GPU.' },
+  { id: 'MS-DXGI-VRR', organism: 'Microsoft Learn', title: 'Variable refresh rate displays · DXGI', url: 'https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/variable-refresh-rate-displays', use: 'Flip model, tearing y soporte VRR.' },
+  { id: 'MS-DPC', organism: 'Microsoft Learn', title: 'Introduction to DPC Objects / ISR', url: 'https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/introduction-to-dpc-objects', use: 'ISR, DPC y DISPATCH_LEVEL; sin umbral FPS.' },
+  { id: 'MS-WPR', organism: 'Microsoft Learn', title: 'Windows Performance Toolkit', url: 'https://learn.microsoft.com/en-us/windows-hardware/test/wpt/', use: 'WPR/WPA para trazas y atribución temporal.' },
+  { id: 'MS-SERVICES', organism: 'Microsoft Learn', title: 'Services · Service Control Manager', url: 'https://learn.microsoft.com/en-us/windows/win32/services/services', use: 'Automatic, Manual, trigger y dependencias.' },
+  { id: 'MS-TASKS', organism: 'Microsoft Learn', title: 'Task Scheduler', url: 'https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-start-page', use: 'Acciones, triggers y exportación de tareas.' },
+  { id: 'MS-STARTUP', organism: 'Microsoft Learn', title: 'Win32_StartupCommand', url: 'https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-startupcommand', use: 'Run keys y carpetas de autoinicio.' },
+  { id: 'MS-AUTORUNS', organism: 'Microsoft Sysinternals', title: 'Autoruns for Windows', url: 'https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns', use: 'Cobertura amplia de puntos de autoejecución.' },
+  { id: 'MS-RESTORE', organism: 'Microsoft Learn', title: 'System Restore', url: 'https://learn.microsoft.com/en-us/windows/win32/sr/system-restore', use: 'Alcance y límites de puntos de restauración.' },
+  { id: 'MS-DISM', organism: 'Microsoft Learn', title: 'Clean Up the WinSxS Folder / DISM', url: 'https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder', use: 'AnalyzeComponentStore y efecto de cleanup.' },
+  { id: 'MS-DRIVERS', organism: 'Microsoft Learn', title: 'Device and Driver Installation', url: 'https://learn.microsoft.com/en-us/windows-hardware/drivers/install/', use: 'Paquetes, instalación y reversión de drivers.' },
+  { id: 'MS-POWER', organism: 'Microsoft Learn', title: 'Power Management / powercfg', url: 'https://learn.microsoft.com/en-us/windows/win32/power/power-management', use: 'Planes, estados y dependencia de plataforma.' },
+  { id: 'DMTF-SMBIOS', organism: 'DMTF', title: 'SMBIOS Reference Specification DSP0134 · 3.10', url: 'https://www.dmtf.org/dsp/DSP0134', use: 'Inventario presentado por firmware.' },
+  { id: 'UEFI-SPEC', organism: 'UEFI Forum', title: 'UEFI 2.11 y ACPI 6.6', url: 'https://uefi.org/specifications', use: 'Arranque, descubrimiento ACPI y energía.' },
+  { id: 'JEDEC-DDR5', organism: 'JEDEC', title: 'DDR5 SDRAM JESD79-5D', url: 'https://www.jedec.org/standards-documents/docs/jesd79-5d', use: 'Requisitos DDR5; no predice FPS por sí solo.' },
+  { id: 'JEDEC-DDR5-ARCH', organism: 'JEDEC', title: 'DDR5 architecture · two independent subchannels', url: 'https://www.jedec.org/news/pressreleases/jedec-publishes-new-ddr5-standard-advancing-next-generation-high-performance', use: 'Dos subcanales por DIMM y on-die ECC.' },
+  { id: 'NVME-SMART', organism: 'NVM Express', title: 'SSD Management, Error Reporting and Log Pages', url: 'https://nvmexpress.org/how-ssds-fail-nvme-ssd-management-error-reporting-and-logging-capabilities/', use: 'Percentage Used, warning y logs; no oráculo.' },
+  { id: 'PCIE-SIG', organism: 'PCI-SIG', title: 'PCI Express Specifications', url: 'https://pcisig.com/specifications', use: 'GT/s, lanes y codificación por generación.' },
+  { id: 'INTEL-POWER', organism: 'Intel', title: 'TDP / Processor Base Power and Turbo', url: 'https://www.intel.com/content/www/us/en/support/articles/000055611/processors.html', use: 'PBP/TDP no es consumo pico ni wattímetro.' },
+  { id: 'INTEL-SDM', organism: 'Intel', title: 'Intel 64 / IA‑32 Software Developer Manuals', url: 'https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html', use: 'Privilegios, ejecución y arquitectura x86‑64.' },
+  { id: 'AMD-AM5', organism: 'AMD', title: 'Ryzen / Socket AM5 specifications', url: 'https://www.amd.com/en/products/processors/consumer/ryzen.html', use: 'SKU, PPT/TDP y soporte según procesador.' },
+  { id: 'NVIDIA-REFLEX', organism: 'NVIDIA Developer', title: 'NVIDIA Reflex SDK / low latency', url: 'https://developer.nvidia.com/performance-rendering-tools/reflex', use: 'Control de cola y alcance de medición.' },
+  { id: 'PRESENTMON', organism: 'Intel / GameTechDev', title: 'PresentMon · documentation and releases', url: 'https://github.com/GameTechDev/PresentMon', use: 'Métricas de presentación; no click‑to‑photon.' },
+  { id: 'NIST-EDA', organism: 'NIST / SEMATECH', title: 'e‑Handbook · Exploratory Data Analysis', url: 'https://www.itl.nist.gov/div898/handbook/eda/eda.htm', use: 'Mediana, dispersión, distribución y gráficos.' },
+];

@@ -13,8 +13,10 @@ import {
   Compass,
   Map,
   HelpCircle,
+  Download,
 } from 'lucide-react';
 import { ChapterItem } from '../types';
+import { TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
 import { TutorReturningUserBanner } from './tutor/TutorReturningUserBanner';
 import { TutorTomo01TourModal } from './tutor/TutorTomo01TourModal';
 import { TutorTomo01WelcomeModal } from './tutor/TutorTomo01WelcomeModal';
@@ -269,7 +271,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               REVISTA A4 // CONOCÉ TU PC
             </h3>
             <p className="text-xs text-zinc-300 font-sans-editorial max-w-2xl mt-0.5">
-              Lectura continua en formato facsimilar A4 con esquemas de silicio, telemetría de frametime, buses y descarga PDF.
+              46 páginas A4 · siete capítulos + dossier Windows · 9 laboratorios + 8 mitos · fuentes primarias y bitácora local.
             </p>
           </div>
         </div>
@@ -283,6 +285,15 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               ABRIR REVISTA A4 →
             </button>
           )}
+          <a
+            id="btn-descargar-pdf-indice"
+            href={TOMO01_EDITORIAL_PDF}
+            download={TOMO01_EDITORIAL_PDF_FILENAME}
+            className="inline-flex items-center gap-2 px-4 py-3 border border-yellow-400/50 text-yellow-300 hover:bg-yellow-400/10 font-mono-tech font-bold text-xs uppercase tracking-wider rounded-lg transition-all"
+            title="Descargar PDF editorial A4 preflightado"
+          >
+            <Download size={14} /> PDF editorial
+          </a>
           {onOpenLab && (
             <button
               type="button"

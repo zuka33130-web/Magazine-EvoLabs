@@ -271,8 +271,12 @@ function AppContent({
           });
         }
       } else if (initialPendingTarget.type === 'APP_SECTION') {
-        setCurrentView('world-map');
-        setCampusSection((initialPendingTarget as any).section);
+        if (initialPendingTarget.section === 'magazine') {
+          setCurrentView('magazine');
+        } else {
+          setCurrentView('world-map');
+          setCampusSection(initialPendingTarget.section as typeof campusSection);
+        }
       } else if (initialPendingTarget.type === 'APP_HOME') {
         setCurrentView('world-map');
         setCampusSection('campus');
@@ -318,6 +322,7 @@ function AppContent({
     | 'frametime-analyzer-view'
   >(() => {
     if (initialPendingTarget) {
+      if (initialPendingTarget.type === 'APP_SECTION' && initialPendingTarget.section === 'magazine') return 'magazine';
       if (initialPendingTarget.type === 'TOME') {
         const tomoNum = getTomeNumberFromTarget(initialPendingTarget);
         if (tomoNum) {
@@ -2631,7 +2636,7 @@ function getTargetFriendlyLabel(target: PublicNavigationTarget | null): string |
     case 'TOOL':
       return `Herramienta (${target.toolId})`;
     case 'APP_SECTION':
-      return `Sección ${target.section}`;
+      return target.section === 'magazine' ? 'Revista editorial A4 · Tomo 01' : `Sección ${target.section}`;
     case 'APP_HOME':
       return 'Campus EVO LABS';
     default:

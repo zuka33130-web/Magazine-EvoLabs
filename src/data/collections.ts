@@ -8,16 +8,16 @@ export { TOMO_01_CHAPTERS } from './tomo01Chapters';
 
 export const TOMO_01_HEADLINES: EditorialHeadline[] = [
   {
-    title: 'La ilusión del ancho de banda',
-    subtitle: 'Dónde se frenan los datos entre CPU y memoria.',
+    title: 'El mapa real de tu PC',
+    subtitle: 'Socket, chipset, RAM y PCIe sin supuestos de catálogo.',
   },
   {
-    title: 'El mapa del silicio',
-    subtitle: 'Qué ocurre en tu placa madre antes del primer píxel.',
+    title: 'FPS, latencia y calor',
+    subtitle: 'Frametime, cola de render y límites sostenidos bajo control.',
   },
   {
-    title: 'El costo de un byte',
-    subtitle: 'Latencias reales frente a la velocidad de catálogo.',
+    title: 'Windows bajo evidencia',
+    subtitle: 'Dossier reversible y ensayo A/B con bitácora local.',
   },
 ];
 
