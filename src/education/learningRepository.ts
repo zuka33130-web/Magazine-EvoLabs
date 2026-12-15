@@ -27,8 +27,8 @@ export function validateLearningEvidence(evidence: LearningEvidence, curriculum:
   const isPractice = curriculum.practices.some(item => item.id === evidence.activityId);
   const isProject = curriculum.projects.some(item => item.id === evidence.activityId);
   const isExam = curriculum.assessments.some(item => item.examBankId === evidence.activityId);
-  const isTomo01Check = evidence.activityId.startsWith('lesson:tomo-01:') && evidence.activityId.endsWith(':check')
-    && curriculum.lessons.some(item => `${item.id}:check` === evidence.activityId && item.knowledgeCheck);
+  const isTomo01Check = evidence.activityId.startsWith('lesson:tomo-01:') && (evidence.activityId.endsWith(':check') || evidence.activityId.endsWith(':applied'))
+    && curriculum.lessons.some(item => `${item.id}:check` === evidence.activityId || `${item.id}:applied` === evidence.activityId);
   if (isLesson && evidence.kind !== 'LESSON_COMPLETION') throw new LearningValidationError('EVIDENCE_KIND_ACTIVITY_MISMATCH');
   if (evidence.kind === 'LESSON_CHECK' && !isTomo01Check) throw new LearningValidationError('LESSON_CHECK_NOT_REGISTERED');
   if (isPractice && !['PRACTICE_RESULT', 'DIAGNOSTIC_RESULT'].includes(evidence.kind)) throw new LearningValidationError('EVIDENCE_KIND_ACTIVITY_MISMATCH');

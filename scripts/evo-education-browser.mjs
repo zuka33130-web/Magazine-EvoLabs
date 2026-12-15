@@ -83,7 +83,7 @@ const browser = await chromium.launch({
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });
 
-const summary = { scope: 'Full App in Chromium with synthetic OWNER/Firestore fixture; no physical Windows/CIM evidence', checks: [], deepLinks: [] };
+const summary = { scope: 'Full App in Chromium with synthetic auth/Firestore fixture; privileged role does not bypass Tomo 02 handoff; no physical Windows/CIM evidence', checks: [], deepLinks: [] };
 let context;
 try {
   context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
@@ -212,12 +212,13 @@ try {
     await chapterButton.click();
 
     if (target.tome === '02') {
-      const reader = page.locator('[data-testid="tomo02-module-reader"]');
-      await reader.waitFor({ timeout: 20000 });
-      assert.equal(await reader.getAttribute('data-chapter-id'), target.chapter);
-      assert.equal(await reader.getAttribute('data-chapter-index'), '2');
-      assert.match((await reader.innerText()).toUpperCase(), /MEMORIA/);
-      await globalBack();
+      const denied = page.locator('[data-testid="tomo02-handoff-gate-denied"]');
+      await denied.waitFor({ timeout: 20000 });
+      await denied.getByRole('button', { name: 'REVISAR FRONTERA TOMO 01 → 02', exact: true }).click();
+      await page.locator('[data-testid="tomo01-academy"]').waitFor({ timeout: 15000 });
+      assert.equal(await page.locator('[data-testid="tomo01-academy"]').getAttribute('data-tomo02-unlocked'), 'false');
+      await open(`?view=learning&tab=paths&module=module:tomo-${target.tome}`);
+      summary.checks.push('Puente Education → Tomo 02 sin handoff: gate denegado y derivación a Academy; OWNER/flags no son bypass');
     } else if (target.tome === '03' || target.tome === '04') {
       const reader = page.locator(`[data-testid="tomo${target.tome}-magazine"]`);
       await reader.waitFor({ timeout: 20000 });
@@ -255,8 +256,8 @@ try {
       await page.locator('[data-testid="evo-education-experience"]').waitFor({ state: 'detached', timeout: 10000 });
       assert.equal(await page.locator('[data-testid="technical-tome-reader-tomo-05"]').count(), 0);
     }
-    summary.deepLinks.push(`${target.tome}:${target.chapter}`);
-    console.log(`PASS deep-link ${target.tome} → ${target.chapter} → Educación`);
+    summary.deepLinks.push(target.tome === '02' ? '02:HANDOFF_GATE_DENIED' : `${target.tome}:${target.chapter}`);
+    console.log(target.tome === '02' ? 'PASS deep-link 02 → handoff gate → Academy → Educación' : `PASS deep-link ${target.tome} → ${target.chapter} → Educación`);
   }
 
   // Education → Archive now exposes all 12 tomes, including previously absent 05–07 and 09–12.

@@ -96,7 +96,7 @@ export function prepareTomo01LabAttempt(
   };
 }
 
-function expectedNumeric(task: NumericLabTask, scenario: Tomo01LabScenario): number | null {
+export function expectedNumeric(task: NumericLabTask, scenario: Tomo01LabScenario): number | null {
   if (task.formulaKey === 'ramTotalGiB') {
     const bytes = Number(scenario.values.ramTotalBytes);
     return Number.isFinite(bytes) && bytes > 0 ? bytes / (1024 ** 3) : null;
@@ -107,10 +107,37 @@ function expectedNumeric(task: NumericLabTask, scenario: Tomo01LabScenario): num
   }
   return task.expected ?? null;
 }
-function sameSet(actual: string[], expected: string[]): boolean {
+export function sameSet(actual: string[], expected: string[]): boolean {
   return actual.length === expected.length && new Set(actual).size === actual.length && expected.every(id => actual.includes(id));
 }
 function isPermutation(actual: string[], expected: string[]): boolean { return sameSet(actual, expected); }
+
+export function gradeTomo01LabTask(task: Tomo01LabTask, scenario: Tomo01LabScenario, response: Tomo01LabResponse): Tomo01LabTaskResult {
+  let correct = false;
+  let missingConcepts: string[] = [];
+  let expectedDisplay = '';
+  if (task.kind === 'NUMERIC') {
+    const expected = expectedNumeric(task, scenario);
+    const actual = typeof response === 'number' ? response : typeof response === 'string' && response.trim() ? Number(response.replace(',', '.')) : NaN;
+    correct = expected !== null && Number.isFinite(actual) && Math.abs(actual - expected) <= task.tolerance + Number.EPSILON;
+    expectedDisplay = expected === null ? 'UNKNOWN' : `${Number(expected.toFixed(4))} ${task.unit}`;
+  } else if (task.kind === 'CHOICE') {
+    correct = typeof response === 'string' && response === task.correctOptionId;
+    expectedDisplay = task.options.find(option => option.id === task.correctOptionId)?.label || task.correctOptionId;
+  } else if (task.kind === 'MULTI') {
+    correct = Array.isArray(response) && response.every(item => typeof item === 'string') && sameSet(response, task.correctOptionIds);
+    expectedDisplay = task.options.filter(option => task.correctOptionIds.includes(option.id)).map(option => option.label).join(' · ');
+  } else {
+    const value = typeof response === 'string' ? response.trim() : '';
+    missingConcepts = task.requiredConcepts.filter(concept => !concept.patterns.some(pattern => pattern.test(value))).map(concept => concept.label);
+    correct = value.length >= task.minLength && missingConcepts.length === 0;
+    expectedDisplay = `≥${task.minLength} caracteres + ${task.requiredConcepts.map(concept => concept.label).join(', ')}`;
+  }
+  return {
+    taskId: task.id, earnedPoints: correct ? task.points : 0, maxPoints: task.points, correct,
+    critical: Boolean(task.critical), missingConcepts, expectedDisplay, explanation: task.explanation,
+  };
+}
 
 export function gradeTomo01Lab(
   lab: Tomo01LabDefinition,
@@ -125,33 +152,7 @@ export function gradeTomo01Lab(
     const actual = prepared.optionOrder[taskId] || [];
     if (actual.length !== order.length || actual.some((id, index) => id !== order[index])) errors.push(`LAB_OPTION_ORDER_REPLAY_MISMATCH:${taskId}`);
   }
-  const results = lab.tasks.map((task): Tomo01LabTaskResult => {
-    const response = responses[task.id];
-    let correct = false;
-    let missingConcepts: string[] = [];
-    let expectedDisplay = '';
-    if (task.kind === 'NUMERIC') {
-      const expected = expectedNumeric(task, scenario);
-      const actual = typeof response === 'number' ? response : typeof response === 'string' && response.trim() ? Number(response.replace(',', '.')) : NaN;
-      correct = expected !== null && Number.isFinite(actual) && Math.abs(actual - expected) <= task.tolerance + Number.EPSILON;
-      expectedDisplay = expected === null ? 'UNKNOWN' : `${Number(expected.toFixed(4))} ${task.unit}`;
-    } else if (task.kind === 'CHOICE') {
-      correct = typeof response === 'string' && response === task.correctOptionId;
-      expectedDisplay = task.options.find(option => option.id === task.correctOptionId)?.label || task.correctOptionId;
-    } else if (task.kind === 'MULTI') {
-      correct = Array.isArray(response) && response.every(item => typeof item === 'string') && sameSet(response, task.correctOptionIds);
-      expectedDisplay = task.options.filter(option => task.correctOptionIds.includes(option.id)).map(option => option.label).join(' · ');
-    } else {
-      const value = typeof response === 'string' ? response.trim() : '';
-      missingConcepts = task.requiredConcepts.filter(concept => !concept.patterns.some(pattern => pattern.test(value))).map(concept => concept.label);
-      correct = value.length >= task.minLength && missingConcepts.length === 0;
-      expectedDisplay = `≥${task.minLength} caracteres + ${task.requiredConcepts.map(concept => concept.label).join(', ')}`;
-    }
-    return {
-      taskId: task.id, earnedPoints: correct ? task.points : 0, maxPoints: task.points, correct,
-      critical: Boolean(task.critical), missingConcepts, expectedDisplay, explanation: task.explanation,
-    };
-  });
+  const results = lab.tasks.map(task => gradeTomo01LabTask(task, scenario, responses[task.id]));
   const scorePct = results.reduce((sum, result) => sum + result.earnedPoints, 0);
   const criticalPassed = results.filter(result => result.critical).every(result => result.correct);
   const complete = lab.tasks.every(task => {

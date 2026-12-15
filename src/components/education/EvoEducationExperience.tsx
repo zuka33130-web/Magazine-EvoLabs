@@ -82,7 +82,8 @@ export const EvoEducationExperience: React.FC<EvoEducationExperienceProps> = ({ 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const openSource = (ref: CurriculumSourceRef) => {
-    if (ref.kind === 'LAB') onOpenLab(ref.id);
+    if (ref.kind === 'LAB' && ref.id.startsWith('practice:tomo-01:')) openAcademyActivity(ref.id);
+    else if (ref.kind === 'LAB') onOpenLab(ref.id);
     else if (ref.kind === 'EXAM' && ref.tomoId) setExamBankId(ref.id);
     else if (ref.kind === 'EXAM') setExamBankId(ref.id);
     else if (ref.kind === 'CHAPTER' || ref.kind === 'TOME') onOpenTomo(ref.tomoId || ref.id.replace(/\D/g, '').padStart(2, '0'), ref.kind === 'CHAPTER' ? ref.chapterId : undefined);

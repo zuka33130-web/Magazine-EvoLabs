@@ -30,7 +30,7 @@ export function projectLegacyTomo01Completions(
       provenance: 'UNKNOWN', scope: 'NOT_APPLICABLE', observedAtUtc: nowUtc,
       source: 'legacy:tomo01Progress', verificationMethod: 'LEGACY_COMPLETION_FLAG_NO_TIMESTAMP',
       machineId: null, workspaceSessionId: null, experimentId: null,
-      artifact: { note: 'Se conserva finalización histórica; no implica dominio ni fecha original conocida.' }, error: null,
+      artifact: { historicalOnly: true, currentEligible: false, note: 'Lectura clásica histórica; no acredita ni desbloquea Academy ni conoce la fecha original.' }, error: null,
     }];
   });
   if (!added.length) return { profile, added };

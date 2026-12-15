@@ -3,7 +3,7 @@ import { EvoCaseRepository } from '../components/evoLabCore/services/caseReposit
 import { EVO_CURRICULUM } from '../education/curriculumBlueprint';
 import type { LearningEvidence } from '../education/contracts';
 import type { Tomo01LearningProjection } from '../education/tomo01/learningProjection';
-import { isTomo01EvidenceValid } from '../education/tomo01/evidenceReplay';
+import { isTomo01EvidenceCurrentEligible } from '../education/tomo01/evidenceReplay';
 import { TOMO01_PRACTICES, TOMO_01_ASSESSMENT_ID, TOMO_01_MODULES, TOMO_01_PROJECT_ID } from '../education/tomo01/tomo01Pack';
 import { EvoSkillGraphService, SkillGraphNode } from './evoSkillGraph';
 import { EvoEvidenceEngine, EvoEvidenceItem, ProvenanceType } from './evoEvidenceEngine';
@@ -108,7 +108,7 @@ export class EvoTechnicalIdentityEngine {
     const evidenceGraph = EvoEvidenceEngine.getEvidenceGraph(projection);
     const curriculum = projection?.curriculumEngine.curriculum || EVO_CURRICULUM;
     const allEvidence = projection?.allEvidence || [];
-    const validEvidence = allEvidence.filter(item => isTomo01EvidenceValid(item, curriculum, allEvidence));
+    const validEvidence = allEvidence.filter(item => isTomo01EvidenceCurrentEligible(item, curriculum, allEvidence));
     const passport = projection?.passport || createEmptyTechnicalPassportV2(nowISO);
     const allCases = EvoCaseRepository.getAllCases();
     const forensicReports = EvoForensicEngine.getAllSavedReports();
@@ -156,7 +156,7 @@ export class EvoTechnicalIdentityEngine {
       description: 'Registro local de progresión curricular. No es certificación oficial, validación de identidad ni acreditación de hardware físico salvo que una cadena REAL independiente así lo declare.',
       issuedAt: passed ? capstone?.observedAtUtc || passport.updatedAtUtc : null, status: passed ? 'EMITIDA' : 'PENDIENTE',
       requirementsSatisfied: [
-        `Checks ${projection?.tomo01Progress.counts.lessonsPassed || 0}/18`,
+        `Lecciones completas (estudio+check+aplicación) ${projection?.tomo01Progress.counts.lessonsPassed || 0}/18`,
         `Labs ${projection?.tomo01Progress.counts.labsPassed || 0}/9 con replay`,
         `Examen V2 ≥80%: ${projection?.tomo01Progress.counts.examPassed ? 'PASSED · COMPREHENSION_ONLY' : 'PENDIENTE'}`,
         `Pasaporte V2: ${projection?.tomo01Progress.counts.passportReady ? 'READY' : 'PENDIENTE'}`,
@@ -173,7 +173,7 @@ export class EvoTechnicalIdentityEngine {
       status: node.status, timestamp: nowISO,
       empiricalProof: node.relations.evidences?.join(' | ') || 'Sin evidencia V2 íntegra suficiente',
       whyEvoSaysThis: node.traceability.whyState,
-      auditTrail: ['Motor: EvoLearningEngine + isTomo01EvidenceValid', `Estado contractual: ${node.contractStatus}`, `Brechas: ${node.whatIsMissing}`],
+      auditTrail: ['Motor: EvoLearningEngine + isTomo01EvidenceCurrentEligible', `Estado contractual: ${node.contractStatus}`, `Brechas: ${node.whatIsMissing}`],
     }));
     examenes.forEach(exam => claimsMatrix.push({
       id: `claim-exam-${exam.id}`, category: 'EXAMEN', title: exam.title,

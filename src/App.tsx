@@ -25,7 +25,7 @@ import { ChapterItem, EvoNarrativeProfile, EvoLabZone, UserHardwarePassport, Tom
 import { EvoWorldMap } from './components/world/EvoWorldMap';
 import { PublicShell, PublicNavigationTarget } from './components/public/PublicShell';
 import { EvoPaymentSuccessView } from './components/commerce/EvoPaymentSuccessView';
-import { executeToolById, executeTomoById } from './utils/evoToolRouter';
+import { executeToolById, executeTomoById, resolveCanonicalToolId } from './utils/evoToolRouter';
 import { EvoLatencyCalculator } from './components/tools/EvoLatencyCalculator';
 import { EVO_MASTER_TOOLS_CATALOG } from './data/evoToolsData';
 import { EvoIntroExperience } from './components/world/EvoIntroExperience';
@@ -50,6 +50,7 @@ const EvoLabCore = React.lazy(() => import('./components/evoLabCore/EvoLabCore')
 const EvoEducationExperience = React.lazy(() => import('./components/education/EvoEducationExperience').then(m => ({ default: m.EvoEducationExperience })));
 const EvoBsodRepairView = React.lazy(() => import('./components/tools/EvoBsodRepairView').then(m => ({ default: m.EvoBsodRepairView })));
 const EvoWindowsErrorAnalyzerView = React.lazy(() => import('./components/tools/EvoWindowsErrorAnalyzerView').then(m => ({ default: m.EvoWindowsErrorAnalyzerView })));
+const EvoFrametimeAnalyzer = React.lazy(() => import('./components/tools/EvoFrametimeAnalyzer').then(m => ({ default: m.EvoFrametimeAnalyzer })));
 const EvoBottleneckSimulatorView = React.lazy(() => import('./components/tools/EvoBottleneckSimulatorView').then(m => ({ default: m.EvoBottleneckSimulatorView })));
 import { MachineAdapter } from './components/evoLabCore/services/machineAdapter';
 import { hasAgentPhysicalIdentity } from './evoLab/physicalIdentity';
@@ -94,7 +95,6 @@ import {
   isChapter07Complete,
   areAllTomo01ChaptersComplete,
   isTomo01ExamPassed,
-  isTomo01Complete,
 } from './utils/tomo01Progress';
 
 // Safe LocalStorage Helper for sandboxed iframe compatibility
@@ -155,6 +155,9 @@ function operationalSurfaceForRoute(currentView: string, activeLabPanel?: string
   return null;
 }
 
+import { useOptionalEvoLearning } from './education/EvoLearningContext';
+const TOMO01_JOURNEY_LAST_ACTIVITY_ID = 'transition:tomo-02';
+
 function AppContent({
   initialPendingTarget,
   onClearPendingTarget,
@@ -168,6 +171,8 @@ function AppContent({
 }) {
   const { updateLocation, saveCurrentLocationHistory } = useTutorEvo();
   const { canAccess, openUpgradeModal, isFreeUser } = useEvoAccess();
+  const learning = useOptionalEvoLearning();
+  const isEditorialPrintMode = (() => { const q = new URLSearchParams(window.location.search); return q.get('print') === 'true' || q.get('pdf') === 'true' || q.get('mode') === 'magazine'; })();
 
   useEffect(() => {
     if (initialPendingTarget) {
@@ -242,7 +247,7 @@ function AppContent({
           if (ms) setActiveLabMission(ms);
         }
       } else if (initialPendingTarget.type === 'TOOL') {
-        const toolId = (initialPendingTarget as any).toolId;
+        const toolId = resolveCanonicalToolId((initialPendingTarget as any).toolId) || '';
         const freeTools = ['med-latency-calc', 'diag-autodetect-pc', 'diag-bottleneck-calc', 'diag-bsod-decoder'];
         if (isFreeUser && !freeTools.includes(toolId)) {
           openUpgradeModal('Herramienta Técnica Premium');
@@ -262,6 +267,7 @@ function AppContent({
             openDossierModal: (tId) => setDossierModalTomoId(tId),
             openDigitalTwin,
             openLatencyCalculator,
+            openFrametimeAnalyzer: () => setCurrentView('frametime-analyzer-view'),
           });
         }
       } else if (initialPendingTarget.type === 'APP_SECTION') {
@@ -309,6 +315,7 @@ function AppContent({
     | 'bsod-repair-view'
     | 'windows-error-analyzer-view'
     | 'bottleneck-simulator-view'
+    | 'frametime-analyzer-view'
   >(() => {
     if (initialPendingTarget) {
       if (initialPendingTarget.type === 'TOME') {
@@ -354,6 +361,7 @@ function AppContent({
       if (viewParam === 'bsod' || viewParam === 'bsod-repair-view') return 'bsod-repair-view';
       if (viewParam === 'windows-errors' || viewParam === 'windows-error-analyzer-view') return 'windows-error-analyzer-view';
       if (viewParam === 'bottleneck' || viewParam === 'bottleneck-simulator-view') return 'bottleneck-simulator-view';
+      if (viewParam === 'frametime-analyzer-view' || viewParam === 'frametimes') return 'frametime-analyzer-view';
       if (
         url.searchParams.get('print') === 'true' ||
         url.searchParams.get('mode') === 'magazine' ||
@@ -1008,56 +1016,15 @@ function AppContent({
   // Refresh chapters function
   const computeChaptersList = (): ChapterItem[] => {
     try {
-      const isC01Done = isChapter01Complete();
-      const isC02Unlocked = localStorage.getItem('evo_c02_unlocked') === 'true' || isC01Done;
-      const isC02Completed = isChapter02Complete();
-      const isC03Completed = isChapter03Complete();
-      const isC03Unlocked = isC02Completed;
-      const isC04Completed = isChapter04Complete();
-      const isC04Unlocked = isC03Completed || localStorage.getItem('evo_c04_unlocked') === 'true';
-      const isC05Completed = isChapter05Complete();
-      const isC05Unlocked = isC04Completed || localStorage.getItem('evo_c05_unlocked') === 'true';
-      const isC06Completed = isChapter06Complete();
-      const isC06Unlocked = isC05Completed || localStorage.getItem('evo_c06_unlocked') === 'true';
-      const isC07Completed = isChapter07Complete();
-      const isC07Unlocked = isC06Completed;
+      // Classic flags are reading history only. They never unlock Academy, exams or Tomo 02.
+      const classicCompletion: Record<string, boolean> = {
+        '01': isChapter01Complete(), '02': isChapter02Complete(), '03': isChapter03Complete(),
+        '04': isChapter04Complete(), '05': isChapter05Complete(), '06': isChapter06Complete(), '07': isChapter07Complete(),
+      };
 
-      return TOMO_01_CHAPTERS.map((c) => {
-        if (c.number === '01') {
-          return { ...c, status: isC01Done ? ('COMPLETADO' as const) : ('DISPONIBLE' as const) };
-        }
-        if (c.number === '02') {
-          if (isC02Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC02Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '03') {
-          if (isC03Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC03Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '04') {
-          if (isC04Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC04Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '05') {
-          if (isC05Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC05Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '06') {
-          if (isC06Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC06Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '07') {
-          if (isC07Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC07Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        return { ...c, status: 'BLOQUEADO' as const };
-      });
+      return TOMO_01_CHAPTERS.map((c) => ({
+        ...c, status: classicCompletion[c.number] ? ('COMPLETADO' as const) : ('DISPONIBLE' as const),
+      }));
     } catch {
       return TOMO_01_CHAPTERS;
     }
@@ -1227,7 +1194,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 01 completado! Se ha generado tu Pasaporte EVO y desbloqueado el Capítulo 02: CÓMO TRABAJAN JUNTOS.'
+      '¡Capítulo 01 completado! Lectura registrada en el historial editorial. El Capítulo 02 está disponible; la acreditación se verifica por separado en Academy.'
     );
   };
 
@@ -1248,7 +1215,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 02 completado! Se ha consolidado tu Mapa de Flujo 001 y desbloqueado el Capítulo 03: CUANDO LOS FPS MIENTEN.'
+      '¡Capítulo 02 completado! Mapa de Flujo conservado como artefacto editorial. El Capítulo 03 está disponible para lectura; no emite dominio Academy.'
     );
   };
 
@@ -1270,7 +1237,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 03 completado! Se ha generado tu Perfil de Fluidez EVO 001 y desbloqueado el Capítulo 04: ENCONTRÁ EL LÍMITE.'
+      '¡Capítulo 03 completado! Perfil de Fluidez conservado como historial. Continuá con el Capítulo 04 o contrastá el criterio en Academy.'
     );
   };
 
@@ -1292,7 +1259,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 04 completado! Se ha consolidado tu Matriz de Limitación EVO 001 y desbloqueado el Capítulo 05.'
+      '¡Capítulo 04 completado! Matriz conservada como artefacto editorial; el Capítulo 05 ya está disponible para lectura.'
     );
   };
 
@@ -1336,7 +1303,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 06 completado! Se ha consolidado tu Expediente de Diagnóstico EVO 001 y desbloqueado el Capítulo 07.'
+      '¡Capítulo 06 completado! Expediente clásico conservado. El Capítulo 07 está disponible como lectura; el cierre formal exige Academy V2.'
     );
   };
 
@@ -1351,17 +1318,26 @@ function AppContent({
     setChaptersList(computeChaptersList());
 
     setActiveNotice(
-      '¡Capítulo 07 completado! Se ha generado tu Informe de Laboratorio EVO 001 y el Dossier del Tomo 01.'
+      '¡Capítulo 07 completado! Se ha generado tu Informe de Laboratorio EVO 001 en el historial clásico. El cierre acreditativo del Tomo 01 se recomputa en Academy V2.'
     );
   };
 
+  const openAcademyGate = (activityId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'learning'); url.searchParams.set('tab', 'academy'); url.searchParams.set('activity', activityId);
+    url.searchParams.delete('volume'); url.searchParams.delete('node'); url.searchParams.delete('competency');
+    window.history.pushState({}, '', url); setCurrentView('learning'); window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const handleStartFinalExam = () => {
     if (isFreeUser) {
       openUpgradeModal('Examen Integral V2 y constancia local de comprensión // Tomo 01');
       return;
     }
-    setCurrentView('tomo01-quiz');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!learning || learning.tomo01Progress.activities['tomo-01']?.locked) {
+      setActiveNotice('El examen se abre desde Academy después de 18 lecciones completas (estudio + check + aplicación) y 9 bancos paramétricos PASSED.');
+      openAcademyGate('tomo-01'); return;
+    }
+    setCurrentView('tomo01-quiz'); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenCompletionScreen = () => {
@@ -1383,10 +1359,10 @@ function AppContent({
         completedNumber: 'TOMO 01',
         completedTitle: 'TOMO 01 // COMPRENSIÓN INTEGRAL V2',
         unlockedNumber: 'ACADEMY',
-        unlockedTitle: 'LABS, PASAPORTE V2 Y CAPSTONE (SUJETOS A GATES)',
+        unlockedTitle: 'PASAPORTE V2, CAPSTONE V2 Y COMPETENCIAS (SUJETOS A GATES)',
       });
       setActiveNotice(
-        `Examen integral superado con ${score}/${total} (${Math.round((score / total) * 100)}%) · COMPREHENSION_ONLY. El cierre Academy exige además 18 checks, 9 labs, Pasaporte V2, capstone y 12 competencias.`
+        `Examen integral superado con ${score}/${total} (${Math.round((score / total) * 100)}%) · COMPREHENSION_ONLY. El cierre Academy exige además 18 lecciones completas, 9 bancos experimentales, Pasaporte V2, Capstone V2 y 12 competencias.`
       );
     }
   };
@@ -1409,8 +1385,7 @@ function AppContent({
         return;
       }
       if (volume.id === 'tomo-02') {
-        setCurrentView('tomo-02');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        handleNavigateTomo02();
       } else if (volume.id === 'tomo-03') {
         setCurrentView('tomo-03');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1463,8 +1438,11 @@ function AppContent({
 
   const handleNavigateTomo02 = () => {
     setEditorialChapterTarget(null);
-    setCurrentView('tomo-02');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!learning?.tomo01Progress.tomo02Unlocked) {
+      setActiveNotice('Tomo 02 requiere el handoff completo de Tomo 01 Academy V2. Los flags clásicos no lo desbloquean.');
+      openAcademyGate(TOMO01_JOURNEY_LAST_ACTIVITY_ID); return;
+    }
+    setCurrentView('tomo-02'); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigateTomo03 = () => {
@@ -1641,7 +1619,7 @@ function AppContent({
 
   useEffect(() => {
     const toolId = new URLSearchParams(window.location.search).get('tool');
-    if (toolId) handleOpenLearningTool(toolId);
+    if (toolId && !initialPendingTarget) handleOpenLearningTool(toolId);
     // Deep-link intake runs once; subsequent navigation is owned by App history.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1658,7 +1636,8 @@ function AppContent({
     handleNavigateHome();
   };
 
-  const handleOpenLearningTool = (toolId: string) => {
+  const handleOpenLearningTool = (requestedToolId: string) => {
+    const toolId = resolveCanonicalToolId(requestedToolId) || requestedToolId;
     if (!canAccess({ type: 'tool', toolId }).allowed) {
       openUpgradeModal(`Herramienta técnica · ${toolId}`);
       return;
@@ -1675,6 +1654,7 @@ function AppContent({
       setShowIntegrityModal,
       openDigitalTwin,
       openLatencyCalculator,
+      openFrametimeAnalyzer: () => setCurrentView('frametime-analyzer-view'),
     });
     if (!opened) setActiveNotice(`Herramienta no disponible o ID no registrado: ${toolId}`);
   };
@@ -1824,6 +1804,8 @@ function AppContent({
                 onReturnHome={handleNavigateHome}
                 onReturnToDemo={handleNavigateTomo01}
               />
+            ) : !learning?.tomo01Progress.tomo02Unlocked && !isEditorialPrintMode ? (
+              <div className="mx-auto max-w-2xl rounded-3xl border border-cyan-400/30 bg-[#0c1018] p-8 text-center" data-testid="tomo02-handoff-gate-denied"><h2 className="font-display text-2xl font-black text-white">Tomo 02 bloqueado hasta completar el handoff</h2><p className="mt-3 text-sm leading-6 text-zinc-300">Academy recomputa 18 lecciones completas, 9 bancos paramétricos, examen, Pasaporte, Capstone V2 y 12 competencias. El historial clásico no reemplaza esas puertas.</p><button type="button" onClick={() => openAcademyGate(TOMO01_JOURNEY_LAST_ACTIVITY_ID)} className="mt-5 rounded-xl bg-cyan-400 px-5 py-3 text-xs font-black text-zinc-950">REVISAR FRONTERA TOMO 01 → 02</button></div>
             ) : (
               <Tomo02MagazineView
                 initialChapterId={editorialChapterTarget?.tomeId === '02' ? editorialChapterTarget.chapterId : undefined}
@@ -2164,6 +2146,7 @@ function AppContent({
               activeProfile={activeProfile}
               onChangeProfile={handleChangeProfile}
               onOpenTomo={handleNavigateTomo}
+              onNavigateToolView={(view) => setCurrentView(view as any)}
               onNavigateBootLab={handleNavigateBootLab}
               onNavigateHotSwapLab={handleNavigateHotSwapLab}
               onNavigateWindowsMatrixLab={(scenario) => {
@@ -2354,12 +2337,14 @@ function AppContent({
           {currentView === 'tomo01-quiz' && (
             isFreeUser ? (
               <EvoContentGate
-                title="Examen Final y Certificación Oficial // Tomo 01"
-                subtitle="La rendición del examen cronometrado de 20 preguntas y expedición de certificado oficial requiere Plan Complete o Tomo 01."
+                title="Examen Integral V2 y constancia local de comprensión // Tomo 01"
+                subtitle="La evaluación integral de 18 decisiones con replay y su constancia local COMPREHENSION_ONLY requiere Tomo 01 o Plan Complete."
                 requiredPlan="Tomo 01 o Plan Complete"
                 onReturnHome={handleNavigateHome}
                 onReturnToDemo={handleBackToIndex}
               />
+            ) : !learning || learning.tomo01Progress.activities['tomo-01']?.locked ? (
+              <div className="mx-auto max-w-2xl rounded-3xl border border-amber-400/30 bg-[#0c1018] p-8 text-center" data-testid="magazine-exam-gate-denied"><h2 className="font-display text-2xl font-black text-white">Examen bloqueado por gates Academy</h2><p className="mt-3 text-sm leading-6 text-zinc-300">{learning?.tomo01Progress.activities['tomo-01']?.lockReason || 'Abrí Academy para recomputar tu recorrido.'}</p><button type="button" onClick={() => openAcademyGate('tomo-01')} className="mt-5 rounded-xl bg-amber-400 px-5 py-3 text-xs font-black text-zinc-950">REVISAR GATE EN ACADEMY</button></div>
             ) : (
               <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4">
                 <EvoTomo01FinalExam
@@ -2401,6 +2386,12 @@ function AppContent({
                 }}
               />
             </div>
+          )}
+
+          {currentView === 'frametime-analyzer-view' && (
+            <React.Suspense fallback={<div className="p-12 text-center text-zinc-400 font-mono">Cargando analizador de frametimes...</div>}>
+              <EvoFrametimeAnalyzer onBack={handleNavigateHome} />
+            </React.Suspense>
           )}
 
           {currentView === 'bsod-repair-view' && (

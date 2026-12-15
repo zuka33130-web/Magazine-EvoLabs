@@ -63,7 +63,7 @@ function actionFor(input: {
   }
   if (step.kind === 'EXAM') {
     return {
-      currentAction: 'Verificá 18/18 checks y 9/9 labs; luego abrí el examen v2 y respondé las 18 decisiones sin ayuda de respuestas.',
+      currentAction: 'Verificá 18/18 lecciones con estudio + check + aplicación y 9/9 experimentos; luego abrí el examen v2 y respondé las 18 decisiones sin ayuda de respuestas.',
       whatToLookFor: 'Cada intento selecciona 2 ítems por módulo A–I con seed y replay. El corte es ≥80%; 70% pertenece a otros tomos, no a Tomo 01 v2.',
       nextStep: 'Aprobar acredita COMPREHENSION_ONLY. Después completá el Pasaporte V2 y el capstone integral.',
     };

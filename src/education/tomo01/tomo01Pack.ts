@@ -6,6 +6,7 @@ import { TOMO01_MODULES_ABC } from './modulesABC';
 import { TOMO01_MODULES_DEF } from './modulesDEF';
 import { TOMO01_MODULES_GHI } from './modulesGHI';
 import type { Tomo01JourneyStepSpec, Tomo01ModuleCode, Tomo01ModuleSpec } from './packTypes';
+import { TOMO01_MODULE_TOOL_IDS, tomo01ToolSourceRefs } from './toolLinks';
 
 export const TOMO_01_PACK_VERSION = '2.0.0';
 export const TOMO_01_MODULE_ID = 'module:tomo-01';
@@ -58,7 +59,7 @@ export const TOMO01_PRACTICES: CurriculumPractice[] = labDefinitions.map(lab => 
   operation: 'TOMO01_LAB',
   labId: null,
   surfaceId: 'education-workspace',
-  toolIds: lab.code === 'C' ? ['med-latency-calc'] : [],
+  toolIds: TOMO01_MODULE_TOOL_IDS[lab.code],
   competencyIds: lab.competencies,
   evidenceCriteria: [
     'Replay íntegro del escenario, seed, respuestas y rúbrica versionada.',
@@ -92,7 +93,11 @@ export function buildTomo01CurriculumSlice(): Tomo01CurriculumSlice {
         content: { ...spec.content, nextLessonId: next ? tomo01LessonId(next.slug) : null },
         knowledgeCheck: { ...spec.check, id: `${id}:check` },
         competencyIds: spec.competencyIds,
-        sourceRefs: module.legacyChapterIds.map(chapterId => ({ kind: 'CHAPTER' as const, id: `chapter-${chapterId}`, tomoId: '01', chapterId, label: `Edición clásica · capítulo ${chapterId}` })),
+        sourceRefs: [
+          ...module.legacyChapterIds.map(chapterId => ({ kind: 'CHAPTER' as const, id: `chapter-${chapterId}`, tomoId: '01', chapterId, label: `Magazine · capítulo ${chapterId}` })),
+          ...tomo01ToolSourceRefs(module.code),
+          { kind: 'LAB' as const, id: `practice:tomo-01:${labDefinitions.find(item => item.code === module.code)!.slug}`, tomoId: '01', label: `Práctica integrada · Lab ${module.code}` },
+        ],
       };
     });
     lessons.push(...moduleLessons);

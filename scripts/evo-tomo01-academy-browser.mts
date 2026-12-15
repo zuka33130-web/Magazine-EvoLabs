@@ -12,9 +12,13 @@ import { TOMO01_JOURNEY } from '../src/education/tomo01/tomo01Pack.ts';
 import { TOMO01_LABS, createSimulatedLabScenario, getTomo01Lab, type Tomo01LabDefinition, type Tomo01LabResponse } from '../src/education/tomo01/labDefinitions.ts';
 import { TOMO_01_EXAM_BANK } from '../src/components/exam/data/tomo01ExamData.ts';
 import { EVO_LEARNING_STORAGE_KEY } from '../src/education/contracts.ts';
-import { replayTomo01LabEvidence } from '../src/education/tomo01/labEngine.ts';
+import { replayTomo01LabExperimentEvidence, expectedLabExperimentEffect, expectedLabExperimentObservation, type LabExperimentRun } from '../src/education/tomo01/labExperimentEngine.ts';
+import { getTomo01LabExperiment, requiredLabRunConditions } from '../src/education/tomo01/labExperimentDefinitions.ts';
+import { getTomo01LessonApplied } from '../src/education/tomo01/lessonAppliedDefinitions.ts';
+import { replayTomo01LessonApplied } from '../src/education/tomo01/lessonAppliedEngine.ts';
+import { summarizeFrametimeSeries } from '../src/components/labs/tomo07/frametimeStatistics.ts';
 import { replayTomo01LessonCheck } from '../src/education/tomo01/lessonCheckEngine.ts';
-import { replayTomo01CapstoneEvidence } from '../src/education/tomo01/capstoneEngine.ts';
+import { replayTomo01CapstoneV2Evidence, expectedTomo01CapstoneArm, TOMO01_CAPSTONE_CAUSAL_SEQUENCE, TOMO01_CAPSTONE_INVALIDATOR_IDS, TOMO01_CAPSTONE_HANDOFF_IDS } from '../src/education/tomo01/capstoneV2Engine.ts';
 import { examAttemptEvidence, prepareExamAttempt } from '../src/education/assessmentEngine.ts';
 import { createEmptyTechnicalPassportV2, loadTechnicalPassportV2, mergeTechnicalPassportV2, passportV2ToChapterSpecs, saveTechnicalPassportV2, TECHNICAL_PASSPORT_V2_KEY, type PassportFieldEvidence } from '../src/services/technicalPassportV2.ts';
 import { saveUnifiedChapterSpecs } from '../src/services/passportCompatibility.ts';
@@ -120,25 +124,8 @@ const browser = await chromium.launch({
 
 const summary = {
   scope: 'Full Academy UI in Chromium; synthetic OWNER/Firestore fixture; SIMULATION_VALIDATED only; zero physical certification',
-  checks: [] as string[], lessons: [] as string[], labs: [] as string[], examQuestionIds: [] as string[], sequenceQuestionIds: [] as string[], sector00: [] as string[], output,
+  checks: [] as string[], lessons: [] as string[], labs: [] as string[], examQuestionIds: [] as string[], sequenceQuestionIds: [] as string[], tools: [] as string[], sector00: [] as string[], output,
 };
-const synthesis: Record<string, string> = {
-  A: '500 GB equivalen a 465,66 GiB. Los 81 °C pertenecen al Twin simulado y la temperatura física permanece UNKNOWN hasta contar con sensor admisible.',
-  B: 'El uso y la ocupación altos no garantizan GHz ni frecuencia de reloj sostenida: el límite térmico redujo throughput. En el retest con flujo restaurado se recuperó rendimiento.',
-  C: 'El tCAS total parcial es teórico; 6400 MT/s implica mayor ancho de banda aunque CL y latencia varían. Committed alto exige revisar proceso, Available y pagefile sin confundirlos.',
-  D: 'El promedio de la ventana es 46,95 FPS pero p95=40 ms en los percentiles. Hay compilación de shader y streaming con E/S de disco que explican pausas.',
-  E: 'El patrón 4 KiB con IOPS da 102,4 MB/s. La copia sale de caché SLC sostenida; ante alerta SMART warning se prioriza backup, respaldo y copiar datos.',
-  F: 'La bifurcación PCIe x8/x8 coincide con el manual y mediré con benchmark. Secure Boot capable con soporte no equivale a enabled: está deshabilitado off.',
-  G: 'La captura suma 16 GiB. ConfiguredClockSpeed y clock del B1 quedan UNKNOWN. AdapterRAM no certifica VRAM y toda procedencia es SIMULATED del fixture.',
-  H: 'La mediana baja de 111,5 s a 96 s, mejora 13,9%. El mecanismo térmico de temperatura y reloj se verifica con retest A5 control reproducido en clon SIMULATED; con driver confusor sería INCONCLUSO.',
-  I: 'Comienzo con proxy y evalúo 32 GiB RAM como alternativa. Exijo p95≤2000 ms en 5 retests y réplicas. El alcance es SIMULATED y transfiere al Tomo 02 Windows kernel.',
-};
-function correctResponses(lab: Tomo01LabDefinition): Record<string, Tomo01LabResponse> {
-  const scenario = createSimulatedLabScenario(lab);
-  return Object.fromEntries(lab.tasks.map(task => [task.id, task.kind === 'NUMERIC'
-    ? task.formulaKey === 'ramTotalGiB' ? Number(scenario.values.ramTotalBytes) / (1024 ** 3) : task.formulaKey === 'cpuThreads' ? Number(scenario.values.cpuThreads) : Number(task.expected)
-    : task.kind === 'CHOICE' ? task.correctOptionId : task.kind === 'MULTI' ? [...task.correctOptionIds] : synthesis[lab.moduleCode]]));
-}
 async function noOverflow(page: Page, label: string) {
   const layout = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
   assert.ok(layout.scroll <= layout.client + 1, `${label}: overflow ${JSON.stringify(layout)}`);
@@ -182,7 +169,17 @@ try {
   await tutor.getByRole('button', { name: 'Cerrar Tutor EVO', exact: true }).click();
   summary.checks.push('Deep-link legacy canonicalizado + BEGINNER secuencial + mobile sin overflow + Tutor A1 y glosario contextual');
 
-  const completeLesson = async (lessonId: string, exerciseFailure = false) => {
+  const sealedLabRuns = new Map<string, LabExperimentRun[]>();
+  const fillApplied = async (lessonId: string, wrong = false) => {
+    const definition = getTomo01LessonApplied(lessonId)!;
+    const panel = page!.locator(`[data-lesson-id="${lessonId}"] [data-testid="tomo01-lesson-applied"]`);
+    const observation = wrong ? definition.observation.options.find(option => option.id !== definition.observation.correctOptionId)!.id : definition.observation.correctOptionId;
+    await panel.locator(`input[name="observation-${lessonId}"][value="${observation}"]`).check();
+    if (definition.exercise.kind === 'NUMERIC') await panel.getByTestId('applied-numeric').fill(String(definition.exercise.expected).replace('.', ','));
+    else for (const id of definition.exercise.correctOptionIds) await panel.locator(`input[type="checkbox"][value="${id}"]`).check();
+    await panel.locator(`input[name="transfer-${lessonId}"][value="${definition.transfer.correctOptionId}"]`).check();
+  };
+  const completeLesson = async (lessonId: string, exerciseFailure = false, exerciseDraftReload = false) => {
     const lesson = EVO_CURRICULUM.lessons.find(item => item.id === lessonId)!;
     const runner = page!.locator(`[data-testid="tomo01-lesson-runner"][data-lesson-id="${lessonId}"]`);
     await runner.waitFor();
@@ -193,7 +190,7 @@ try {
     }
     if (exerciseFailure) {
       const wrong = lesson.knowledgeCheck!.options.find(option => option.id !== lesson.knowledgeCheck!.correctOptionId)!;
-      await runner.locator(`input[type="radio"][value="${wrong.id}"]`).check();
+      await runner.locator(`input[name^="check-"][value="${wrong.id}"]`).check();
       await runner.getByRole('button', { name: 'VERIFICAR RESPUESTA', exact: true }).click();
       await runner.getByText('REFUERZO NECESARIO · TODAVÍA NO ACREDITA', { exact: true }).waitFor();
       await page!.getByTestId('tomo01-contextual-tutor').click();
@@ -202,57 +199,122 @@ try {
       await tutor.getByRole('button', { name: 'Cerrar Tutor EVO', exact: true }).click();
       await runner.getByRole('button', { name: 'REINTENTAR CHECK', exact: true }).click();
     }
-    await runner.locator(`input[type="radio"][value="${lesson.knowledgeCheck!.correctOptionId}"]`).check();
+    await runner.locator(`input[name^="check-"][value="${lesson.knowledgeCheck!.correctOptionId}"]`).check();
     await runner.getByRole('button', { name: 'VERIFICAR RESPUESTA', exact: true }).click();
     await runner.getByText('PASSED · COMPRENSIÓN VERIFICADA POR REPLAY', { exact: true }).waitFor();
     if (exerciseFailure) {
       await page!.reload({ waitUntil: 'domcontentloaded' });
       const restored = page!.locator(`[data-testid="tomo01-lesson-runner"][data-lesson-id="${lessonId}"]`);
-      await restored.waitFor(); await restored.getByText('CHECK APROBADO', { exact: true }).waitFor();
-      assert.equal(await restored.getByRole('button', { name: 'SIGUIENTE ACTIVIDAD', exact: true }).count(), 1);
-      summary.checks.push('Check FAILED → refuerzo → PASSED → persistencia tras reload');
+      await restored.waitFor(); await restored.getByText('CHECK ✓', { exact: true }).waitFor();
+      assert.equal(await restored.getByRole('link', { name: 'CONTINUAR A APLICACIÓN', exact: true }).count(), 1);
+      summary.checks.push('Check FAILED → refuerzo → PASSED → persistencia tras reload; aplicación aún obligatoria');
     }
+    const applied = runner.getByTestId('tomo01-lesson-applied');
+    if (exerciseDraftReload) {
+      const definition = getTomo01LessonApplied(lessonId)!;
+      await applied.locator(`input[name="observation-${lessonId}"][value="${definition.observation.correctOptionId}"]`).check();
+      await page!.waitForTimeout(420); await page!.reload({ waitUntil: 'domcontentloaded' });
+      const restoredPanel = page!.locator(`[data-lesson-id="${lessonId}"] [data-testid="tomo01-lesson-applied"]`);
+      await restoredPanel.waitFor();
+      assert.equal(await restoredPanel.locator(`input[name="observation-${lessonId}"][value="${definition.observation.correctOptionId}"]`).isChecked(), true);
+      assert.equal(await restoredPanel.getByRole('button', { name: 'SIGUIENTE ACTIVIDAD', exact: true }).count(), 0);
+      summary.checks.push('Draft de aplicación persiste tras reload sin convertirse en evidencia ni desbloquear navegación');
+    }
+    if (exerciseFailure) {
+      await fillApplied(lessonId, true);
+      await applied.getByRole('button', { name: 'EVALUAR ACTIVIDAD APLICADA', exact: true }).click();
+      await applied.getByText('70% · APLICACIÓN · REFUERZO REQUERIDO', { exact: true }).waitFor();
+      assert.equal(await applied.getByRole('button', { name: 'SIGUIENTE ACTIVIDAD', exact: true }).count(), 0);
+      await applied.getByRole('button', { name: 'CORREGIR Y REINTENTAR', exact: true }).click();
+      summary.checks.push('Aplicación 70% → refuerzo estructurado → corrección → PASSED 100');
+    }
+    await fillApplied(lessonId);
+    await applied.getByRole('button', { name: 'EVALUAR ACTIVIDAD APLICADA', exact: true }).click();
+    await applied.getByText('100% · APLICACIÓN PASSED', { exact: true }).waitFor();
+    assert.equal(await applied.getAttribute('data-applied-status'), 'PASSED');
     summary.lessons.push(lessonId);
   };
 
-  const fillLab = async (lab: Tomo01LabDefinition, wrong = false) => {
-    const runner = page!.locator(`[data-testid="tomo01-lab-runner"][data-lab-id="${lab.id}"]`);
-    const answers = correctResponses(lab);
-    for (const task of lab.tasks) {
-      const card = runner.locator(`[data-task-id="${task.id}"]`);
-      if (task.kind === 'NUMERIC') await card.locator('input').fill(wrong ? '0' : String(answers[task.id]));
-      else if (task.kind === 'TEXT') await card.locator('textarea').fill(wrong ? 'respuesta insuficiente' : String(answers[task.id]));
-      else if (task.kind === 'CHOICE') {
-        const option = wrong ? task.options.find(item => item.id !== task.correctOptionId)!.id : task.correctOptionId;
-        await card.locator(`input[type="radio"][value="${option}"]`).check();
-      } else {
-        const selected = wrong ? [task.options.find(item => !task.correctOptionIds.includes(item.id))?.id || task.correctOptionIds[0]] : answers[task.id] as string[];
-        for (const option of selected) await card.locator(`input[type="checkbox"][value="${option}"]`).check();
-      }
+  const executeSequence = async (labId: string) => {
+    const runner = page!.locator(`[data-testid="tomo01-lab-runner"][data-lab-id="${labId}"]`);
+    const definition = getTomo01LabExperiment(labId);
+    const runsNode = runner.getByTestId('tomo01-experiment-runs-json');
+    const restored = await runsNode.count() ? JSON.parse((await runsNode.textContent()) || '[]') as LabExperimentRun[] : [];
+    for (const condition of requiredLabRunConditions(definition).slice(restored.length)) {
+      await runner.getByTestId('tomo01-experiment-run').click();
+      await runner.locator(`[data-run-condition="${condition}"]`).first().waitFor();
     }
+    const runs = JSON.parse(await runner.getByTestId('tomo01-experiment-runs-json').textContent()) as LabExperimentRun[];
+    assert.equal(runs.length, requiredLabRunConditions(definition).length);
+    assert.ok(runs.every(run => /^[a-f0-9]{64}$/.test(run.runHash)));
+    return runs;
   };
-  const completeLab = async (labId: string, exerciseFailure = false) => {
+  const fillExperimentRubric = async (labId: string, runs: LabExperimentRun[], wrong = false, inconclusive = false) => {
+    const runner = page!.locator(`[data-testid="tomo01-lab-runner"][data-lab-id="${labId}"]`);
+    const definition = getTomo01LabExperiment(labId);
+    for (const id of definition.requiredEvidenceMetricIds) await runner.locator(`input[data-metric-id="${id}"]`).check();
+    const effect = expectedLabExperimentEffect(definition, runs)!;
+    await runner.locator('#experiment-effect').fill(wrong ? String(effect + 1000) : String(effect).replace('.', ','));
+    const choose = (criterion: string, value: string) => runner.locator(`[data-criterion="${criterion}"] input[type="radio"][value="${value}"]`).check();
+    await choose('observationId', expectedLabExperimentObservation(definition, runs));
+    await choose('hypothesisId', definition.hypotheses.correctOptionId);
+    await choose('decisionId', inconclusive ? 'ISOLATE_AND_REPEAT' : definition.decision.correctOptionId);
+    await choose('recoveryId', definition.recovery.correctOptionId);
+    await choose('nextEvidenceId', definition.nextEvidence.correctOptionId);
+    await choose('scopeOptionId', 'SIMULATION_BOUNDED');
+  };
+  const completeLab = async (labId: string, exerciseFailure = false, exerciseDraftReload = false, exerciseNegative = false) => {
     const lab = getTomo01Lab(labId)!;
     const runner = page!.locator(`[data-testid="tomo01-lab-runner"][data-lab-id="${labId}"]`);
     await runner.waitFor();
     assert.equal(await runner.getAttribute('data-lab-mode'), 'SIMULATED');
     if (lab.moduleCode === 'G') {
-      await runner.getByRole('button', { name: 'REAL · DATACORE', exact: true }).click();
-      await runner.getByRole('alert').filter({ hasText: /No se pudo activar REAL/ }).waitFor();
-      assert.equal(await runner.getAttribute('data-lab-mode'), 'SIMULATED');
-      await runner.getByRole('button', { name: 'SIMULATED', exact: true }).click();
-      summary.checks.push('Lab G REAL sin agente: fail-closed, permanece SIMULATED');
-    } else assert.equal(await runner.getByRole('button', { name: 'REAL · DATACORE', exact: true }).count(), 0, `${lab.moduleCode} must not claim unsupported REAL instruments`);
-    if (exerciseFailure) {
-      await fillLab(lab, true);
-      await runner.getByRole('button', { name: 'CALIFICAR Y SELLAR INTENTO', exact: true }).click();
-      await runner.locator('[data-testid="tomo01-lab-result"]').getByText(/REFUERZO REQUERIDO/).waitFor();
-      await runner.getByRole('button', { name: 'NUEVO INTENTO · NUEVA SEED', exact: true }).click();
-      summary.checks.push('Lab A fallido → corrección visible → nueva seed → recuperación');
+      const realButton = runner.getByTestId('tomo01-load-real-inventory');
+      assert.equal(await realButton.isDisabled(), true, 'REAL inventory requires paired eligible Windows DataCore');
+      await runner.getByText('SIN VÍNCULO FÍSICO ACTIVO · MESA SIMULATED', { exact: true }).waitFor();
+      summary.checks.push('Lab G REAL sin agente: acción deshabilitada fail-closed; permanece SIMULATED');
+    } else assert.equal(await runner.getByTestId('tomo01-load-real-inventory').count(), 0, `${lab.moduleCode} has no REAL inventory adapter`);
+    if (exerciseNegative) {
+      await runner.locator('[data-parameter-key="driverChanged"]').selectOption('YES');
+      const negativeRuns = await executeSequence(labId);
+      await fillExperimentRubric(labId, negativeRuns, false, true);
+      await runner.getByTestId('tomo01-experiment-submit').click();
+      await runner.getByTestId('tomo01-lab-result').getByText('100% · INCONCLUSIVE · MÉTODO RECONOCIDO, NO ACREDITA', { exact: true }).waitFor();
+      assert.equal(await runner.getByRole('button', { name: 'CONTINUAR RECORRIDO', exact: true }).count(), 0);
+      page!.once('dialog', dialog => dialog.accept());
+      await runner.getByRole('button', { name: 'REPETIR PROTOCOLO LIMPIO', exact: true }).click();
+      assert.equal(await runner.locator('[data-parameter-key="driverChanged"]').inputValue(), 'NO');
+      summary.checks.push('Lab H confusor declarado → 100 método / INCONCLUSIVE no elegible → protocolo limpio nuevo');
     }
-    await fillLab(lab);
-    await runner.getByRole('button', { name: 'CALIFICAR Y SELLAR INTENTO', exact: true }).click();
-    await runner.locator('[data-testid="tomo01-lab-result"]').getByText('100% · PASSED', { exact: true }).waitFor();
+    if (exerciseDraftReload) {
+      await runner.getByTestId('tomo01-experiment-run').click();
+      await runner.locator('[data-run-condition="A"]').first().waitFor();
+      const seed = await runner.getAttribute('data-protocol-seed');
+      await page!.waitForTimeout(420); await page!.reload({ waitUntil: 'domcontentloaded' });
+      await runner.waitFor();
+      assert.equal(await runner.getAttribute('data-protocol-seed'), seed);
+      assert.equal(await runner.locator('[data-run-condition="A"]').first().count(), 1);
+      assert.match(await runner.getByTestId('tomo01-experiment-run').innerText(), /EJECUTAR B/);
+      summary.checks.push('Draft de mesa: prefijo A + runHash + seed restaurados tras reload; siguiente brazo B');
+    }
+    let runs = await executeSequence(labId);
+    if (exerciseFailure) {
+      await fillExperimentRubric(labId, runs, true);
+      await runner.getByTestId('tomo01-experiment-submit').click();
+      await runner.getByTestId('tomo01-lab-result').getByText('85% · REFUERZO REQUERIDO', { exact: true }).waitFor();
+      await runner.getByRole('button', { name: 'CORREGIR RÚBRICA · MISMAS CORRIDAS', exact: true }).click();
+      assert.equal(await runner.locator('[data-run-condition="A2"]').first().count(), 1, 'rubric retry preserves controlled runs');
+      summary.checks.push('Lab A efecto incorrecto → crítico FAILED pese a 85% → misma secuencia controlada → recuperación');
+    }
+    await fillExperimentRubric(labId, runs);
+    await runner.getByTestId('tomo01-experiment-submit').click();
+    await runner.getByTestId('tomo01-lab-result').getByText('100% · PASSED', { exact: true }).waitFor();
+    sealedLabRuns.set(lab.moduleCode, runs);
+    if (lab.moduleCode === 'I') {
+      assert.equal(new Set(runs.map(run => Number(run.metrics.p95Ms))).size, 4, 'MULTI_ARM UI must execute distinct A/B/C/A2 metrics');
+      assert.ok(Number(runs.find(run => run.condition === 'B')!.metrics.p95Ms) < Number(runs.find(run => run.condition === 'A')!.metrics.p95Ms));
+      summary.checks.push('Lab I MULTI_ARM UI ejecuta A/B/C/A2 con parámetros y métricas diferenciadas');
+    }
     summary.labs.push(labId);
   };
 
@@ -260,10 +322,10 @@ try {
   for (let index = 0; index < TOMO01_JOURNEY.length; index += 1) {
     const step = TOMO01_JOURNEY[index];
     if (step.kind === 'LESSON') {
-      await completeLesson(step.activityId, index === 0);
+      await completeLesson(step.activityId, index === 0, index === 2);
       await page.getByRole('button', { name: 'SIGUIENTE ACTIVIDAD', exact: true }).click();
     } else if (step.kind === 'LAB') {
-      await completeLab(step.activityId, step.moduleCode === 'A');
+      await completeLab(step.activityId, step.moduleCode === 'A', step.moduleCode === 'B', step.moduleCode === 'H');
       await page.locator(`[data-testid="tomo01-lab-runner"][data-lab-id="${step.activityId}"]`).getByRole('button', { name: 'CONTINUAR RECORRIDO', exact: true }).click();
     } else if (step.kind === 'EXAM') {
       await page.locator('[data-testid="tomo01-exam-gate"]').waitFor();
@@ -273,7 +335,7 @@ try {
     if (index % 6 === 5) console.log(`[Academy E2E] ${index + 1} actividades recorridas`);
   }
   assert.equal(summary.lessons.length, 18); assert.equal(summary.labs.length, 9);
-  summary.checks.push('18 checks + 9 labs completados por UI en modo BEGINNER, todos PASSED 100');
+  summary.checks.push('18 estudios + 18 checks + 18 aplicaciones + 9 experimentos completados por UI en BEGINNER, todos PASSED 100');
 
   // Passport readiness via explicit justified UNKNOWN, never fabricated measurements.
   await academy.getByRole('button', { name: /PASAPORTE V2 ·/ }).click();
@@ -388,18 +450,26 @@ try {
   summary.checks.push('Examen V2 sin flags de lectura clásica: Completion → Academy, Home → Academy y Biblioteca → Academy; Tomo 02 sigue cerrado');
 
   const capstone = page.locator('[data-testid="tomo01-capstone-runner"]');
+  assert.equal(await capstone.getAttribute('data-capstone-version'), '2');
+  await capstone.getByText('9/9 Labs · 1/1 examen', { exact: true }).waitFor();
   const choose = async (value: string) => capstone.locator(`input[type="radio"][value="${value}"]`).check();
-  await choose('CPU_RAM_GPU_STORAGE_PLATFORM_WINDOWS'); await choose('RAM_COMMIT_PRESSURE');
-  const resources = capstone.locator('fieldset').filter({ hasText: '3 · Elegí exactamente dos recursos' });
-  await resources.locator('label').filter({ hasText: /^RAM$/ }).click();
-  await resources.locator('label').filter({ hasText: /^STORAGE$/ }).click();
-  await choose('PROXY_WORKFLOW'); await choose('COMPATIBLE_RAM_UPGRADE'); await choose('PRESERVE_AND_VERIFY');
-  await capstone.getByLabel('Criterio de aceptación p95 (ms)').fill('2000');
-  await capstone.getByLabel('Cantidad mínima de retests por condición').fill('5');
+  await choose('CPU_RAM_GPU_STORAGE_PLATFORM_WINDOWS');
+  for (const [index, id] of TOMO01_CAPSTONE_CAUSAL_SEQUENCE.entries()) await capstone.getByLabel(`Paso causal ${index + 1}`).selectOption(id);
+  for (const id of TOMO01_CAPSTONE_INVALIDATOR_IDS) await capstone.locator(`input[data-invalidator-id="${id}"]`).check();
+  await choose('CONTROLLED_CONTRADICTION');
+  const labIRuns = sealedLabRuns.get('I')!;
+  const metric = (condition: string) => Number(labIRuns.find(run => run.condition === condition)!.metrics.p95Ms);
+  const readout = { baselineP95Ms: metric('A'), proxyP95Ms: metric('B'), ramP95Ms: metric('C'), returnP95Ms: metric('A2'), acceptanceP95Ms: Number(labIRuns[0].parameters.acceptanceP95Ms), retestSamples: Math.min(...labIRuns.map(run => run.sampleCount)) };
+  for (const [key, label] of [['baselineP95Ms', 'A · baseline p95'], ['proxyP95Ms', 'B · proxy p95'], ['ramP95Ms', 'C · 32 GiB p95'], ['returnP95Ms', 'A2 · retorno p95'], ['acceptanceP95Ms', 'Criterio de aceptación p95'], ['retestSamples', 'Réplicas por brazo']] as const) {
+    await capstone.getByLabel(label, { exact: true }).fill(String(readout[key]));
+  }
+  const arm = expectedTomo01CapstoneArm(readout);
+  await choose(arm.recommended); await choose(arm.secondary); await choose('PRESERVE_AND_VERIFY');
   await choose('SNAPSHOT_AND_BASE_PROFILE'); await choose('BOOT_TO_KERNEL_RESOURCE_DIAGNOSIS');
-  await capstone.getByPlaceholder(/Defendé la decisión inicial/).fill('Para edición 4K en el timeline y streaming propongo proxy y RAM compatible. Conservo Pasaporte, evidencia, procedencia y UNKNOWN. Haré retest A/B con p95 y criterio de aceptación. El alcance es SIMULATED, no físico real, y continúa al Tomo 02 Windows kernel y drivers.');
-  await capstone.getByRole('checkbox', { name: /Declaro que una decisión/ }).check();
-  await capstone.getByRole('button', { name: 'ENTREGAR Y EVALUAR CAPSTONE', exact: true }).click();
+  for (const id of TOMO01_CAPSTONE_HANDOFF_IDS) await capstone.locator(`input[data-handoff-id="${id}"]`).check();
+  await capstone.getByRole('checkbox', { name: /Declaro que esta integración/ }).check();
+  // Empty optional note proves structure/readout, not prose length or keywords, drives verification.
+  await capstone.getByRole('button', { name: 'ENTREGAR Y VERIFICAR CAPSTONE V2', exact: true }).click();
   await capstone.locator('[data-testid="tomo01-capstone-result"]').getByText('100/100 · VERIFIED · SIMULATION_VALIDATED', { exact: true }).waitFor();
   await page.getByTestId('tomo01-open-transition').click();
   const transition = page.locator('[data-testid="tomo01-transition-panel"]');
@@ -418,17 +488,37 @@ try {
   assert.equal(handoff.tomo02Unlocked, true); assert.equal(handoff.outcomeScope, 'SIMULATION_VALIDATED');
   assert.equal(handoff.counts.lessonsPassed, 18); assert.equal(handoff.counts.labsPassed, 9); assert.equal(handoff.counts.competenciesDemonstrated, 12);
   assert.equal(handoff.passport.identity.machineId, null);
+  const skipLinkState = await page.locator('.evo-skip-link').evaluate(node => ({ focused: document.activeElement === node, top: getComputedStyle(node).top }));
+  assert.deepEqual(skipLinkState, { focused: false, top: '-80px' });
+  await page.goto(`${baseUrl}/?view=learning&tab=academy&activity=project:tomo-01-integral`, { waitUntil: 'domcontentloaded' });
+  const verifiedCapstone = page.locator('[data-testid="tomo01-capstone-runner"]');
+  await verifiedCapstone.getByRole('button', { name: 'PROGRESAR AL TOMO 02 · WINDOWS', exact: true }).click();
+  await page.locator('[data-testid="tomo02-cover"]').waitFor();
+  await page.goto(`${baseUrl}/?view=learning&tab=paths&module=module:tomo-02`, { waitUntil: 'domcontentloaded' });
+  const tomo02Unit = page.locator('[data-unit-id="unit:tomo-02:03"]');
+  await tomo02Unit.locator('[data-lesson-id]').first().click();
+  await page.locator('[data-testid="lesson-view"] button[data-source-kind="CHAPTER"][data-source-id="unit:tomo-02:03"]').click();
+  const tomo02Reader = page.locator('[data-testid="tomo02-module-reader"]');
+  await tomo02Reader.waitFor(); assert.equal(await tomo02Reader.getAttribute('data-chapter-id'), 'm03');
+  assert.match((await tomo02Reader.innerText()).toUpperCase(), /MEMORIA/);
+  await page.goto(`${baseUrl}/?view=learning&tab=academy&activity=transition:tomo-02`, { waitUntil: 'domcontentloaded' });
+  await transition.waitFor();
+  summary.checks.push('Capstone V2 restaurado: PROGRESAR abre portada y lector Tomo 02 m03; skip-link permanece oculto sin foco');
+
 
   const profile = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), `${EVO_LEARNING_STORAGE_KEY}:E2E_OWNER`);
   const project = EVO_CURRICULUM.projects.find(item => item.id === 'project:tomo-01-integral')!;
-  const checkEvidence = profile.evidence.filter((item: any) => item.kind === 'LESSON_CHECK' && item.status === 'PASSED');
+  const studyEvidence = profile.evidence.filter((item: any) => item.kind === 'LESSON_COMPLETION' && item.status === 'COMPLETED');
+  const checkEvidence = profile.evidence.filter((item: any) => item.kind === 'LESSON_CHECK' && item.activityId.endsWith(':check') && item.status === 'PASSED');
+  const appliedEvidence = profile.evidence.filter((item: any) => item.kind === 'LESSON_CHECK' && item.activityId.endsWith(':applied') && item.status === 'PASSED');
   const labEvidence = profile.evidence.filter((item: any) => item.kind === 'PRACTICE_RESULT' && item.status === 'PASSED');
   const capstoneEvidence = profile.evidence.find((item: any) => item.kind === 'PROJECT_RESULT' && item.status === 'VERIFIED');
-  assert.equal(checkEvidence.length, 18); assert.equal(labEvidence.length, 9); assert.ok(capstoneEvidence);
+  assert.equal(studyEvidence.length, 18); assert.equal(checkEvidence.length, 18); assert.equal(appliedEvidence.length, 18); assert.equal(labEvidence.length, 9); assert.ok(capstoneEvidence);
   for (const item of checkEvidence) assert.equal(replayTomo01LessonCheck(item, EVO_CURRICULUM.lessons.find(lesson => `${lesson.id}:check` === item.activityId)!).valid, true);
-  for (const item of labEvidence) assert.equal(replayTomo01LabEvidence(item).valid, true);
-  assert.equal(replayTomo01CapstoneEvidence(capstoneEvidence, project, [...profile.evidence, examEvidence]).valid, true);
-  summary.checks.push('Capstone UI VERIFIED 100 → 12/12 → Tomo 02 + handoff JSON + replay de toda evidencia persistida + mobile');
+  for (const item of appliedEvidence) assert.equal(replayTomo01LessonApplied(item, EVO_CURRICULUM.lessons.find(lesson => `${lesson.id}:applied` === item.activityId)!).valid, true);
+  for (const item of labEvidence) assert.equal(replayTomo01LabExperimentEvidence(item).valid, true);
+  assert.equal(replayTomo01CapstoneV2Evidence(capstoneEvidence, project, [...profile.evidence, examEvidence]).valid, true);
+  summary.checks.push('Capstone V2 UI VERIFIED 100 → 12/12 → Tomo 02 + handoff JSON + replay de toda evidencia persistida + mobile');
 
   await openCompletionFromIndex();
   await page.getByRole('button', { name: /2\. CONTINUAR A LA BIBLIOTECA/ }).click();
@@ -443,7 +533,7 @@ try {
 
   await page.goto(`${baseUrl}/?view=progreso`, { waitUntil: 'domcontentloaded' });
   await page.getByText('MI EVO // PROGRESO Y EVIDENCIAS', { exact: true }).waitFor();
-  await page.getByText('18/18 checks · 9/9 labs', { exact: true }).waitFor();
+  await page.getByText('18/18 lecciones · 9/9 labs', { exact: true }).waitFor();
   await page.getByText('VALIDADAS · REAL: 0', { exact: true }).waitFor();
   await page.getByText('DEMOSTRADAS · SIM: 12', { exact: true }).waitFor();
   await page.getByText(/CONTINUAR AL TOMO 02 · LA BIBLIA NEGRA DE WINDOWS/).waitFor();
@@ -496,7 +586,7 @@ try {
   await openCompletionFromIndex();
   await page.getByRole('button', { name: /2\. CONTINUAR ACADEMY V2/ }).waitFor();
   await page.goto(`${baseUrl}/?view=progreso`, { waitUntil: 'domcontentloaded' });
-  await page.getByText('18/18 checks · 8/9 labs', { exact: true }).waitFor();
+  await page.getByText('18/18 lecciones · 8/9 labs', { exact: true }).waitFor();
   assert.equal(await page.getByText(/CONTINUAR AL TOMO 02 · LA BIBLIA NEGRA DE WINDOWS/).count(), 0);
   await page.getByRole('button', { name: 'ABRIR EXPEDIENTE TÉCNICO →', exact: true }).click();
   const revokedDossier = page.getByRole('dialog', { name: 'Expediente técnico EVO' });
@@ -504,6 +594,78 @@ try {
   await revokedDossier.getByText('PENDIENTE', { exact: true }).waitFor();
   await page.keyboard.press('Escape');
   summary.checks.push('Tras tamper: Home, Completion, Mi EVO y Dossier revocan el cierre aunque el examen V2 íntegro siga aprobado');
+
+  await page.goto(`${baseUrl}/?view=learning&tab=academy&activity=project:tomo-01-integral`, { waitUntil: 'domcontentloaded' });
+  await academy.getByRole('button', { name: /Intermedio autónomo/ }).click();
+  assert.equal(await academy.getAttribute('data-tomo02-unlocked'), 'false');
+  const revokedCapstone = page.locator('[data-testid="tomo01-capstone-runner"]');
+  await revokedCapstone.getByText('100/100 · SUBMITTED · PENDING_VALIDATION', { exact: true }).waitFor();
+  await revokedCapstone.getByText(/VERIFIED queda revocado/).waitFor();
+  assert.equal(await revokedCapstone.getByLabel('Evidencia Lab I').inputValue(), '');
+  summary.checks.push('Capstone V2 revocado permanece visible tras reload como PENDING_VALIDATION y desenlaza el Lab alterado');
+  await page.waitForTimeout(400);
+  await page.evaluate(key => {
+    const value = JSON.parse(localStorage.getItem(key)!);
+    value.journey.tomo01.drafts['project:tomo-01-integral'].payload.submission.causalSequence = null;
+    localStorage.setItem(key, JSON.stringify(value));
+  }, `${EVO_LEARNING_STORAGE_KEY}:E2E_OWNER`);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('[data-testid="tomo01-capstone-runner"]').waitFor();
+  assert.equal(await page.getByLabel('Paso causal 1').inputValue(), 'WINDOWS_COMMIT_BUDGET');
+  summary.checks.push('Draft Capstone corrupto (causalSequence=null) se descarta sin pageerror ni promover evidencia');
+
+
+  // Canonical tool deep links, aliases, CSV provenance and RAM draft/result separation.
+  await page.goto(`${baseUrl}/?tool=med-frametime-analyzer`, { waitUntil: 'domcontentloaded' });
+  const analyzer = page.getByTestId('tomo01-frametime-analyzer');
+  await analyzer.waitFor();
+  await analyzer.getByRole('button', { name: 'CSV PEGADO', exact: true }).click();
+  await analyzer.getByRole('alert').filter({ hasText: /al menos 30 cuadros/ }).waitFor();
+  const csvValues = Array.from({ length: 120 }, (_, index) => index >= 118 ? 40 + index - 118 : 8 + (index % 5) / 10);
+  const csvText = `"Application";"MsBetweenPresents"\n${csvValues.map(value => `"e2e.exe";"${String(value).replace('.', ',')}"`).join('\n')}`;
+  await analyzer.getByLabel('Serie CSV de frametimes').fill(csvText);
+  const expectedFrames = summarizeFrametimeSeries(csvValues)!;
+  await page.waitForFunction(() => (document.querySelector('[data-frametime-stat="N"]')?.textContent || '').includes('120'));
+  assert.match(await analyzer.locator('[data-frametime-stat="1% Low"]').innerText(), new RegExp(expectedFrames.onePercentLowFps.toFixed(2).replace('.', '\\.')));
+  assert.match(await analyzer.locator('[data-frametime-stat="P99 frametime"]').innerText(), new RegExp(expectedFrames.p99FrametimeMs.toFixed(3).replace('.', '\\.')));
+  await analyzer.locator('figure').getByText('USER_REPORTED', { exact: true }).waitFor();
+  const frameDownloadPromise = page.waitForEvent('download');
+  await analyzer.getByRole('button', { name: 'EXPORTAR JSON + SERIE', exact: true }).click();
+  const frameDownload = await frameDownloadPromise; const framePath = path.join(output, 'EVO-frametime-user-series.json'); await frameDownload.saveAs(framePath);
+  const frameArtifact = JSON.parse(fs.readFileSync(framePath, 'utf8'));
+  assert.equal(frameArtifact.sourceMode, 'USER_REPORTED'); assert.equal(frameArtifact.presentMonExecuted, false); assert.equal(frameArtifact.physicalWindowsHardwareValidated, false);
+  assert.equal(frameArtifact.summary.onePercentLowFps, expectedFrames.onePercentLowFps);
+  await analyzer.getByLabel('Serie CSV de frametimes').fill(csvText.replace(/"41"$/, '"41'));
+  await analyzer.getByRole('alert').waitFor();
+  assert.equal(await analyzer.getByRole('button', { name: 'EXPORTAR JSON + SERIE', exact: true }).isDisabled(), true);
+  await page.setViewportSize({ width: 390, height: 844 }); await noOverflow(page, 'Frametime analyzer mobile');
+  await analyzer.getByRole('button', { name: 'SERIE SINTÉTICA', exact: true }).click();
+  await page.screenshot({ path: path.join(output, 'tomo01-frametime-analyzer-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  summary.tools.push('?tool=med-frametime-analyzer + CSV ;/comillas/coma decimal + 1% Low/P99 + USER_REPORTED + JSON + error fail-closed + mobile');
+
+  await page.goto(`${baseUrl}/?tool=hw-04`, { waitUntil: 'domcontentloaded' });
+  let ramDialog = page.getByRole('dialog', { name: 'Calculador teórico de latencia RAM' });
+  await ramDialog.waitFor();
+  await ramDialog.getByLabel('Tasa RAM numérica (MT/s)').fill('6400');
+  await ramDialog.getByLabel('CAS latency numérica').fill('32');
+  await ramDialog.getByRole('button', { name: 'GUARDAR EN EXPEDIENTE V2', exact: true }).click();
+  await ramDialog.getByText(/DERIVED, no acredita Lab C por sí solo/).waitFor();
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Escape'); await ramDialog.waitFor({ state: 'detached' });
+  const ramCoexistence = await page.evaluate(key => {
+    const profile = JSON.parse(localStorage.getItem(key)!);
+    const draft = profile.journey.tomo01.drafts['practice:tomo-01:memory-bandwidth-pressure'].payload;
+    return { protocolSeed: draft.protocolSeed, ramToolDraft: draft.ramToolDraft, ramResults: profile.evidence.filter((item: any) => item.kind === 'DIAGNOSTIC_RESULT' && item.artifact?.toolId === 'med-latency-calc'), passedC: profile.evidence.filter((item: any) => item.activityId === 'practice:tomo-01:memory-bandwidth-pressure' && item.status === 'PASSED') };
+  }, `${EVO_LEARNING_STORAGE_KEY}:E2E_OWNER`);
+  assert.ok(ramCoexistence.protocolSeed); assert.equal(ramCoexistence.ramToolDraft.freq, 6400); assert.equal(ramCoexistence.ramToolDraft.cl, 32);
+  assert.equal(ramCoexistence.ramResults.length, 1); assert.equal(ramCoexistence.ramResults[0].scorePct, null); assert.equal(ramCoexistence.ramResults[0].artifact.accreditsPractice, false); assert.equal(ramCoexistence.passedC.length, 1);
+  await page.goto(`${baseUrl}/?tool=med-latency-calc`, { waitUntil: 'domcontentloaded' });
+  ramDialog = page.getByRole('dialog', { name: 'Calculador teórico de latencia RAM' }); await ramDialog.waitFor();
+  assert.equal(await ramDialog.getByLabel('Tasa RAM numérica (MT/s)').inputValue(), '6400');
+  await ramDialog.getByText('Borrador RAM restaurado desde perfil V2.', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  summary.tools.push('Alias hw-04 → RAM; cálculo DERIVED score=null no acredita Lab C; ramToolDraft + protocolo coexisten y restauran tras reload');
 
   // Isolated Sector 00 bridge fixture: V2 handoff visible, RAM contrast and authority preservation.
   sectorContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -569,7 +731,7 @@ try {
   assert.deepEqual(pageErrors, [], `Browser page errors: ${pageErrors.join(' | ')}`);
   summary.checks.push('0 pageerror durante todo el recorrido');
   fs.writeFileSync(path.join(output, 'summary.json'), JSON.stringify({ ...summary, passed: true }, null, 2));
-  console.log(`EVO_TOMO01_ACADEMY_BROWSER_OK checks=${summary.checks.length} lessons=${summary.lessons.length} labs=${summary.labs.length} exam=${summary.examQuestionIds.length} sequence=${summary.sequenceQuestionIds.length} sector00=${summary.sector00.length} output=${output}`);
+  console.log(`EVO_TOMO01_ACADEMY_BROWSER_OK checks=${summary.checks.length} lessons=${summary.lessons.length} labs=${summary.labs.length} exam=${summary.examQuestionIds.length} sequence=${summary.sequenceQuestionIds.length} tools=${summary.tools.length} sector00=${summary.sector00.length} output=${output}`);
 } catch (error) {
   if (page) await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true }).catch(() => {});
   if (sectorPage) await sectorPage.screenshot({ path: path.join(output, 'sector00-failure.png'), fullPage: true }).catch(() => {});

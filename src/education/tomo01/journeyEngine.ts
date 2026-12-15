@@ -1,15 +1,17 @@
 import type {
   CompetencyEvaluation, EvoCurriculum, LearnerMode, LearnerProfile, LearningActivityStatus,
-  LearningEvidence, Tomo01JourneyState,
+  LearningEvidence, Tomo01ActivityDraft, Tomo01JourneyState,
 } from '../contracts';
 import { evaluateTechnicalPassportReadiness, type TechnicalPassportV2 } from '../../services/technicalPassportV2';
-import { isTomo01EvidenceValid } from './evidenceReplay';
+import { isTomo01EvidenceCurrentEligible, isTomo01EvidenceValid } from './evidenceReplay';
 import { replayTomo01CapstoneEvidence } from './capstoneEngine';
+import { replayTomo01CapstoneV2Evidence } from './capstoneV2Engine';
 import {
   TOMO01_JOURNEY, TOMO01_UNIT_BY_CODE, TOMO_01_MODULES, TOMO_01_MODULE_ID, TOMO_01_PROJECT_ID,
   tomo01CheckActivityId, tomo01LessonId,
 } from './tomo01Pack';
 import type { Tomo01JourneyStepSpec, Tomo01ModuleCode } from './packTypes';
+import { tomo01AppliedActivityId } from './lessonAppliedDefinitions';
 
 export function createDefaultTomo01Journey(nowUtc = new Date().toISOString(), mode: LearnerMode = 'BEGINNER'): Tomo01JourneyState {
   return {
@@ -26,11 +28,30 @@ export function sanitizeTomo01Journey(value: unknown, nowUtc = new Date().toISOS
   const validActivities = new Set([...TOMO01_JOURNEY.map(step => step.activityId), ...TOMO01_JOURNEY.filter(step => step.kind === 'LESSON').map(step => tomo01CheckActivityId(step.activityId))]);
   const cleanIds = (input: unknown) => Array.isArray(input) ? [...new Set(input.filter((id): id is string => typeof id === 'string' && validActivities.has(id)))].slice(-120) : [];
   const mode: LearnerMode = ['BEGINNER', 'INTERMEDIATE', 'PRACTICAL'].includes(raw.mode) ? raw.mode : 'BEGINNER';
+  const draftEntries: Array<[string, Tomo01ActivityDraft]> = [];
+  if (raw.drafts && typeof raw.drafts === 'object' && !Array.isArray(raw.drafts)) {
+    for (const [activityId, candidate] of Object.entries(raw.drafts)) {
+      if (!TOMO01_JOURNEY.some(step => step.activityId === activityId) || !candidate || typeof candidate !== 'object') continue;
+      const item = candidate as any;
+      if (item.schemaVersion !== 'EVO_TOMO01_DRAFT_V1' || item.activityId !== activityId || !item.payload || typeof item.payload !== 'object' || Array.isArray(item.payload)) continue;
+      try {
+        const serialized = JSON.stringify(item.payload);
+        if (serialized.length > 180_000 || /"(?:__proto__|prototype|constructor)"\s*:/.test(serialized)) continue;
+        draftEntries.push([activityId, {
+          schemaVersion: 'EVO_TOMO01_DRAFT_V1', activityId, payload: JSON.parse(serialized),
+          updatedAtUtc: typeof item.updatedAtUtc === 'string' && Number.isFinite(Date.parse(item.updatedAtUtc)) ? item.updatedAtUtc : nowUtc,
+        }]);
+      } catch { /* malformed draft is ignored without invalidating evidence */ }
+    }
+  }
+  draftEntries.sort((a, b) => Date.parse(a[1].updatedAtUtc) - Date.parse(b[1].updatedAtUtc));
+  const drafts = Object.fromEntries(draftEntries.slice(-40));
   return {
     version: 1, mode,
     currentModuleId: raw.currentModuleId === TOMO_01_MODULE_ID || TOMO01_UNIT_BY_CODE[raw.currentModuleId as Tomo01ModuleCode] ? raw.currentModuleId : fallback.currentModuleId,
     currentActivityId: typeof raw.currentActivityId === 'string' && validActivities.has(raw.currentActivityId) ? raw.currentActivityId : fallback.currentActivityId,
     openedActivityIds: cleanIds(raw.openedActivityIds), recoveryActivityIds: cleanIds(raw.recoveryActivityIds),
+    ...(Object.keys(drafts).length ? { drafts } : {}),
     updatedAtUtc: typeof raw.updatedAtUtc === 'string' && Number.isFinite(Date.parse(raw.updatedAtUtc)) ? raw.updatedAtUtc : nowUtc,
   };
 }
@@ -52,6 +73,10 @@ export interface Tomo01ActivityProgress {
   bestScorePct: number | null;
   attemptCount: number;
   evidenceIds: string[];
+  visited: boolean;
+  studyCompleted: boolean | null;
+  checkPassed: boolean | null;
+  appliedPassed: boolean | null;
 }
 export interface Tomo01ModuleProgress {
   code: Tomo01ModuleCode;
@@ -87,18 +112,24 @@ export function evaluateTomo01Progress(input: {
 }): Tomo01Progress {
   const { profile, curriculum, allEvidence, evaluations } = input;
   const journey = sanitizeTomo01Journey(profile.journey?.tomo01);
-  const validEvidence = allEvidence.filter(item => isTomo01EvidenceValid(item, curriculum, allEvidence));
+  const validEvidence = allEvidence.filter(item => isTomo01EvidenceCurrentEligible(item, curriculum, allEvidence));
   const passportReadiness = evaluateTechnicalPassportReadiness(input.passport, input.nowMs);
   const evidenceFor = (step: Tomo01JourneyStepSpec) => {
-    const activityId = step.kind === 'LESSON' ? tomo01CheckActivityId(step.activityId) : step.activityId;
-    return allEvidence.filter(item => item.activityId === activityId).sort((a, b) => rank(b) - rank(a));
+    const activityIds = step.kind === 'LESSON' ? [tomo01CheckActivityId(step.activityId), tomo01AppliedActivityId(step.activityId)] : [step.activityId];
+    return allEvidence.filter(item => activityIds.includes(item.activityId)).sort((a, b) => rank(b) - rank(a));
   };
+  const lessonState = (lessonId: string) => ({
+    studyCompleted: validEvidence.some(item => item.activityId === lessonId && item.kind === 'LESSON_COMPLETION' && item.status === 'COMPLETED'),
+    checkPassed: validEvidence.some(item => item.activityId === tomo01CheckActivityId(lessonId) && item.status === 'PASSED'),
+    appliedPassed: validEvidence.some(item => item.activityId === tomo01AppliedActivityId(lessonId) && item.status === 'PASSED'),
+  });
   const completeActivity = (step: Tomo01JourneyStepSpec): boolean => {
-    const activityId = step.kind === 'LESSON' ? tomo01CheckActivityId(step.activityId) : step.activityId;
-    return validEvidence.some(item => item.activityId === activityId && (
-      step.kind === 'LESSON' ? item.status === 'PASSED'
-        : step.kind === 'PROJECT' || step.kind === 'TRANSITION' ? item.status === 'VERIFIED'
-          : item.status === 'PASSED'
+    if (step.kind === 'LESSON') {
+      const state = lessonState(step.activityId);
+      return state.studyCompleted && state.checkPassed && state.appliedPassed;
+    }
+    return validEvidence.some(item => item.activityId === step.activityId && (
+      step.kind === 'PROJECT' || step.kind === 'TRANSITION' ? item.status === 'VERIFIED' : item.status === 'PASSED'
     ));
   };
   const lessonSteps = TOMO01_JOURNEY.filter(step => step.kind === 'LESSON');
@@ -117,14 +148,14 @@ export function evaluateTomo01Progress(input: {
   const activities: Record<string, Tomo01ActivityProgress> = {};
   for (const [index, step] of TOMO01_JOURNEY.entries()) {
     const attempts = evidenceFor(step);
-    const validAttempts = attempts.filter(item => isTomo01EvidenceValid(item, curriculum, allEvidence));
+    const validAttempts = attempts.filter(item => isTomo01EvidenceCurrentEligible(item, curriculum, allEvidence));
     const best = validAttempts[0] || null;
     const opened = journey.openedActivityIds.includes(step.activityId);
     const complete = step.kind === 'TRANSITION' ? tomoPassed : completeActivity(step);
     let locked = false;
     let lockReason: string | null = null;
     if (step.kind === 'EXAM' && (lessonsPassed < lessonSteps.length || labsPassed < labSteps.length)) {
-      locked = true; lockReason = `Exige 18/18 checks (${lessonsPassed}/18) y ${labSteps.length}/${labSteps.length} laboratorios (${labsPassed}/${labSteps.length}).`;
+      locked = true; lockReason = `Exige 18/18 lecciones con estudio + check + aplicación (${lessonsPassed}/18) y ${labSteps.length}/${labSteps.length} laboratorios (${labsPassed}/${labSteps.length}).`;
     } else if (step.kind === 'PROJECT' && (!examPassed || !passportReadiness.readyForSimulatedHandoff)) {
       locked = true; lockReason = !examPassed ? 'Primero aprobá el examen integral v2 con replay.' : 'Completá el Pasaporte V2 o justificá sus campos UNKNOWN.';
     } else if (step.kind === 'TRANSITION' && !tomoPassed) {
@@ -133,16 +164,22 @@ export function evaluateTomo01Progress(input: {
       const priorIncomplete = TOMO01_JOURNEY.slice(0, index).find(prior => prior.kind !== 'TRANSITION' && !completeActivity(prior));
       if (priorIncomplete) { locked = true; lockReason = `Perfil principiante secuencial: antes completá “${priorIncomplete.title}”.`; }
     }
+    const lesson = step.kind === 'LESSON' ? lessonState(step.activityId) : null;
     let status: LearningActivityStatus = 'NOT_STARTED';
     if (complete) status = step.kind === 'PROJECT' ? 'COMPETENCY_DEMONSTRATED' : step.kind === 'LESSON' ? 'COMPLETED' : 'PASSED';
-    else if (step.kind === 'PROJECT' && best?.status === 'SUBMITTED') {
-      const replay = replayTomo01CapstoneEvidence(best, curriculum.projects.find(item => item.id === TOMO_01_PROJECT_ID) || null, allEvidence);
+    else if (step.kind === 'PROJECT' && (best || attempts[0]) && ['SUBMITTED', 'VERIFIED'].includes((best || attempts[0]).status)) {
+      const candidate = best || attempts[0];
+      const project = curriculum.projects.find(item => item.id === TOMO_01_PROJECT_ID) || null;
+      const replay = candidate.artifact?.schemaVersion === 'EVO_TOMO01_CAPSTONE_V2'
+        ? replayTomo01CapstoneV2Evidence(candidate, project, allEvidence)
+        : replayTomo01CapstoneEvidence(candidate, project, allEvidence);
       status = replay.pending ? 'PENDING_VALIDATION' : 'REINFORCEMENT_REQUIRED';
     } else if (validAttempts.some(item => item.status === 'FAILED') || attempts.some(item => item.status === 'FAILED' || item.status === 'INCONCLUSIVE')) status = 'REINFORCEMENT_REQUIRED';
     else if (opened || attempts.length) status = locked ? 'NOT_STARTED' : 'IN_PROGRESS';
     activities[step.activityId] = {
       activityId: step.activityId, status, locked: locked && !complete, lockReason: complete ? null : lockReason,
       bestScorePct: best?.scorePct ?? null, attemptCount: attempts.length, evidenceIds: attempts.map(item => item.id),
+      visited: opened, studyCompleted: lesson?.studyCompleted ?? null, checkPassed: lesson?.checkPassed ?? null, appliedPassed: lesson?.appliedPassed ?? null,
     };
   }
 

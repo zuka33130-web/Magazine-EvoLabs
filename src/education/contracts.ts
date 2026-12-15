@@ -299,6 +299,13 @@ export type LearningActivityStatus =
   | 'PASSED'
   | 'REINFORCEMENT_REQUIRED';
 
+export interface Tomo01ActivityDraft {
+  schemaVersion: 'EVO_TOMO01_DRAFT_V1';
+  activityId: string;
+  payload: Record<string, unknown>;
+  updatedAtUtc: string;
+}
+
 export interface Tomo01JourneyState {
   version: 1;
   mode: LearnerMode;
@@ -306,6 +313,8 @@ export interface Tomo01JourneyState {
   currentActivityId: string | null;
   openedActivityIds: string[];
   recoveryActivityIds: string[];
+  /** Autosaved lesson/lab/capstone work; never accrediting evidence. */
+  drafts?: Record<string, Tomo01ActivityDraft>;
   updatedAtUtc: string;
 }
 

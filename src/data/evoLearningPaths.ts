@@ -48,7 +48,7 @@ export interface EvoLabPedagogicalGuide {
   whatToDoWhenFinished: string;
   whenToUse: string;
   whatOutputDelivers: string;
-  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core';
+  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core' | 'autodetect';
   status: 'ACTIVO' | 'DISPONIBLE' | 'EN DESARROLLO';
   accentColor: string;
 }
@@ -886,7 +886,7 @@ export interface EvoToolCardDefinition {
   whatItDoes: string;
   whenToUse: string;
   concepts: string[];
-  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core';
+  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core' | 'autodetect';
   tomoId?: '01' | '02' | '03' | '04' | '08';
   subParam?: string;
   accentColor: string;
@@ -987,29 +987,30 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
 
   // --- HARDWARE ---
   {
-    id: 'hw-01',
+    id: 'diag-autodetect-pc',
     simpleName: 'CONOCÉ LOS COMPONENTES DE TU PC',
     intentCategory: 'hardware',
     whatItDoes: 'Identifica la topología exacta y pasaporte técnico de tu equipo.',
     whenToUse: 'Para saber qué hardware exacto tenés y cómo están conectados.',
     concepts: ['Pasaporte Hardware', 'Sockets', 'Buses PCIe'],
-    actionKey: 'hardware',
+    actionKey: 'autodetect',
     tomoId: '01',
     accentColor: '#EAB308',
   },
   {
-    id: 'hw-02',
+    id: 'rep-hotswap-bench',
     simpleName: 'PROBAR COMPONENTES',
     intentCategory: 'hardware',
     whatItDoes: 'Intercambia piezas virtualmente en el banco Hot-Swap y mide potencia.',
     whenToUse: 'Al planificar un upgrade o armar una computadora nueva.',
     concepts: ['Zócalo Socket', 'Líneas PCIe', 'Consumo Watts'],
     actionKey: 'hardware',
+    subParam: 'hardware',
     tomoId: '01',
     accentColor: '#F59E0B',
   },
   {
-    id: 'hw-03',
+    id: 'inv-cache-imc-flow',
     simpleName: 'CÓMO TRABAJA EL PROCESADOR',
     intentCategory: 'hardware',
     whatItDoes: 'Visualiza el flujo interno de bytes en cachés L1/L2/L3 e IMC del silicio.',
@@ -1020,7 +1021,7 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
     accentColor: '#EAB308',
   },
   {
-    id: 'hw-04',
+    id: 'med-latency-calc',
     simpleName: 'REVISÁ TU MEMORIA RAM',
     intentCategory: 'hardware',
     whatItDoes: 'Audita frecuencias, perfiles XMP/EXPO, canales y latencias de RAM.',
@@ -1032,7 +1033,7 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
     accentColor: '#10B981',
   },
   {
-    id: 'hw-05',
+    id: 'med-sensors-telemetry',
     simpleName: 'VER SENSORES EN TIEMPO REAL',
     intentCategory: 'hardware',
     whatItDoes: 'Monitorea voltajes, frecuencias y temperaturas de diodo en vivo.',
@@ -1043,7 +1044,7 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
     accentColor: '#06B6D4',
   },
   {
-    id: 'hw-06',
+    id: 'inv-pcb-schematic',
     simpleName: 'EXPLORAR LA MOTHERBOARD',
     intentCategory: 'hardware',
     whatItDoes: 'Esquemático interactivo PCB con capas de energía, VRM y señales.',

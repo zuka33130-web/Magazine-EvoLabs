@@ -52,7 +52,6 @@ import {
   isChapter07Complete,
   areAllTomo01ChaptersComplete,
   isTomo01ExamPassed,
-  isTomo01Complete,
 } from '../../utils/tomo01Progress';
 import { EvoEvidenceEngine, EvoCapability } from '../../services/evoEvidenceEngine';
 import { EvoSkillGraphService, SkillGraphNode } from '../../services/evoSkillGraph';
@@ -141,6 +140,7 @@ export interface EvoWorldMapProps {
   onOpenTomo?: (tomoId: string) => void;
   onOpenLearning?: () => void;
   onOpenLatencyCalculator?: () => void;
+  onNavigateToolView?: (view: string) => void;
   onNavigateBootLab?: () => void;
   onNavigateHotSwapLab?: (panel?: 'sandbox' | 'gaming' | 'architecture' | 'hardware' | 'software' | 'telemetry' | 'matrix' | 'all') => void;
   onNavigateWindowsMatrixLab?: (scenario?: string) => void;
@@ -395,6 +395,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
   onOpenTomo = (_tomoId: string) => {},
   onOpenLearning,
   onOpenLatencyCalculator,
+  onNavigateToolView,
   onNavigateBootLab,
   onNavigateHotSwapLab,
   onNavigateWindowsMatrixLab,
@@ -811,7 +812,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
           levelTitle: 'ACADEMY TOMO 01 V2',
           tomoNumber: '01',
           title: 'Academy V2 // Gates de cierre pendientes',
-          detail: 'Examen V2 aprobado como COMPREHENSION_ONLY. Completá checks, 9 labs, Pasaporte V2, capstone y 12 competencias antes del handoff.',
+          detail: 'Examen V2 aprobado como COMPREHENSION_ONLY. Completá las 18 lecciones (estudio + check + aplicación), 9 experimentos, Pasaporte V2, Capstone V2 y 12 competencias antes del handoff.',
           tag: 'ACADEMY EN CURSO',
           onContinue: () => {
             if (onOpenLearning) onOpenLearning();
@@ -1067,6 +1068,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
         else if (view === 'hotswap-lab' && onNavigateHotSwapLab) onNavigateHotSwapLab('hardware');
         else if (view === 'windows-matrix-lab' && onNavigateWindowsMatrixLab) onNavigateWindowsMatrixLab();
         else if (view === 'lab-core' && onNavigateLabCore) onNavigateLabCore();
+        else if (view === 'frametime-analyzer-view' && onNavigateToolView) onNavigateToolView(view);
         else setActiveIntention('diagnosticar');
       },
       setCampusSection: (sec) => setActiveIntention(sec),
@@ -2488,7 +2490,7 @@ export const EvoWorldMap: React.FC<EvoWorldMapProps> = ({
             <div className="p-4 rounded-xl bg-[#090c13] border border-zinc-800 space-y-1">
               <div className="text-[10px] text-zinc-500 font-mono-tech uppercase">Tomo 01: Conocé tu PC</div>
               <div className="text-sm font-bold text-white font-mono-tech">
-                {learning ? `${learning.tomo01Progress.counts.lessonsPassed}/18 checks · ${learning.tomo01Progress.counts.labsPassed}/9 labs` : `${completedChaptersCount}/7 capítulos clásicos (historial)`}
+                {learning ? `${learning.tomo01Progress.counts.lessonsPassed}/18 lecciones · ${learning.tomo01Progress.counts.labsPassed}/9 labs` : `${completedChaptersCount}/7 capítulos clásicos (historial)`}
               </div>
             </div>
 

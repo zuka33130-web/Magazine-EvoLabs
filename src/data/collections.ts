@@ -22,12 +22,12 @@ export const TOMO_01_HEADLINES: EditorialHeadline[] = [
 ];
 
 export const TOMO_01_OUTCOMES: string[] = [
-  'Identificar con precisión la arquitectura de tu hardware.',
+  'Documentar la arquitectura visible de tu hardware y conservar UNKNOWN cuando falte fuente.',
   'Entender el diálogo real entre CPU, RAM, GPU y almacenamiento.',
   'Interpretar gráficos de frametime para detectar stuttering.',
-  'Localizar exactamente el cuello de botella de tu equipo.',
+  'Formular y contrastar hipótesis de limitación con controles y retest.',
   'Ejecutar diagnóstico preventivo y mantenimiento metódico.',
-  'Comprobar empíricamente si una optimización funcionó o fue placebo.',
+  'Evaluar si una intervención cambió la métrica objetivo dentro del margen observado, sin promover simulación a hecho físico.',
 ];
 
 export const VOLUMES_COLLECTION: VolumeItem[] = [

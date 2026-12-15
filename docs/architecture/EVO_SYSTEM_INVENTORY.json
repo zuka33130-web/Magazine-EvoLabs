@@ -1,19 +1,19 @@
 {
   "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
-  "generatedAtUtc": "2026-12-14T23:42:56.344Z",
+  "generatedAtUtc": "2026-12-15T01:49:28.487Z",
   "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
   "git": {
     "branch": "arena/1eac5b5e-magazine-evolabs",
-    "head": "405e9a13b3b4650c4b2fdcb5ccb0928a3fd1144a",
+    "head": "6b056e780958207d5ae98b5150a0dad291d01773",
     "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
-    "remoteBranchHead": "405e9a13b3b4650c4b2fdcb5ccb0928a3fd1144a",
-    "workingTreeChanges": 21
+    "remoteBranchHead": "6b056e780958207d5ae98b5150a0dad291d01773",
+    "workingTreeChanges": 56
   },
   "fileReconciliation": {
     "selectionSource": "GIT_LS_FILES",
     "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
-    "versionableFiles": 1086,
-    "activeInventoryFiles": 1014,
+    "versionableFiles": 1098,
+    "activeInventoryFiles": 1026,
     "archiveReserveFiles": 70,
     "generatedInventoryFiles": 2,
     "otherSkippedPathFiles": 0,
@@ -22,10 +22,10 @@
     "status": "PASS"
   },
   "totals": {
-    "repositoryFilesExcludingGeneratedAndArchive": 1014,
-    "frontendSourceModules": 852,
-    "reachableFrontendModules": 800,
-    "runtimeReachableSourceModules": 804,
+    "repositoryFilesExcludingGeneratedAndArchive": 1026,
+    "frontendSourceModules": 861,
+    "reachableFrontendModules": 809,
+    "runtimeReachableSourceModules": 813,
     "tomos": 12,
     "schoolLevels": 9,
     "pedagogicalProfiles": 12,
@@ -48,8 +48,8 @@
     {
       "runtime": "BROWSER_SPA",
       "entrypoint": "src/main.tsx",
-      "reachableModules": 801,
-      "reachableSrcModules": 800
+      "reachableModules": 810,
+      "reachableSrcModules": 809
     },
     {
       "runtime": "EXPRESS_API",
@@ -105,7 +105,7 @@
       "checksCount": 13,
       "evidencesCount": 70
     },
-    "validatedAt": "2026-12-14T23:42:56.323Z"
+    "validatedAt": "2026-12-15T01:49:28.463Z"
   },
   "tomos": [
     {
@@ -381,26 +381,28 @@
     },
     {
       "id": "med-latency-calc",
-      "name": "CALCULADOR DE LATENCIAS DE SILICIO EN NANOSEGUNDOS",
+      "name": "CALCULADOR TEÓRICO DE tCL Y ANCHO PHY DE RAM",
       "status": "DISPONIBLE",
-      "sourceComponent": "src/components/world/labs/EvoMasterLabSuite.tsx",
+      "sourceComponent": "src/components/tools/EvoLatencyCalculator.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/App.tsx",
+        "src/components/public/EvoPublicToolsCatalog.tsx",
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "med-frametime-analyzer",
+      "name": "ANALIZADOR ESTADÍSTICO DE FRAMETIMES · P50 / P99 / 1% LOW",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/tools/EvoFrametimeAnalyzer.tsx",
       "sourceExists": true,
       "surfaceId": "hotswap-hardware",
       "capability": "SIMULATION_ONLY",
       "consumers": [
         "src/App.tsx"
-      ]
-    },
-    {
-      "id": "med-frametime-analyzer",
-      "name": "ANALIZADOR METROLÓGICO DE FRAMETIMES (1% & 0.1% LOWS)",
-      "status": "DISPONIBLE",
-      "sourceComponent": "src/components/chapter03/FpsLabStation.tsx",
-      "sourceExists": true,
-      "surfaceId": "hotswap-hardware",
-      "capability": "SIMULATION_ONLY",
-      "consumers": [
-        "src/components/Chapter03View.tsx"
       ]
     },
     {
@@ -2166,13 +2168,18 @@
       "path": "src/education/tomo01/packTypes.ts",
       "consumers": [
         "src/components/education/tomo01/EvoTomo01Academy.tsx",
+        "src/components/education/tomo01/Tomo01CapstoneRunner.tsx",
+        "src/education/tomo01/capstoneV2Engine.ts",
         "src/education/tomo01/journeyEngine.ts",
         "src/education/tomo01/labDefinitions.ts",
+        "src/education/tomo01/labExperimentDefinitions.ts",
+        "src/education/tomo01/lessonAppliedDefinitions.ts",
         "src/education/tomo01/lessonBuilder.ts",
         "src/education/tomo01/modulesABC.ts",
         "src/education/tomo01/modulesDEF.ts",
         "src/education/tomo01/modulesGHI.ts",
         "src/education/tomo01/tomo01Pack.ts",
+        "src/education/tomo01/toolLinks.ts",
         "src/education/tomo01/tutorGuidance.ts"
       ],
       "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"

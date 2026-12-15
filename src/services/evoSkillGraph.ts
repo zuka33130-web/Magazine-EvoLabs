@@ -2,7 +2,7 @@
 import type { CompetencyEvaluation, CompetencyStatus } from '../education/contracts';
 import { EVO_CURRICULUM } from '../education/curriculumBlueprint';
 import type { Tomo01LearningProjection } from '../education/tomo01/learningProjection';
-import { isTomo01EvidenceValid } from '../education/tomo01/evidenceReplay';
+import { isTomo01EvidenceCurrentEligible } from '../education/tomo01/evidenceReplay';
 import { TOMO01_JOURNEY, TOMO_01_MODULES, TOMO_01_MODULE_ID, tomo01LessonId } from '../education/tomo01/tomo01Pack';
 
 export type SkillStatus = 'NO_OBSERVADA' | 'EN_DESARROLLO' | 'DEMOSTRADA' | 'VERIFICADA';
@@ -63,7 +63,7 @@ export class EvoSkillGraphService {
     const curriculum = projection?.curriculumEngine.curriculum || EVO_CURRICULUM;
     const module = curriculum.modules.find(item => item.id === TOMO_01_MODULE_ID)!;
     const allEvidence = projection?.allEvidence || [];
-    const validEvidence = allEvidence.filter(item => isTomo01EvidenceValid(item, curriculum, allEvidence));
+    const validEvidence = allEvidence.filter(item => isTomo01EvidenceCurrentEligible(item, curriculum, allEvidence));
     const validIds = new Set(validEvidence.map(item => item.id));
     const supports = new Map<string, string[]>();
     for (const id of module.competencyIds) supports.set(id, []);

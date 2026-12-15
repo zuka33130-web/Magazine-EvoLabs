@@ -48,7 +48,7 @@ import { TOMO_10_CHAPTERS } from '../src/data/tomo10Data.ts';
 import { TOMO_11_CHAPTERS } from '../src/data/tomo11Data.ts';
 import { TOMO_12_CHAPTERS } from '../src/data/tomo12Data.ts';
 import { evaluateSchoolLevelProgress } from '../src/education/schoolLevelProgress.ts';
-import { executeToolById } from '../src/utils/evoToolRouter.ts';
+import { EVO_LEGACY_TOOL_ID_ALIASES, resolveCanonicalToolId, executeToolById } from '../src/utils/evoToolRouter.ts';
 import { buildSyntheticMemoryFrametimeSeries, summarizeFrametimeSeries, summarizeThreeWindows } from '../src/components/labs/tomo07/frametimeStatistics.ts';
 
 const NOW = '2026-12-12T18:00:00.000Z';
@@ -610,6 +610,31 @@ test('Canonical tool router: calculadora directa/evento global sin paywall y Twi
   assert.equal(executeToolById('not-a-tool', { setCurrentView: () => undefined }), false);
 });
 
+
+test('Aliases históricos hw-01…06 y frametime resuelven un único destino canónico', () => {
+  const expectations: Array<[string, string[]]> = [
+    ['hw-01', ['discovery']],
+    ['hw-02', ['panel:sandbox', 'view:hotswap-lab']],
+    ['hw-03', ['panel:hardware', 'view:hotswap-lab']],
+    ['hw-04', ['latency']],
+    ['hw-05', ['panel:telemetry', 'view:hotswap-lab']],
+    ['hw-06', ['panel:hardware', 'view:hotswap-lab']],
+    ['med-frametime-analyzer', ['frametime']],
+  ];
+  for (const [alias, expected] of expectations) {
+    const calls: string[] = [];
+    assert.equal(executeToolById(alias, {
+      setCurrentView: view => calls.push(`view:${view}`), setActiveLabPanel: panel => calls.push(`panel:${panel}`),
+      setShowDiscoveryModal: open => { if (open) calls.push('discovery'); }, openLatencyCalculator: () => calls.push('latency'),
+      openFrametimeAnalyzer: () => calls.push('frametime'),
+    }), true, alias);
+    assert.deepEqual(calls, expected, alias);
+    assert.equal(resolveCanonicalToolId(alias), alias.startsWith('hw-') ? expected[0] === 'latency' ? 'med-latency-calc' : EVO_LEGACY_TOOL_ID_ALIASES[alias] : alias);
+  }
+  const fallback: string[] = [];
+  assert.equal(executeToolById('trans-hw-01', { setCurrentView: view => fallback.push(view), setCampusSection: section => fallback.push(section) }), false);
+  assert.deepEqual(fallback, ['world-map', 'herramientas']);
+});
 
 test('Editorial deep links: las 151 unidades de Tomos 02–12 coinciden con capítulos reales y fail-closed ante IDs ajenos', () => {
   const datasets: Record<string, readonly EditorialChapterIdentity[]> = {

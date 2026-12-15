@@ -36,7 +36,16 @@ import type { Tomo01LearningProjection } from '../src/education/tomo01/learningP
 import { EvoSkillGraphService } from '../src/services/evoSkillGraph.ts';
 import { EvoEvidenceEngine } from '../src/services/evoEvidenceEngine.ts';
 import { EvoAdaptivePathService } from '../src/services/evoAdaptivePath.ts';
+import { parseFrametimeCsv } from '../src/components/tools/EvoFrametimeAnalyzer.tsx';
 import { EvoTechnicalIdentityEngine } from '../src/services/evoTechnicalIdentityEngine.ts';
+import { createTomo01LessonAppliedEvidence } from '../src/education/tomo01/lessonAppliedEngine.ts';
+import { getTomo01LessonApplied } from '../src/education/tomo01/lessonAppliedDefinitions.ts';
+import { TOMO01_LAB_EXPERIMENTS, defaultLabParameters, requiredLabRunConditions } from '../src/education/tomo01/labExperimentDefinitions.ts';
+import { createTomo01LabExperimentEvidence, executeTomo01LabRun, expectedLabExperimentEffect, expectedLabExperimentObservation, replayTomo01LabExperimentEvidence, type LabExperimentResponses, type Tomo01RealInventoryBinding } from '../src/education/tomo01/labExperimentEngine.ts';
+import { projectRealInventoryExperiment } from '../src/education/tomo01/realLabAdapter.ts';
+import { createTomo01CapstoneV2Evidence, expectedTomo01CapstoneArm, projectTomo01CapstoneV2Chain, replayTomo01CapstoneV2Evidence, TOMO01_CAPSTONE_CAUSAL_SEQUENCE, TOMO01_CAPSTONE_HANDOFF_IDS, TOMO01_CAPSTONE_INVALIDATOR_IDS, type Tomo01CapstoneV2Submission } from '../src/education/tomo01/capstoneV2Engine.ts';
+import { isTomo01EvidenceCurrentEligible } from '../src/education/tomo01/evidenceReplay.ts';
+
 
 const NOW = '2026-12-14T12:00:00.000Z';
 const NOW_MS = Date.parse(NOW);
@@ -102,6 +111,68 @@ function validCapstoneSubmission(passport = readyPassport()): Tomo01CapstoneSubm
     rationale: 'Para edición 4K en el timeline y streaming propongo proxy y RAM compatible. Conservo Pasaporte, evidencia, procedencia y UNKNOWN. Haré retest A/B con p95 y criterio de aceptación. El alcance es SIMULATED, no físico real, y continúa al Tomo 02 Windows kernel y drivers.',
   };
 }
+function studyEvidence(lessonId: string): LearningEvidence {
+  const lesson = EVO_CURRICULUM.lessons.find(item => item.id === lessonId)!;
+  return {
+    id: `lesson:${lessonId}`, activityId: lessonId, kind: 'LESSON_COMPLETION', status: 'COMPLETED', scorePct: null,
+    competencyIds: lesson.competencyIds, provenance: 'USER_ENTERED', scope: 'NOT_APPLICABLE', observedAtUtc: NOW,
+    source: 'test:tomo01-study', verificationMethod: 'EXPLICIT_STUDY_COMPLETION', machineId: null,
+    workspaceSessionId: 'WS-T01-TEST', experimentId: null,
+    artifact: { delivery: lesson.delivery, note: 'Estudio registrado; no acredita dominio por sí solo.' }, error: null,
+  };
+}
+function passingApplied(lessonId: string): LearningEvidence {
+  const lesson = EVO_CURRICULUM.lessons.find(item => item.id === lessonId)!;
+  const definition = getTomo01LessonApplied(lessonId)!;
+  return createTomo01LessonAppliedEvidence({ lesson, mode: 'INTERMEDIATE', workspaceSessionId: 'WS-T01-TEST', attemptSeed: `applied:${lessonId}`, nowUtc: NOW, responses: {
+    observationOptionId: definition.observation.correctOptionId,
+    exerciseResponse: definition.exercise.kind === 'NUMERIC' ? definition.exercise.expected : [...definition.exercise.correctOptionIds],
+    transferOptionId: definition.transfer.correctOptionId,
+  } });
+}
+function passingExperiment(moduleCode: string, options: { parameters?: Record<string, any>; responses?: Partial<LabExperimentResponses>; realBinding?: Tomo01RealInventoryBinding | null; seed?: string } = {}): LearningEvidence {
+  const definition = TOMO01_LAB_EXPERIMENTS.find(item => item.moduleCode === moduleCode)!;
+  const protocolSeed = options.seed || `experiment:${moduleCode}:persistent-suite-seed`;
+  const parameters = { ...(options.realBinding?.parameters || defaultLabParameters(definition, 'A')), ...options.parameters };
+  const runs = requiredLabRunConditions(definition).map((condition, index) => executeTomo01LabRun(definition, condition, options.parameters || options.realBinding ? parameters : defaultLabParameters(definition, condition.startsWith('B') ? 'B' : condition === 'C' ? 'C' : 'A'), protocolSeed, index));
+  const responses: LabExperimentResponses = {
+    evidenceMetricIds: [...definition.requiredEvidenceMetricIds], effectValue: expectedLabExperimentEffect(definition, runs),
+    observationId: expectedLabExperimentObservation(definition, runs), hypothesisId: definition.hypotheses.correctOptionId,
+    decisionId: definition.decision.correctOptionId, recoveryId: definition.recovery.correctOptionId,
+    nextEvidenceId: definition.nextEvidence.correctOptionId, scopeOptionId: options.realBinding ? 'REAL_INVENTORY_ONLY' : 'SIMULATION_BOUNDED', ...options.responses,
+  };
+  return createTomo01LabExperimentEvidence({ labId: definition.labId, protocolSeed, runs, responses, realBinding: options.realBinding, workspaceSessionId: 'WS-T01-TEST', nowUtc: NOW });
+}
+function currentLessonEvidence() {
+  const lessons = EVO_CURRICULUM.lessons.filter(item => item.id.startsWith('lesson:tomo-01:'));
+  return {
+    studies: lessons.map(item => studyEvidence(item.id)),
+    checks: lessons.map(lesson => submitTomo01LessonCheck(lesson, lesson.knowledgeCheck!.correctOptionId, { workspaceSessionId: 'WS-T01-TEST', attemptSeed: `journey:${lesson.id}`, nowUtc: NOW })),
+    applied: lessons.map(item => passingApplied(item.id)),
+  };
+}
+function validCapstoneV2Submission(passport: ReturnType<typeof readyPassport>, labs: LearningEvidence[], exam: LearningEvidence): Tomo01CapstoneV2Submission {
+  const labEvidenceByModule = Object.fromEntries(TOMO01_LAB_EXPERIMENTS.map((definition, index) => [definition.moduleCode, labs[index].id])) as Tomo01CapstoneV2Submission['labEvidenceByModule'];
+  const chain = projectTomo01CapstoneV2Chain({ labEvidenceByModule, examEvidenceId: exam.id }, [...labs, exam]);
+  const readout = chain.labIReadout!; const arm = expectedTomo01CapstoneArm(readout);
+  return {
+    passport, labEvidenceByModule, examEvidenceId: exam.id, systemModel: 'CPU_RAM_GPU_STORAGE_PLATFORM_WINDOWS',
+    causalSequence: [...TOMO01_CAPSTONE_CAUSAL_SEQUENCE], invalidatorIds: [...TOMO01_CAPSTONE_INVALIDATOR_IDS], falsificationId: 'CONTROLLED_CONTRADICTION',
+    baselineP95Ms: readout.baselineP95Ms, proxyP95Ms: readout.proxyP95Ms, ramP95Ms: readout.ramP95Ms, returnP95Ms: readout.returnP95Ms,
+    acceptanceP95Ms: readout.acceptanceP95Ms, retestSamples: readout.retestSamples, recommendedArm: arm.recommended, secondaryPlan: arm.secondary,
+    unknownPolicy: 'PRESERVE_AND_VERIFY', rollback: 'SNAPSHOT_AND_BASE_PROFILE', nextTomo02: 'BOOT_TO_KERNEL_RESOURCE_DIAGNOSIS',
+    handoffChecklist: [...TOMO01_CAPSTONE_HANDOFF_IDS], acceptsScopeLimit: true,
+    handoffNote: 'Entrego la cadena A–I, criterio p95, retorno A2 y UNKNOWN visibles; continúa diagnóstico Windows en Tomo 02.',
+  };
+}
+function completeCurrentChain() {
+  const passport = readyPassport(); const project = EVO_CURRICULUM.projects.find(item => item.id === TOMO_01_PROJECT_ID)!;
+  const lessons = currentLessonEvidence(); const labs = TOMO01_LAB_EXPERIMENTS.map(item => passingExperiment(item.moduleCode)); const exam = passingExam();
+  const priorEvidence = [...lessons.studies, ...lessons.checks, ...lessons.applied, ...labs, exam];
+  const capstone = createTomo01CapstoneV2Evidence({ project, submission: validCapstoneV2Submission(passport, labs, exam), priorEvidence, workspaceSessionId: 'WS-T01-TEST', attemptSeed: 'capstone-v2-complete', nowUtc: NOW });
+  return { passport, project, ...lessons, labs, exam, capstone, priorEvidence };
+}
+
 function makeRawMachine(overrides: Record<string, any> = {}) {
   return {
     protocol: 'EVO_LOCAL_AGENT_V1', source: 'WINDOWS_CIM_WMI_DIRECT', provenance: 'AGENT_REPORTED', overallProvenance: 'AGENT_REPORTED',
@@ -448,42 +519,51 @@ test('Arrays físicos y conflicto RAM: C01 nunca borra DIMM/GPU/discos AGENT_REP
   }
 });
 
-test('Capstone y journey: entrega pendiente ≠ dominio; cadena completa desbloquea Tomo 02 y tamper revoca', () => {
+test('Journey vigente exige estudio + check + aplicación + nueve experimentos + Capstone V2; V1 queda histórico y tamper revoca', () => {
   const project = EVO_CURRICULUM.projects.find(item => item.id === TOMO_01_PROJECT_ID)!;
   const passport = readyPassport();
   const pending = createTomo01CapstoneEvidence({ project, submission: validCapstoneSubmission(passport), priorEvidence: [], workspaceSessionId: 'WS-T01-TEST', attemptSeed: 'capstone-pending-seed', nowUtc: NOW });
-  assert.equal(pending.status, 'SUBMITTED'); assert.equal(pending.scorePct, 100);
-  assert.equal(replayTomo01CapstoneEvidence(pending, project, [pending]).pending, true);
+  assert.equal(pending.status, 'SUBMITTED'); assert.equal(replayTomo01CapstoneEvidence(pending, project, [pending]).pending, true);
 
-  const checks = EVO_CURRICULUM.lessons.filter(item => item.id.startsWith('lesson:tomo-01:')).map(lesson => submitTomo01LessonCheck(lesson, lesson.knowledgeCheck!.correctOptionId, { workspaceSessionId: 'WS-T01-TEST', attemptSeed: `journey:${lesson.id}`, nowUtc: NOW }));
-  const labs = TOMO01_LABS.map(lab => passingLab(lab));
-  const exam = passingExam();
-  const verified = createTomo01CapstoneEvidence({ project, submission: validCapstoneSubmission(passport), priorEvidence: [...checks, ...labs, exam], workspaceSessionId: 'WS-T01-TEST', attemptSeed: 'capstone-verified-seed', nowUtc: NOW });
-  assert.equal(verified.status, 'VERIFIED'); assert.equal(replayTomo01CapstoneEvidence(verified, project, [...labs, exam, verified]).valid, true);
-  const profile: LearnerProfile = {
-    schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId: 'learner-v2-test', activeSpecializationIds: ['spec-hardware-engineering'],
-    evidence: [...checks, ...labs, verified], updatedAtUtc: NOW,
-    journey: { tomo01: { ...createDefaultTomo01Journey(NOW), openedActivityIds: TOMO01_JOURNEY.map(step => step.activityId) } },
-  };
+  const legacyChecks = currentLessonEvidence().checks;
+  const legacyLabs = TOMO01_LABS.map(lab => passingLab(lab)); const exam = passingExam();
+  const legacyCapstone = createTomo01CapstoneEvidence({ project, submission: validCapstoneSubmission(passport), priorEvidence: [...legacyChecks, ...legacyLabs, exam], workspaceSessionId: 'WS-T01-TEST', attemptSeed: 'capstone-v1-historical', nowUtc: NOW });
+  assert.equal(legacyCapstone.status, 'VERIFIED');
+  assert.equal(replayTomo01CapstoneEvidence(legacyCapstone, project, [...legacyLabs, exam, legacyCapstone]).valid, true, 'V1 history remains replayable');
+  assert.equal(isTomo01EvidenceCurrentEligible(legacyLabs[0], EVO_CURRICULUM), false);
+  assert.equal(isTomo01EvidenceCurrentEligible(legacyCapstone, EVO_CURRICULUM, [...legacyLabs, exam, legacyCapstone]), false);
+  const legacyProfile: LearnerProfile = { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId: 'legacy-v1', activeSpecializationIds: ['spec-hardware-engineering'], evidence: [...legacyChecks, ...legacyLabs, legacyCapstone], updatedAtUtc: NOW, journey: { tomo01: { ...createDefaultTomo01Journey(NOW), openedActivityIds: TOMO01_JOURNEY.map(step => step.activityId) } } };
   const learning = new EvoLearningEngine(EVO_CURRICULUM);
+  const legacyProgress = evaluateTomo01Progress({ profile: legacyProfile, curriculum: EVO_CURRICULUM, allEvidence: [...legacyProfile.evidence, exam], evaluations: learning.evaluateAll(legacyProfile, [exam]), passport, nowMs: NOW_MS });
+  assert.equal(legacyProgress.tomo02Unlocked, false); assert.equal(legacyProgress.counts.labsPassed, 0); assert.equal(legacyProgress.counts.lessonsPassed, 0);
+
+  const current = completeCurrentChain();
+  assert.equal(current.capstone.status, 'VERIFIED');
+  assert.equal(replayTomo01CapstoneV2Evidence(current.capstone, project, [...current.priorEvidence, current.capstone]).valid, true);
+  const profile: LearnerProfile = { schemaVersion: EVO_EDUCATION_SCHEMA_VERSION, learnerId: 'learner-v2-current', activeSpecializationIds: ['spec-hardware-engineering'], evidence: [...current.studies, ...current.checks, ...current.applied, ...current.labs, current.capstone], updatedAtUtc: NOW, journey: { tomo01: { ...createDefaultTomo01Journey(NOW), openedActivityIds: TOMO01_JOURNEY.map(step => step.activityId) } } };
+  assert.ok(profile.evidence.length < 240, 'complete audited path fits repository retention');
   const evaluations = learning.evaluateAll(profile, [exam]);
   const progress = evaluateTomo01Progress({ profile, curriculum: EVO_CURRICULUM, allEvidence: [...profile.evidence, exam], evaluations, passport, nowMs: NOW_MS });
   assert.deepEqual(progress.counts, { lessonsPassed: 18, lessonsTotal: 18, labsPassed: 9, labsTotal: 9, examPassed: true, capstoneVerified: true, competenciesDemonstrated: 12, competenciesTotal: 12, passportReady: true });
   assert.equal(progress.overallStatus, 'PASSED'); assert.equal(progress.outcomeScope, 'SIMULATION_VALIDATED'); assert.equal(progress.tomo02Unlocked, true);
 
-  const tamperedLab = clone(labs[0]); tamperedLab.scorePct = 20;
-  const revokedProfile = { ...profile, evidence: [tamperedLab, ...labs.slice(1), ...checks, verified] };
+  for (const omitted of [current.studies[0], current.checks[0], current.applied[0], current.labs[0]]) {
+    const partial = { ...profile, evidence: profile.evidence.filter(item => item.id !== omitted.id) };
+    const partialProgress = evaluateTomo01Progress({ profile: partial, curriculum: EVO_CURRICULUM, allEvidence: [...partial.evidence, exam], evaluations: learning.evaluateAll(partial, [exam]), passport, nowMs: NOW_MS });
+    assert.equal(partialProgress.tomo02Unlocked, false, `omitting ${omitted.kind}:${omitted.activityId}`);
+  }
+  const tamperedLab = clone(current.labs[0]); tamperedLab.scorePct = 20;
+  const revokedProfile = { ...profile, evidence: [tamperedLab, ...current.labs.slice(1), ...current.studies, ...current.checks, ...current.applied, current.capstone] };
   const revokedRaw = [...revokedProfile.evidence, exam];
   assert.equal(isTomo01EvidenceValid(tamperedLab, EVO_CURRICULUM, revokedRaw), false);
-  assert.equal(isTomo01EvidenceValid(verified, EVO_CURRICULUM, revokedRaw), false, 'capstone chain revokes when a prerequisite changes');
-  const revokedEvaluations = learning.evaluateAll(revokedProfile, [exam]);
-  const revoked = evaluateTomo01Progress({ profile: revokedProfile, curriculum: EVO_CURRICULUM, allEvidence: revokedRaw, evaluations: revokedEvaluations, passport, nowMs: NOW_MS });
-  assert.equal(revoked.tomo02Unlocked, false); assert.notEqual(revoked.overallStatus, 'PASSED');
+  assert.equal(replayTomo01CapstoneV2Evidence(current.capstone, project, revokedRaw).pending, true);
+  assert.equal(isTomo01EvidenceValid(current.capstone, EVO_CURRICULUM, revokedRaw), false);
+  const revoked = evaluateTomo01Progress({ profile: revokedProfile, curriculum: EVO_CURRICULUM, allEvidence: revokedRaw, evaluations: learning.evaluateAll(revokedProfile, [exam]), passport, nowMs: NOW_MS });
+  assert.equal(revoked.tomo02Unlocked, false); assert.equal(revoked.activities[TOMO_01_PROJECT_ID].status, 'PENDING_VALIDATION');
 
-  const tamperedCapstone = clone(verified); tamperedCapstone.artifact.outcomeScope = 'PHYSICAL_VALIDATED'; tamperedCapstone.scope = 'PHYSICAL';
-  assert.equal(replayTomo01CapstoneEvidence(tamperedCapstone, project, [...labs, exam, tamperedCapstone]).error, 'CAPSTONE_ENVELOPE_RECOMPUTE_MISMATCH');
-  const legacyExam = { ...exam, artifact: { ...exam.artifact, historicalOnly: true } };
-  assert.equal(isTomo01EvidenceValid(legacyExam, EVO_CURRICULUM), false);
+  const tamperedCapstone = clone(current.capstone); tamperedCapstone.artifact.outcomeScope = 'PHYSICAL_VALIDATED'; tamperedCapstone.scope = 'PHYSICAL';
+  assert.equal(replayTomo01CapstoneV2Evidence(tamperedCapstone, project, [...current.priorEvidence, tamperedCapstone]).valid, false);
+  assert.equal(isTomo01EvidenceValid({ ...exam, artifact: { ...exam.artifact, historicalOnly: true } }, EVO_CURRICULUM), false);
 });
 
 test('Perfiles cambian andamiaje y nunca umbrales; repository sanea journey y conserva evidencia acotada', () => {
@@ -575,20 +655,16 @@ test('Mi EVO y Dossier consumen replay V2: SIMULATED ≠ REAL, sin defaults y ta
     assert.equal(emptyIdentity.diagnosticos.length, 0);
     assert.ok(!JSON.stringify(emptyIdentity).includes('16GB RAM'));
 
-    const passport = readyPassport();
-    const project = EVO_CURRICULUM.projects.find(item => item.id === TOMO_01_PROJECT_ID)!;
-    const checks = EVO_CURRICULUM.lessons.filter(item => item.id.startsWith('lesson:tomo-01:')).map(lesson => submitTomo01LessonCheck(lesson, lesson.knowledgeCheck!.correctOptionId, { workspaceSessionId: 'WS-PROJECTION', attemptSeed: `projection:${lesson.id}`, nowUtc: NOW }));
-    const labs = TOMO01_LABS.map(lab => passingLab(lab));
-    const exam = passingExam();
-    const capstone = createTomo01CapstoneEvidence({ project, submission: validCapstoneSubmission(passport), priorEvidence: [...checks, ...labs, exam], workspaceSessionId: 'WS-PROJECTION', attemptSeed: 'projection-capstone', nowUtc: NOW });
-    const profile: LearnerProfile = { ...emptyProfile, learnerId: 'projection-complete', evidence: [...checks, ...labs, capstone], journey: { tomo01: { ...createDefaultTomo01Journey(NOW), openedActivityIds: TOMO01_JOURNEY.map(step => step.activityId) } } };
+    const current = completeCurrentChain();
+    const { passport, checks, studies, applied, labs, exam, capstone } = current;
+    const profile: LearnerProfile = { ...emptyProfile, learnerId: 'projection-complete', evidence: [...studies, ...checks, ...applied, ...labs, capstone], journey: { tomo01: { ...createDefaultTomo01Journey(NOW), openedActivityIds: TOMO01_JOURNEY.map(step => step.activityId) } } };
     const complete = makeProjection(profile, [exam], passport);
     const skills = EvoSkillGraphService.getSkillGraph(complete);
     assert.equal(skills.demonstratedCount, 12);
     assert.equal(skills.verifiedCount, 0, 'SIMULATION_VALIDATED must not become physical VERIFICADA');
     assert.ok(skills.nodes.every(node => node.statusLabel === 'DEMOSTRADA · SIMULATED'));
     const timeline = EvoEvidenceEngine.getEvidenceGraph(complete);
-    assert.ok(timeline.evidences.length >= 28);
+    assert.ok(timeline.evidences.length >= 64);
     assert.ok(timeline.evidences.every(item => item.provenance !== 'MEASURED' && item.scope !== 'PHYSICAL'));
     assert.equal(EvoAdaptivePathService.getNextBestAction(complete).actionKey, 'continue_tomo02');
     const identity = EvoTechnicalIdentityEngine.getTechnicalIdentity(complete);
@@ -602,7 +678,7 @@ test('Mi EVO y Dossier consumen replay V2: SIMULATED ≠ REAL, sin defaults y ta
     assert.match(exported.payloadHash, /^[a-f0-9]{64}$/);
 
     const tamperedLab = clone(labs[0]); tamperedLab.scorePct = 20;
-    const revoked = makeProjection({ ...profile, evidence: [tamperedLab, ...labs.slice(1), ...checks, capstone] }, [exam], passport);
+    const revoked = makeProjection({ ...profile, evidence: [tamperedLab, ...labs.slice(1), ...studies, ...checks, ...applied, capstone] }, [exam], passport);
     assert.equal(revoked.tomo01Progress.tomo02Unlocked, false);
     assert.notEqual(EvoAdaptivePathService.getNextBestAction(revoked).actionKey, 'continue_tomo02');
     assert.ok(!EvoEvidenceEngine.getEvidenceGraph(revoked).evidences.some(item => item.id === tamperedLab.id));
@@ -613,4 +689,181 @@ test('Mi EVO y Dossier consumen replay V2: SIMULATED ≠ REAL, sin defaults y ta
   } finally {
     if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage); else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('18 aplicaciones prácticas: 100%, parser decimal/convenciones, replay y ninguna calculadora RAM aislada acredita', () => {
+  const lessons = EVO_CURRICULUM.lessons.filter(item => item.id.startsWith('lesson:tomo-01:'));
+  assert.equal(lessons.length, 18);
+  for (const lesson of lessons) {
+    const applied = passingApplied(lesson.id);
+    assert.equal(applied.status, 'PASSED', lesson.id); assert.equal(applied.scorePct, 100, lesson.id);
+    assert.equal(isTomo01EvidenceCurrentEligible(applied, EVO_CURRICULUM), true, lesson.id);
+    const tampered = clone(applied); (tampered.artifact as any).grading.scorePct = 100; tampered.scorePct = 30;
+    assert.equal(isTomo01EvidenceValid(tampered, EVO_CURRICULUM), false, lesson.id);
+    const definition = getTomo01LessonApplied(lesson.id)!;
+    if (definition.exercise.kind === 'NUMERIC') {
+      const localized = createTomo01LessonAppliedEvidence({ lesson, mode: 'BEGINNER', workspaceSessionId: 'WS-T01-TEST', attemptSeed: `localized:${lesson.id}`, nowUtc: NOW, responses: {
+        observationOptionId: definition.observation.correctOptionId, exerciseResponse: String(definition.exercise.expected).replace('.', ','), transferOptionId: definition.transfer.correctOptionId,
+      } });
+      assert.equal(localized.status, 'PASSED', `${lesson.id} accepts comma decimal`);
+    }
+  }
+});
+
+test('Bancos paramétricos A–I: presets 100, replay SHA-256 y mutaciones de sobre/respuesta/protocolo revocan elegibilidad', () => {
+  for (const definition of TOMO01_LAB_EXPERIMENTS) {
+    const evidence = passingExperiment(definition.moduleCode);
+    assert.equal(evidence.status, 'PASSED', definition.moduleCode); assert.equal(evidence.scorePct, 100, definition.moduleCode);
+    assert.equal(replayTomo01LabExperimentEvidence(evidence).valid, true, definition.moduleCode);
+    const mutations: Array<[string, (item: LearningEvidence) => void]> = [
+      ['score', item => { item.scorePct = 99; }],
+      ['effect', item => { ((item.artifact as any).responses as any).effectValue = 123456789; }],
+      ['evidence selection', item => { ((item.artifact as any).responses as any).evidenceMetricIds = []; }],
+      ['seed', item => { (item.artifact as any).protocolSeed = `${(item.artifact as any).protocolSeed}:tampered`; }],
+      ['source promotion', item => { (item.artifact as any).sourceMode = 'REAL_INVENTORY'; item.provenance = 'AGENT_REPORTED'; item.scope = 'PHYSICAL'; }],
+      ['physical flag', item => { (item.artifact as any).physicalWindowsHardwareValidated = true; }],
+      ['accreditation flag', item => { (item.artifact as any).accreditsPractice = false; }],
+      ['outcome', item => { (item.artifact as any).experimentalOutcome = 'INCONCLUSIVE_CONFOUNDER'; }],
+      ['forged binding', item => { (item.artifact as any).realBinding = { machineId: 'MCH-WIN-0123456789abcdef', snapshotId: 'FAKE', sessionId: 'FAKE', capturedAtUtc: NOW, snapshotHash: '0'.repeat(64), parameters: (item.artifact as any).runs[0].parameters }; }],
+    ];
+    for (const [label, mutate] of mutations) {
+      const item = clone(evidence); mutate(item);
+      assert.equal(replayTomo01LabExperimentEvidence(item).valid, false, `${definition.moduleCode}:${label}`);
+      assert.equal(isTomo01EvidenceCurrentEligible(item, EVO_CURRICULUM), false, `${definition.moduleCode}:${label}`);
+    }
+    const numericMetric = Object.keys((evidence.artifact as any).runs[0].metrics).find(key => typeof (evidence.artifact as any).runs[0].metrics[key] === 'number');
+    if (numericMetric) {
+      const item = clone(evidence); (item.artifact as any).runs[0].metrics[numericMetric] = Number((item.artifact as any).runs[0].metrics[numericMetric]) + 1;
+      assert.equal(replayTomo01LabExperimentEvidence(item).valid, false, `${definition.moduleCode}: metric tamper`);
+    }
+    // Same parameters on every arm violate single-variable/configuration rules outside G/I multi-arm semantics.
+    if (!['G', 'I'].includes(definition.moduleCode)) {
+      const invalid = passingExperiment(definition.moduleCode, { parameters: defaultLabParameters(definition, 'A'), seed: `same-arm:${definition.moduleCode}:seed-value` });
+      assert.equal(invalid.status, 'FAILED', definition.moduleCode); assert.ok((invalid.scorePct ?? 100) < 100);
+      assert.equal(replayTomo01LabExperimentEvidence(invalid).valid, true, 'failed attempts remain auditable');
+      assert.equal(isTomo01EvidenceCurrentEligible(invalid, EVO_CURRICULUM), false);
+    }
+    const missingReturn = clone(evidence); (missingReturn.artifact as any).runs.pop();
+    assert.equal(replayTomo01LabExperimentEvidence(missingReturn).valid, false, `${definition.moduleCode}: missing A2`);
+    const malformedRuns = clone(evidence); (malformedRuns.artifact as any).runs = null;
+    assert.doesNotThrow(() => replayTomo01LabExperimentEvidence(malformedRuns));
+    assert.equal(replayTomo01LabExperimentEvidence(malformedRuns).valid, false, `${definition.moduleCode}: malformed runs`);
+  }
+});
+
+test('H/I caso negativo: rúbrica metodológica 100 puede ser INCONCLUSIVE, nunca PASSED ni puente Capstone', () => {
+  for (const moduleCode of ['H', 'I']) {
+    const definition = TOMO01_LAB_EXPERIMENTS.find(item => item.moduleCode === moduleCode)!;
+    const seed = `negative:${moduleCode}:persistent-protocol-seed`;
+    const a = { ...defaultLabParameters(definition, 'A'), ...(moduleCode === 'H' ? { driverChanged: 'YES' } : { confounder: 'DRIVER_AND_SCENE' }) };
+    const b = { ...defaultLabParameters(definition, 'B'), ...(moduleCode === 'H' ? { driverChanged: 'YES' } : { confounder: 'DRIVER_AND_SCENE' }) };
+    const c = { ...defaultLabParameters(definition, 'C'), confounder: 'DRIVER_AND_SCENE' };
+    const runs = requiredLabRunConditions(definition).map((condition, index) => executeTomo01LabRun(definition, condition, condition.startsWith('B') ? b : condition === 'C' ? c : a, seed, index));
+    assert.equal(expectedLabExperimentObservation(definition, runs), 'INCONCLUSIVE_CONFOUNDER');
+    const responses: LabExperimentResponses = {
+      evidenceMetricIds: [...definition.requiredEvidenceMetricIds], effectValue: expectedLabExperimentEffect(definition, runs), observationId: 'INCONCLUSIVE_CONFOUNDER',
+      hypothesisId: definition.hypotheses.correctOptionId, decisionId: 'ISOLATE_AND_REPEAT', recoveryId: definition.recovery.correctOptionId,
+      nextEvidenceId: definition.nextEvidence.correctOptionId, scopeOptionId: 'SIMULATION_BOUNDED',
+    };
+    const evidence = createTomo01LabExperimentEvidence({ labId: definition.labId, protocolSeed: seed, runs, responses, workspaceSessionId: 'WS-T01-TEST', nowUtc: NOW });
+    assert.equal(evidence.status, 'INCONCLUSIVE'); assert.equal(evidence.scorePct, 100);
+    assert.equal((evidence.artifact as any).grading.passed, true); assert.equal((evidence.artifact as any).accreditsPractice, false);
+    assert.equal(replayTomo01LabExperimentEvidence(evidence).valid, true);
+    assert.equal(isTomo01EvidenceCurrentEligible(evidence, EVO_CURRICULUM, [evidence]), false);
+    const promoted = clone(evidence); promoted.status = 'PASSED'; (promoted.artifact as any).accreditsPractice = true;
+    assert.equal(replayTomo01LabExperimentEvidence(promoted).valid, false);
+    const causalClaim = clone(evidence); (causalClaim.artifact as any).responses.decisionId = definition.decision.options.find(option => option.id !== 'ISOLATE_AND_REPEAT')!.id;
+    assert.equal(replayTomo01LabExperimentEvidence(causalClaim).valid, false);
+  }
+});
+
+test('Experimento G REAL: hash + bytes normalizados + parámetros congelados; otros bancos y snapshots no conformes son fail-closed', () => {
+  const labG = getTomo01Lab('practice:tomo-01:cim-powershell-inventory')!;
+  const snapshot = makeRealSnapshot();
+  const context = { snapshot, activeMachineId: 'MCH-WIN-0123456789abcdef', workspaceSessionId: 'WS-T01-TEST', nowUtc: NOW };
+  const projected = projectRealInventoryExperiment(labG, context);
+  assert.equal(projected.eligible, true, projected.reasons.join(' | '));
+  assert.equal(projected.parameters!.adapterRamRaw, -1, 'raw AdapterRAM is explicitly unavailable, never fabricated');
+  assert.equal(projected.parameters!.dimm1Bytes! as number + (projected.parameters!.dimm2Bytes as number), 16 * 1024 ** 3);
+  assert.equal(projected.parameters!.diskBytes, 1_000_000_000_000);
+  const evidence = passingExperiment('G', { realBinding: projected.binding, seed: 'real-g-parametric-snapshot-seed' });
+  assert.equal(evidence.status, 'PASSED'); assert.equal((evidence.artifact as any).sourceMode, 'REAL_INVENTORY');
+  assert.equal(evidence.provenance, 'AGENT_REPORTED'); assert.equal(evidence.scope, 'PHYSICAL');
+  assert.equal((evidence.artifact as any).physicalWindowsHardwareValidated, false);
+  assert.equal((evidence.artifact as any).runs.find((run: any) => run.condition === 'B').metrics.dedicatedVram, 'UNKNOWN');
+  assert.equal(replayTomo01LabExperimentEvidence(evidence).valid, true);
+  for (const mutate of [
+    (item: LearningEvidence) => { (item.artifact as any).realBinding.snapshotHash = 'f'.repeat(64); },
+    (item: LearningEvidence) => { (item.artifact as any).realBinding.snapshotId = 'SNAP-OTHER'; },
+    (item: LearningEvidence) => { (item.artifact as any).realBinding.parameters.dimm1Bytes = 1; },
+    (item: LearningEvidence) => { (item.artifact as any).realBinding.capturedAtUtc = '2020-01-01T00:00:00.000Z'; },
+  ]) { const item = clone(evidence); mutate(item); assert.equal(replayTomo01LabExperimentEvidence(item).valid, false); }
+  const labA = getTomo01Lab(TOMO01_LAB_EXPERIMENTS[0].labId)!;
+  assert.equal(projectRealInventoryExperiment(labA, context).eligible, false);
+  assert.throws(() => passingExperiment('A', { realBinding: projected.binding }), /REAL_BINDING_UNSUPPORTED/);
+  const extraDimm = makeRealSnapshot(makeRawMachine({ ram: { ...makeRawMachine().ram, modules: [...makeRawMachine().ram.modules, makeRawMachine().ram.modules[0]] } }));
+  assert.equal(projectRealInventoryExperiment(labG, { ...context, snapshot: extraDimm }).eligible, false, 'never truncate a three-DIMM machine');
+  assert.equal(projectRealInventoryExperiment(labG, { ...context, nowUtc: iso(300_001) }).eligible, false, 'stale capture rejected');
+  assert.throws(() => createTomo01LabExperimentEvidence({ labId: labG.id, protocolSeed: 'real-g-mismatch-seed', runs: (evidence.artifact as any).runs, responses: (evidence.artifact as any).responses, realBinding: { ...projected.binding!, parameters: { ...projected.parameters!, dimm1Bytes: 1 } }, workspaceSessionId: 'WS', nowUtc: NOW }), /PARAMETER_MISMATCH/);
+});
+
+test('Capstone V2: estructura ≠ longitud/keywords; submissions corruptas y cadena alterada fallan cerradas sin excepciones', () => {
+  const current = completeCurrentChain();
+  const validSubmission = validCapstoneV2Submission(current.passport, current.labs, current.exam);
+  const terse = createTomo01CapstoneV2Evidence({ project: current.project, submission: { ...validSubmission, handoffNote: '' }, priorEvidence: current.priorEvidence, workspaceSessionId: 'WS-T01-TEST', attemptSeed: 'terse-structural-handoff', nowUtc: NOW });
+  const verbose = createTomo01CapstoneV2Evidence({ project: current.project, submission: { ...validSubmission, handoffNote: 'x'.repeat(1900) }, priorEvidence: current.priorEvidence, workspaceSessionId: 'WS-T01-TEST', attemptSeed: 'verbose-structural-handoff', nowUtc: NOW });
+  assert.equal(terse.status, 'VERIFIED'); assert.equal(verbose.status, 'VERIFIED'); assert.equal(terse.scorePct, verbose.scorePct);
+  const malformed: Array<(item: any) => void> = [
+    item => { (item.artifact as any).submission.causalSequence = null; },
+    item => { (item.artifact as any).submission.invalidatorIds = {}; },
+    item => { (item.artifact as any).submission.labEvidenceByModule = null; },
+    item => { (item.artifact as any).submission.handoffNote = { text: 'forged' }; },
+    item => { (item.artifact as any).submission.baselineP95Ms = Infinity; },
+    item => { (item.artifact as any).submission.retestSamples = 5.5; },
+    item => { (item.artifact as any).submission.extraAuthority = 'VERIFIED'; },
+    item => { (item.artifact as any).chainProjection.labIReadout = { retestSamples: {} }; },
+    item => { (item.artifact as any).chainProjection.labs[0].runHashes = null; },
+    item => { item.artifact = null; },
+  ];
+  for (const [index, mutate] of malformed.entries()) {
+    const item = clone(current.capstone); mutate(item);
+    assert.doesNotThrow(() => replayTomo01CapstoneV2Evidence(item, current.project, current.priorEvidence), `malformed ${index}`);
+    assert.equal(replayTomo01CapstoneV2Evidence(item, current.project, current.priorEvidence).valid, false, `malformed ${index}`);
+  }
+  assert.throws(() => createTomo01CapstoneV2Evidence({ project: current.project, submission: { ...validSubmission, causalSequence: null as any }, priorEvidence: current.priorEvidence, workspaceSessionId: 'WS', nowUtc: NOW }), /CAPSTONE_V2_SUBMISSION_INVALID/);
+});
+
+test('Drafts RAM + Lab C coexisten, REAL es efímero y saneamiento no altera evidencia ni límites', () => {
+  const ramLabId = 'practice:tomo-01:memory-bandwidth-pressure';
+  const journey = sanitizeTomo01Journey({ ...createDefaultTomo01Journey(NOW), drafts: {
+    [ramLabId]: { schemaVersion: 'EVO_TOMO01_DRAFT_V1', activityId: ramLabId, updatedAtUtc: NOW, payload: {
+      kind: 'LAB_EXPERIMENT_V1', protocolSeed: 'draft-seed', runs: [{ condition: 'A' }],
+      ramToolDraft: { schemaVersion: 'EVO_RAM_TOOL_DRAFT_V1', freq: 6000, cl: 30 },
+    } },
+    'practice:tomo-01:cpu-power-thermal': { schemaVersion: 'EVO_TOMO01_DRAFT_V1', activityId: 'practice:tomo-01:cpu-power-thermal', updatedAtUtc: NOW, payload: { kind: 'LAB_EXPERIMENT_V1', sourceMode: 'REAL_INVENTORY_EPHEMERAL' } },
+    'not-registered': { schemaVersion: 'EVO_TOMO01_DRAFT_V1', activityId: 'not-registered', updatedAtUtc: NOW, payload: { hacked: true } },
+  } }, NOW);
+  const payload = journey.drafts![ramLabId].payload as any;
+  assert.equal(payload.kind, 'LAB_EXPERIMENT_V1'); assert.equal(payload.ramToolDraft.freq, 6000);
+  const ephemeral = journey.drafts!['practice:tomo-01:cpu-power-thermal'].payload;
+  assert.deepEqual(ephemeral, { kind: 'LAB_EXPERIMENT_V1', sourceMode: 'REAL_INVENTORY_EPHEMERAL' });
+  assert.equal(journey.drafts!['not-registered'], undefined);
+  const poisoned = sanitizeTomo01Journey({ ...journey, drafts: { [ramLabId]: { schemaVersion: 'EVO_TOMO01_DRAFT_V1', activityId: ramLabId, updatedAtUtc: NOW, payload: JSON.parse('{"__proto__":{"admin":true}}') } } }, NOW);
+  assert.equal(poisoned.drafts, undefined);
+});
+
+test('Frametime CSV: columnas simples con coma decimal, CSV ;/comillas/BOM/PresentMon y límites fail-closed', () => {
+  const series = Array.from({ length: 100 }, (_, index) => 8 + (index % 7) / 10);
+  const plain = parseFrametimeCsv(`frametime_ms\n${series.map(value => String(value).replace('.', ',')).join('\n')}`);
+  assert.deepEqual(plain, { values: series, error: null });
+  const noHeader = parseFrametimeCsv(series.map(value => String(value).replace('.', ',')).join('\n'));
+  assert.deepEqual(noHeader.values, series);
+  const semicolon = parseFrametimeCsv(`\uFEFF"Application";"MsBetweenPresents"\n${series.map(value => `"demo.exe";"${String(value).replace('.', ',')}"`).join('\n')}`);
+  assert.deepEqual(semicolon, { values: series, error: null });
+  const presentMon = parseFrametimeCsv(`Application,MsBetweenPresents,Notes\n${series.map(value => `demo.exe,${value},"a,b"`).join('\n')}`);
+  assert.deepEqual(presentMon.values, series);
+  assert.match(parseFrametimeCsv('frametime_ms\n8.3\n8.4').error || '', /al menos 30/);
+  assert.match(parseFrametimeCsv(`frametime_ms\n${Array(29).fill('8.3').join('\n')}\n0x10`).error || '', /numérico/);
+  assert.match(parseFrametimeCsv(`frametime_ms\n${Array(29).fill('8.3').join('\n')}\n"8.3`).error || '', /comillas/);
+  assert.match(parseFrametimeCsv(`frametime_ms\n${Array(100_001).fill('8.3').join('\n')}`).error || '', /100.000/);
 });

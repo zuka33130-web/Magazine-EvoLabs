@@ -25,7 +25,7 @@ El análisis abarca:
 
 | Tomo | Título Canónico | Formato de Lectura Principal | Capítulos / Módulos | Casos Prácticos | Preguntas Examen | Archivo de Datos | Componente Vista Principal |
 | :---: | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
-| **01** | **Conocé tu PC** (Hardware, buses y arquitectura física) | Magazine A4 (46 págs) + Capítulos Interactivos | 7 Capítulos (8 estaciones en C01, sub-estaciones en C02-C07) | 12 Dossiers de Taller | 30 preguntas | `src/data/collections.ts` | `src/components/magazine/EvoMagazineView.tsx` & `Chapter01View.tsx`-`Chapter07View.tsx` |
+| **01** | **Conocé tu PC** (Hardware, buses y arquitectura física) | Magazine A4 (46 págs) + Capítulos Interactivos | 7 Capítulos (8 estaciones en C01, sub-estaciones en C02-C07) | 12 Dossiers de Taller + 9 bancos Academy | Banco V2: 45 ítems / 18 por intento | `src/data/collections.ts` | `src/components/magazine/EvoMagazineView.tsx` & `Chapter01View.tsx`-`Chapter07View.tsx` |
 | **02** | **La Biblia Negra de Windows** (Kernel NT, servicios, procesos) | Magazine A4 (38 págs / 67 págs PDF) + 11 Sectores | 40 Sectores Maestros / 30 Módulos | 4 Casos Clínicos + Mini-casos | 30 preguntas | `src/data/tomo02Data.ts` & `src/data/tomo02MasterSectors.ts` | `src/components/tomo02/Tomo02MagazineView.tsx` & `Tomo02ModuleReader.tsx` |
 | **03** | **Reparación de PC** (Diagnóstico pericial y banco de taller) | Magazine A4 (43 págs) | 35 Módulos de Taller | 3 Casos de Taller | 30 preguntas | `src/data/tomo03Data.ts` | `src/components/tomo03/Tomo03MagazineView.tsx` |
 | **04** | **Reparación de Notebooks** (Microelectrónica y esquemáticos) | Magazine A4 (33 págs) | 33 Módulos de Notebook | 3 Casos de Taller | 15 preguntas | `src/data/tomo04Data.ts` | `src/components/tomo04/Tomo04MagazineView.tsx` |
@@ -160,7 +160,7 @@ Definidas en `src/data/evoToolsData.ts` y mapeadas en `TOOL_TARGET_MAP` (`src/Ap
 Motor principal: `src/components/exam/EvoTomeExamEngine.tsx`  
 Registro centralizado: `src/components/exam/data/index.ts` (`ALL_EXAM_BANKS`)
 
-- `tomo01ExamData.ts`: **30 preguntas** (completo, casos de taller, gráficos y secuencias).
+- `tomo01ExamData.ts`: **45 preguntas V2** (18 por intento estratificado, casos, gráficos y secuencias; reemplaza al banco inicial de 30).
 - `tomo02ExamData.ts`: **30 preguntas** (completo, Ring 0, DPC/ISR, SysMain, WinSxS).
 - `tomo03ExamData.ts`: **30 preguntas** (completo, fuentes ATX, multímetro, VRM, descarte).
 - `tomo04ExamData.ts`: **15 preguntas** (completo, circuitos de carga, KBC/EC, boardviews).
@@ -182,7 +182,7 @@ Registro centralizado: `src/components/exam/data/index.ts` (`ALL_EXAM_BANKS`)
   - `src/components/exam/data/tomo11ExamData.ts` (3 preguntas)
   - `src/components/exam/data/tomo12ExamData.ts` (3 preguntas)
 - **Impacto:**  
-  Mientras los Tomos 01 al 03 disponen de 30 preguntas y los Tomos 04 al 10 disponen de 15 preguntas, los Tomos 11 y 12 solo cuentan con 3 preguntas cada uno. Un examen de 3 preguntas no permite una evaluación pericial seria ni valida adecuadamente los 5 capítulos teóricos existentes en cada tomo.
+  Tras la actualización V2, Tomo 01 dispone de 45 preguntas (18 por intento), los Tomos 02–03 de 30 y los Tomos 04–10 de 15 preguntas; los Tomos 11 y 12 solo cuentan con 3 preguntas cada uno. Un examen de 3 preguntas no permite una evaluación pericial seria ni valida adecuadamente los 5 capítulos teóricos existentes en cada tomo.
 - **Causa raíz:** Datos de examen incompletos introducidos durante la fase de inicialización.
 
 ---

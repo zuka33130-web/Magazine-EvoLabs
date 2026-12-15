@@ -10,16 +10,20 @@ import {
 import { collectExamEvidence, evaluateCausalProject, type CausalProjectSubmission } from './assessmentEngine';
 import { EVO_CURRICULUM, HARDWARE_CAUSAL_CYCLE } from './curriculumBlueprint';
 import { EVO_EDUCATION_SCHEMA_VERSION, type LearnerMode, type LearnerProfile, type LearningEvidence } from './contracts';
+import { canonicalReportJson } from '../services/reportIntegrity';
 import { EvoCurriculumEngine } from './curriculumEngine';
 import { EvoLearningContext, type EvoLearningContextValue } from './EvoLearningContext';
 import { EvoLearningEngine } from './learningEngine';
 import { EvoLearningRepository } from './learningRepository';
 import { projectLegacyTomo01Completions } from './learningMigration';
-import { createTomo01CapstoneEvidence, type Tomo01CapstoneSubmission } from './tomo01/capstoneEngine';
+import { createTomo01CapstoneV2Evidence, type Tomo01CapstoneV2Submission } from './tomo01/capstoneV2Engine';
 import { openTomo01JourneyActivity, sanitizeTomo01Journey } from './tomo01/journeyEngine';
-import { createTomo01LabEvidence } from './tomo01/labEngine';
+import { createTomo01LabExperimentEvidence } from './tomo01/labExperimentEngine';
+import { projectRealInventoryExperiment } from './tomo01/realLabAdapter';
 import { getTomo01Lab } from './tomo01/labDefinitions';
 import { submitTomo01LessonCheck } from './tomo01/lessonCheckEngine';
+import { createTomo01LessonAppliedEvidence, type Tomo01LessonAppliedResponses } from './tomo01/lessonAppliedEngine';
+import { createTomo01RamToolEvidence, type RamToolArtifactInput } from './tomo01/toolResultEngine';
 import { TOMO01_JOURNEY, TOMO01_UNIT_BY_CODE, TOMO_01_MODULES, tomo01LessonId } from './tomo01/tomo01Pack';
 
 export const EvoLearningProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -88,8 +92,11 @@ export const EvoLearningProvider: React.FC<{ children: React.ReactNode }> = ({ c
       const journey = sanitizeTomo01Journey(next.journey?.tomo01);
       let recoveryActivityIds = journey.recoveryActivityIds;
       if (evidence.kind === 'LESSON_CHECK' && evidence.activityId.startsWith('lesson:tomo-01:')) {
-        const lessonId = evidence.activityId.replace(/:check$/, '');
-        recoveryActivityIds = evidence.status === 'PASSED' ? recoveryActivityIds.filter(id => id !== lessonId) : [...new Set([...recoveryActivityIds, lessonId])];
+        const lessonId = evidence.activityId.replace(/:(?:check|applied)$/, '');
+        const checkPassed = next.evidence.some(item => item.activityId === `${lessonId}:check` && item.status === 'PASSED');
+        const appliedPassed = next.evidence.some(item => item.activityId === `${lessonId}:applied` && item.status === 'PASSED');
+        recoveryActivityIds = evidence.status === 'PASSED' && checkPassed && appliedPassed
+          ? recoveryActivityIds.filter(id => id !== lessonId) : [...new Set([...recoveryActivityIds, lessonId])];
       } else if (evidence.kind === 'PRACTICE_RESULT' && evidence.activityId.startsWith('practice:tomo-01:')) {
         const lab = getTomo01Lab(evidence.activityId);
         const spec = TOMO_01_MODULES.find(item => item.code === lab?.moduleCode);
@@ -181,6 +188,32 @@ export const EvoLearningProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch (error) { setStorageError(error instanceof Error ? error.message : 'LESSON_CHECK_REJECTED'); return null; }
   }, [curriculumEngine, operating.session.workspaceSessionId, recordEvidence]);
 
+  const submitLessonApplied = useCallback((lessonId: string, responses: Tomo01LessonAppliedResponses): LearningEvidence | null => {
+    const lesson = curriculumEngine.getLesson(lessonId);
+    if (!lesson) { setStorageError('LESSON_NOT_REGISTERED'); return null; }
+    try {
+      const evidence = createTomo01LessonAppliedEvidence({ lesson, responses, mode: sanitizeTomo01Journey(profileRef.current.journey?.tomo01).mode, workspaceSessionId: operating.session.workspaceSessionId });
+      return recordEvidence(evidence) ? evidence : null;
+    } catch (error) { setStorageError(error instanceof Error ? error.message : 'LESSON_APPLIED_REJECTED'); return null; }
+  }, [curriculumEngine, operating.session.workspaceSessionId, recordEvidence]);
+
+  const saveTomo01Draft = useCallback((activityId: string, payload: Record<string, unknown>): boolean => {
+    if (!TOMO01_JOURNEY.some(step => step.activityId === activityId)) { setStorageError('TOMO01_DRAFT_ACTIVITY_UNKNOWN'); return false; }
+    const journey = sanitizeTomo01Journey(profileRef.current.journey?.tomo01);
+    const nowUtc = new Date().toISOString();
+    return persistProfile({
+      ...profileRef.current, updatedAtUtc: nowUtc,
+      journey: { tomo01: sanitizeTomo01Journey({ ...journey, drafts: { ...journey.drafts, [activityId]: { schemaVersion: 'EVO_TOMO01_DRAFT_V1', activityId, payload: { ...journey.drafts?.[activityId]?.payload, ...payload }, updatedAtUtc: nowUtc } } }, nowUtc) },
+    });
+  }, [persistProfile]);
+
+  const recordTomo01RamToolResult = useCallback((values: RamToolArtifactInput): LearningEvidence | null => {
+    try {
+      const evidence = createTomo01RamToolEvidence({ values, workspaceSessionId: operating.session.workspaceSessionId });
+      return recordEvidence(evidence) ? evidence : null;
+    } catch (error) { setStorageError(error instanceof Error ? error.message : 'RAM_TOOL_RESULT_REJECTED'); return null; }
+  }, [operating.session.workspaceSessionId, recordEvidence]);
+
   const examEvidence = useMemo(() => collectExamEvidence(EVO_CURRICULUM), [examRevision]);
   const allEvidence = useMemo(() => [...profile.evidence, ...examEvidence], [profile.evidence, examEvidence]);
   const allEvidenceRef = useRef(allEvidence);
@@ -189,15 +222,23 @@ export const EvoLearningProvider: React.FC<{ children: React.ReactNode }> = ({ c
     const lab = getTomo01Lab(input.practiceId);
     if (!lab) { setStorageError('TOMO01_LAB_NOT_REGISTERED'); return null; }
     try {
-      const evidence = createTomo01LabEvidence({ lab, scenario: input.scenario, prepared: input.prepared, responses: input.responses, workspaceSessionId: operating.session.workspaceSessionId });
+      let realBinding = null;
+      if (input.realBinding) {
+        const projection = projectRealInventoryExperiment(lab, { snapshot, activeMachineId: operating.activeRecord.ref.machineId, workspaceSessionId: operating.session.workspaceSessionId });
+        if (!projection.eligible || !projection.binding || canonicalReportJson(projection.binding) !== canonicalReportJson(input.realBinding)) {
+          setStorageError(`REAL_INVENTORY_BINDING_REJECTED: ${projection.reasons.join(' · ') || 'snapshot/parámetros cambiaron; recapturá'}`); return null;
+        }
+        realBinding = projection.binding;
+      }
+      const evidence = createTomo01LabExperimentEvidence({ labId: input.practiceId, protocolSeed: input.protocolSeed, runs: input.runs, responses: input.responses, workspaceSessionId: operating.session.workspaceSessionId, realBinding });
       return recordEvidence(evidence) ? evidence : null;
     } catch (error) { setStorageError(error instanceof Error ? error.message : 'TOMO01_LAB_REJECTED'); return null; }
-  }, [operating.session.workspaceSessionId, recordEvidence]);
-  const submitCapstone = useCallback((submission: Tomo01CapstoneSubmission): LearningEvidence | null => {
+  }, [operating.session.workspaceSessionId, operating.activeRecord.ref.machineId, snapshot, recordEvidence]);
+  const submitCapstone = useCallback((submission: Tomo01CapstoneV2Submission): LearningEvidence | null => {
     const project = curriculumEngine.getProject('project:tomo-01-integral');
     if (!project) return null;
     try {
-      const evidence = createTomo01CapstoneEvidence({ project, submission, priorEvidence: allEvidenceRef.current, workspaceSessionId: operating.session.workspaceSessionId });
+      const evidence = createTomo01CapstoneV2Evidence({ project, submission, priorEvidence: allEvidenceRef.current, workspaceSessionId: operating.session.workspaceSessionId });
       return recordEvidence(evidence) ? evidence : null;
     } catch (error) { setStorageError(error instanceof Error ? error.message : 'TOMO01_CAPSTONE_REJECTED'); return null; }
   }, [curriculumEngine, operating.session.workspaceSessionId, recordEvidence]);
@@ -221,11 +262,11 @@ export const EvoLearningProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const value = useMemo<EvoLearningContextValue>(() => ({
     profile, curriculumEngine, learningEngine, evaluations, allEvidence, cycleState, storageError,
     passport, passportReadiness, tomo01Progress, savePassport, setTomo01Mode, openTomo01Activity,
-    submitTomo01LessonCheck: submitLessonCheck, submitTomo01Lab: submitLab, submitTomo01Capstone: submitCapstone,
+    submitTomo01LessonCheck: submitLessonCheck, submitTomo01LessonApplied: submitLessonApplied, saveTomo01Draft, recordTomo01RamToolResult, submitTomo01Lab: submitLab, submitTomo01Capstone: submitCapstone,
     completeLesson, recordEvidence, submitCausalProject, setActiveSpecializations, toggleSpecialization,
     getActivityEvidence, evaluateCycle, refreshEvidence,
   }), [profile, curriculumEngine, learningEngine, evaluations, allEvidence, cycleState, storageError, passport, passportReadiness, tomo01Progress,
-    savePassport, setTomo01Mode, openTomo01Activity, submitLessonCheck, submitLab, submitCapstone, completeLesson, recordEvidence,
+    savePassport, setTomo01Mode, openTomo01Activity, submitLessonCheck, submitLessonApplied, saveTomo01Draft, recordTomo01RamToolResult, submitLab, submitCapstone, completeLesson, recordEvidence,
     submitCausalProject, setActiveSpecializations, toggleSpecialization, getActivityEvidence, evaluateCycle, refreshEvidence]);
 
   return <EvoLearningContext.Provider value={value}>{children}</EvoLearningContext.Provider>;

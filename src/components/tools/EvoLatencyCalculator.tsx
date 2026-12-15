@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Cpu,
   Zap,
@@ -13,12 +13,31 @@ import {
   Info,
   Copy,
   Check,
+  Save,
+  Download,
+  RotateCcw,
 } from 'lucide-react';
 import {
   calculateRamLatency,
   COMMON_RAM_PRESETS,
 } from '../../utils/ramLatencyUtils';
 import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
+import { useOptionalEvoLearning } from '../../education/EvoLearningContext';
+import { validateRamToolInput } from '../../education/tomo01/toolResultEngine';
+import { downloadJsonArtifact } from '../education/tomo01/artifactDownload';
+import type { LearningEvidence } from '../../education/contracts';
+
+type NumericField = number | '';
+const DRAFT_KEY = 'evo_tool_ram_latency_draft_v1';
+const RAM_LAB_ACTIVITY_ID = 'practice:tomo-01:memory-bandwidth-pressure';
+function parseDraft(value: any) {
+  if (value?.schemaVersion !== 'EVO_RAM_TOOL_DRAFT_V1') return null;
+  const field = (input: unknown): NumericField => input === '' ? '' : typeof input === 'number' && Number.isFinite(input) ? input : '';
+  return { freq: field(value.freq), cl: field(value.cl), trcd: field(value.trcd), trp: field(value.trp), tras: field(value.tras), topology: ['single', 'dual', 'quad'].includes(value.topology) ? value.topology as 'single' | 'dual' | 'quad' : 'dual' as const };
+}
+function loadLegacyDraft() {
+  try { return parseDraft(JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null')); } catch { return null; }
+}
 
 interface EvoLatencyCalculatorProps {
   onClose?: () => void;
@@ -29,29 +48,56 @@ export const EvoLatencyCalculator: React.FC<EvoLatencyCalculatorProps> = ({
   onClose,
   isModal = false,
 }) => {
-  const [freq, setFreq] = useState<number>(6000);
-  const [cl, setCl] = useState<number>(30);
-  const [trcd, setTrcd] = useState<number>(38);
-  const [trp, setTrp] = useState<number>(38);
-  const [tras, setTras] = useState<number>(96);
-  const [topology, setTopology] = useState<'single' | 'dual' | 'quad'>('dual');
+  const learning = useOptionalEvoLearning();
+  const [initialDraft] = useState(() => {
+    const profileDraft = parseDraft(learning?.profile.journey.tomo01.drafts?.[RAM_LAB_ACTIVITY_ID]?.payload?.ramToolDraft);
+    if (profileDraft) return { draft: profileDraft, migrated: false };
+    const legacy = loadLegacyDraft();
+    return { draft: legacy, migrated: Boolean(legacy) };
+  });
+  const [freq, setFreq] = useState<NumericField>(initialDraft.draft?.freq ?? 6000);
+  const [cl, setCl] = useState<NumericField>(initialDraft.draft?.cl ?? 30);
+  const [trcd, setTrcd] = useState<NumericField>(initialDraft.draft?.trcd ?? 38);
+  const [trp, setTrp] = useState<NumericField>(initialDraft.draft?.trp ?? 38);
+  const [tras, setTras] = useState<NumericField>(initialDraft.draft?.tras ?? 96);
+  const [topology, setTopology] = useState<'single' | 'dual' | 'quad'>(initialDraft.draft?.topology ?? 'dual');
   const [copied, setCopied] = useState<boolean>(false);
+  const [savedEvidence, setSavedEvidence] = useState<LearningEvidence | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(initialDraft.draft ? initialDraft.migrated ? 'Borrador previo recuperado; se migrará al perfil V2.' : 'Borrador RAM restaurado desde perfil V2.' : null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  useEffect(() => {
+    setSavedEvidence(null);
+    const timer = window.setTimeout(() => {
+      if (!learning) { setActionError('El perfil V2 no está disponible para conservar el borrador RAM.'); return; }
+      const ok = learning.saveTomo01Draft(RAM_LAB_ACTIVITY_ID, { ramToolDraft: { schemaVersion: 'EVO_RAM_TOOL_DRAFT_V1', freq, cl, trcd, trp, tras, topology, updatedAtUtc: new Date().toISOString() } });
+      if (!ok) { setActionError('No se pudo conservar el borrador RAM en el perfil V2.'); return; }
+      if (initialDraft.migrated) { try { localStorage.removeItem(DRAFT_KEY); } catch { /* V2 ya es la copia canónica. */ } }
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [freq, cl, trcd, trp, tras, topology, learning?.saveTomo01Draft, Boolean(learning), initialDraft.migrated]);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useEvoDialogA11y(isModal, () => onClose?.(), dialogRef, closeButtonRef);
 
+  const validatedValues = useMemo(() => {
+    if ([freq, cl, trcd, trp, tras].some(value => value === '')) return { values: null, error: 'Completá MT/s, CL, tRCD, tRP y tRAS; un vacío no se convierte en cero.' };
+    try {
+      const values = { frequencyMTs: Number(freq), cl: Number(cl), tRcd: Number(trcd), tRp: Number(trp), tRas: Number(tras), channelTopology: topology };
+      validateRamToolInput(values);
+      return { values, error: null };
+    } catch (error) { return { values: null, error: error instanceof Error ? error.message : 'Entrada inválida.' }; }
+  }, [freq, cl, trcd, trp, tras, topology]);
+
   // Single source of truth calculation
   const metrics = useMemo(() => {
+    if (!validatedValues.values) return { absoluteLatencyNs: null, tCkNs: null, bandwidthGBs: null, evaluation: 'UNKNOWN' as const, evaluationText: 'UNKNOWN — corregí los parámetros; un vacío nunca se calcula como cero' };
     return calculateRamLatency({
-      frequencyMhz: freq,
-      cl,
-      tRcd: trcd,
-      tRp: trp,
-      tRas: tras,
-      channelTopology: topology,
+      frequencyMhz: validatedValues.values.frequencyMTs, cl: validatedValues.values.cl,
+      tRcd: validatedValues.values.tRcd, tRp: validatedValues.values.tRp, tRas: validatedValues.values.tRas,
+      channelTopology: validatedValues.values.channelTopology,
     });
-  }, [freq, cl, trcd, trp, tras, topology]);
+  }, [validatedValues.values]);
 
   const applyPreset = (preset: (typeof COMMON_RAM_PRESETS)[0]) => {
     setFreq(preset.freq);
@@ -61,7 +107,16 @@ export const EvoLatencyCalculator: React.FC<EvoLatencyCalculatorProps> = ({
     setTras(preset.tras);
   };
 
-  const handleCopyReport = () => {
+  const reset = () => { setFreq(6000); setCl(30); setTrcd(38); setTrp(38); setTras(96); setTopology('dual'); setSavedEvidence(null); setActionMessage('Parámetros restablecidos; el historial del Expediente no se borró.'); setActionError(null); };
+  const saveToDossier = () => {
+    setActionError(null); setActionMessage(null);
+    if (!validatedValues.values || !learning) { setActionError(validatedValues.error || 'El Expediente V2 no está disponible.'); return; }
+    const evidence = learning.recordTomo01RamToolResult(validatedValues.values);
+    if (!evidence) { setActionError(learning.storageError || 'No se pudo guardar el cálculo.'); return; }
+    setSavedEvidence(evidence); setActionMessage(`Guardado en Expediente V2 · ${evidence.id} · DERIVED, no acredita Lab C por sí solo.`);
+  };
+
+  const handleCopyReport = async () => {
     const reportText = `[EVO LABS // CÁLCULO TEÓRICO tCL · NO PERICIAL]
 --------------------------------------------------
 Tasa de transferencia RAM: ${freq} MT/s
@@ -73,13 +128,16 @@ Ancho PHY Teórico: ${metrics.bandwidthGBs ?? 'UNKNOWN'} GB/s
 Banda didáctica tCL: ${metrics.evaluationText}
 Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
 
-    navigator.clipboard.writeText(reportText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (!validatedValues.values) { setActionError(validatedValues.error); return; }
+    try {
+      await navigator.clipboard.writeText(reportText);
+      setCopied(true); setActionError(null);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { setActionError('El portapapeles no está disponible; usá Exportar JSON.'); }
   };
 
   const content = (
-    <div className="space-y-6 font-mono-tech select-none">
+    <div className="space-y-6 font-mono-tech">
       {/* HEADER DE HERRAMIENTA */}
       <div className="flex items-start justify-between gap-4 border-b border-zinc-800 pb-4">
         <div className="space-y-1">
@@ -212,7 +270,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-300 font-bold">TASA DDR (MT/s)</span>
-                <strong className="text-emerald-400">{freq} MT/s</strong>
+                <span className="flex items-center gap-1 text-emerald-400"><input aria-label="Tasa RAM numérica (MT/s)" type="number" min="2133" max="8400" step="1" value={freq} onChange={event => setFreq(event.target.value === '' ? '' : Number(event.target.value))} className="w-20 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-1 text-right text-xs" /> MT/s</span>
               </div>
               <input
                 type="range"
@@ -220,7 +278,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
                 min="2133"
                 max="8400"
                 step="1"
-                value={freq}
+                value={freq === '' ? 2133 : freq}
                 onChange={(e) => setFreq(Number(e.target.value))}
                 className="w-full h-8 accent-emerald-400 cursor-pointer"
               />
@@ -235,7 +293,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
             <div className="space-y-1.5">
               <div className="flex justify-between text-xs">
                 <span className="text-zinc-300 font-bold">CAS LATENCY (CL / tCL)</span>
-                <strong className="text-emerald-400">CL {cl}</strong>
+                <span className="flex items-center gap-1 text-emerald-400">CL <input aria-label="CAS latency numérica" type="number" min="1" max="128" step="1" value={cl} onChange={event => setCl(event.target.value === '' ? '' : Number(event.target.value))} className="w-16 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-1 text-right text-xs" /></span>
               </div>
               <input
                 type="range"
@@ -243,7 +301,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
                 min="10"
                 max="48"
                 step="1"
-                value={cl}
+                value={cl === '' ? 10 : cl}
                 onChange={(e) => setCl(Number(e.target.value))}
                 className="w-full h-8 accent-emerald-400 cursor-pointer"
               />
@@ -263,7 +321,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
                   min={1}
                   step={1}
                   value={trcd}
-                  onChange={(e) => setTrcd(Number(e.target.value))}
+                  onChange={(e) => setTrcd(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"
                 />
               </div>
@@ -274,7 +332,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
                   min={1}
                   step={1}
                   value={trp}
-                  onChange={(e) => setTrp(Number(e.target.value))}
+                  onChange={(e) => setTrp(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"
                 />
               </div>
@@ -285,7 +343,7 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
                   min={1}
                   step={1}
                   value={tras}
-                  onChange={(e) => setTras(Number(e.target.value))}
+                  onChange={(e) => setTras(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white font-mono"
                 />
               </div>
@@ -354,10 +412,22 @@ Fórmula: tCL teórico (ns) = (CL × 2000) / tasa (MT/s)`;
             </p>
           </div>
 
+          {validatedValues.error && <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-400/[0.04] p-3 text-[11px] leading-5 text-amber-100">{validatedValues.error} tCL/PHY permanecen UNKNOWN si sus propias entradas no son válidas.</div>}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {learning && <button type="button" disabled={!validatedValues.values} onClick={saveToDossier} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-black uppercase text-zinc-950 disabled:cursor-not-allowed disabled:opacity-30"><Save className="h-4 w-4" />GUARDAR EN EXPEDIENTE V2</button>}
+            <button type="button" disabled={!validatedValues.values} onClick={() => validatedValues.values && downloadJsonArtifact(`EVO-RAM-${freq}-CL${cl}.json`, { schemaVersion: 'EVO_RAM_CALCULATION_V1', provenance: 'DERIVED', scope: 'NOT_APPLICABLE', input: validatedValues.values, output: metrics, limit: 'tCL teórico y PHY; no medición física ni latencia total.' })} className="inline-flex items-center justify-center gap-2 rounded-xl border border-cyan-400/35 px-4 py-2.5 text-xs font-bold uppercase text-cyan-300 disabled:opacity-30"><Download className="h-4 w-4" />EXPORTAR JSON</button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase text-zinc-400 hover:text-white"><RotateCcw className="h-3.5 w-3.5" />Restablecer y repetir</button>
+            {savedEvidence && <button type="button" onClick={() => downloadJsonArtifact(`${savedEvidence.id}.json`, savedEvidence)} className="text-[10px] font-bold uppercase text-emerald-300">Descargar evidencia sellada</button>}
+          </div>
+          {actionMessage && <p role="status" className="rounded-xl border border-emerald-400/25 bg-emerald-400/[0.04] p-3 text-[10px] leading-5 text-emerald-200">{actionMessage}</p>}
+          {actionError && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-400/[0.04] p-3 text-[10px] leading-5 text-rose-200">{actionError}</p>}
           <button
             type="button"
             onClick={handleCopyReport}
-            className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-white text-xs font-bold uppercase transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            disabled={!validatedValues.values}
+            className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-white text-xs font-bold uppercase transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
           >
             {copied ? (
               <>

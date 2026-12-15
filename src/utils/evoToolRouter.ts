@@ -18,15 +18,33 @@ export interface EvoToolRouterContext {
   openDossierModal?: (tomoId: string) => void;
   openLatencyCalculator?: () => void;
   openBuildArchitect?: () => void;
+  openFrametimeAnalyzer?: () => void;
+}
+
+/** Historical intent-card IDs remain accepted at deep links, but resolve to one canonical tool. */
+export const EVO_LEGACY_TOOL_ID_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  'hw-01': 'diag-autodetect-pc',
+  'hw-02': 'rep-hotswap-bench',
+  'hw-03': 'inv-cache-imc-flow',
+  'hw-04': 'med-latency-calc',
+  'hw-05': 'med-sensors-telemetry',
+  'hw-06': 'inv-pcb-schematic',
+});
+
+export function resolveCanonicalToolId(toolId: string | undefined | null): string | null {
+  if (!toolId || typeof toolId !== 'string') return null;
+  const trimmed = toolId.trim();
+  return EVO_LEGACY_TOOL_ID_ALIASES[trimmed] || trimmed;
 }
 
 /**
  * CANONICAL ROUTER FOR ALL 34 TOOLS BY TOOL.ID
  * Ensures Public Website and Mundo EVO route identically to exact tool destinations.
  */
-export function executeToolById(toolId: string | undefined | null, ctx: EvoToolRouterContext): boolean {
-  if (!toolId || typeof toolId !== 'string') return false;
-  
+export function executeToolById(rawToolId: string | undefined | null, ctx: EvoToolRouterContext): boolean {
+  const toolId = resolveCanonicalToolId(rawToolId);
+  if (!toolId) return false;
+
   // Resolve canonical owner metadata for navigation decision
   const ownership = getToolOwnershipEntry(toolId);
   const ownerSection = ownership.owner;
@@ -105,8 +123,8 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
       return true;
 
     case 'med-frametime-analyzer':
-      if (ctx.setActiveLabPanel) ctx.setActiveLabPanel('telemetry');
-      ctx.setCurrentView('hotswap-lab');
+      if (ctx.openFrametimeAnalyzer) ctx.openFrametimeAnalyzer();
+      else ctx.setCurrentView('frametime-analyzer-view');
       return true;
 
     case 'med-sensors-telemetry':
@@ -301,6 +319,7 @@ export function executeTomoById(
   ctx: {
     setCurrentView: (view: any) => void;
     openDossierModal?: (tomoId: string) => void;
+    openTomo02?: () => void;
   }
 ): boolean {
   if (!tomeId || typeof tomeId !== 'string') return false;
@@ -313,6 +332,7 @@ export function executeTomoById(
       return true;
 
     case '02':
+      if (ctx.openTomo02) { ctx.openTomo02(); return true; }
       ctx.setCurrentView('tomo-02');
       try { window.scrollTo(0, 0); } catch {}
       return true;

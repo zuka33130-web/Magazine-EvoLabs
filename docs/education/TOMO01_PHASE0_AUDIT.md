@@ -59,7 +59,7 @@ Leyenda: **FUNCIONAL** (cumple contrato verificable), **PARCIAL** (opera con bre
 3. **Método visible:** COMPRENDER → EXPLORAR → PRACTICAR → EXPERIMENTAR → OBSERVAR/DIAGNOSTICAR → RESOLVER → EVALUAR → DOMINAR/PROGRESAR.
 4. **Siete estados, no porcentaje cosmético:** `NOT_STARTED`, `IN_PROGRESS`, `COMPLETED`, `PENDING_VALIDATION`, `COMPETENCY_DEMONSTRATED`, `PASSED`, `REINFORCEMENT_REQUIRED`.
 5. **Perfiles sin rebaja de evidencia:** principiante (secuencial y andamiaje completo), intermedio (teoría bajo demanda, mismas comprobaciones) y práctico (énfasis en bancos/casos, mismos gates). Cambiar perfil nunca acredita ni borra evidencia.
-6. **Cierre del Tomo:** checks + 9 laboratorios + examen integral replayable + capstone con rúbrica y Pasaporte. La aprobación simulada se etiqueta como tal; no equivale a validación física Windows.
+6. **Cierre vigente:** 18 estudios + 18 checks + 18 aplicaciones PASSED + 9 experimentos paramétricos PASSED + examen integral replayable + Capstone V2 enlazado y Pasaporte. La aprobación simulada se etiqueta como tal; no equivale a validación física Windows.
 
 ## 5. Recuperación y no destrucción
 
@@ -70,8 +70,25 @@ Leyenda: **FUNCIONAL** (cumple contrato verificable), **PARCIAL** (opera con bre
 
 ## 6. Reconciliación de Fase 1 y consumidores de progreso
 
-- La estimación inicial de ocho prácticas quedó superada por la matriz definitiva **A–I: 9 módulos, 18 lecciones/checks y 9 laboratorios**, además del examen v2, Pasaporte V2 y capstone. No existen dos conteos activos: cualquier “8 labs” del copy inicial es histórico.
+- La estimación inicial de ocho prácticas quedó superada por la matriz definitiva **A–I: 9 módulos, 18 lecciones con estudio/check/aplicación y 9 experimentos paramétricos**, además del examen v2, Pasaporte V2 y capstone. No existen dos conteos activos: cualquier “8 labs” del copy inicial es histórico.
 - **Tutor contextual A–I:** `tutorGuidance.ts` deriva la orientación de la actividad seleccionada, el contrato de lección/lab, el bloqueo y la recuperación. Es determinista, no envía respuestas a IA, no revela soluciones y no modifica evidencia. Los tours del lector clásico se etiquetan como historial y no como vía Academy.
 - **Mi EVO / SkillGraph / Evidence Timeline / Adaptive Path:** consumen la proyección viva de `EvoLearningProvider`. Los flags C01–C07 ya no elevan competencias V2 ni fabrican procedencias `MEASURED`/`SYSTEM_REPORTED`. `DEMONSTRATED_SIMULATED` se presenta separado de `VALIDATED_REAL`.
 - **Expediente técnico V2:** proyecta las 12 competencias y los 9 labs desde evidencia con replay; conserva `scorePct=null` cuando no hay intento, no supone 16 GB RAM ni 24 puntos de telemetría y emite sólo una constancia local recomputada (`LOCAL_USER_CONTROLLED`), nunca un certificado oficial de servidor.
 - La frontera de hardware físico Windows sigue cerrada hasta validación nativa: `physicalWindowsHardwareValidated=false` en el entorno Preview.
+
+## 7. Cierre verificado del Mandato Maestro
+
+La auditoría deja de ser sólo un plan: las decisiones anteriores están implementadas y sometidas a pruebas unitarias, replay, manipulación de persistencia y recorridos Chromium por UI. El detalle ejecutivo y los comandos están en `EVO_TOMO01_FINALIZATION_REPORT.md`; los resultados sintéticos mínimos se conservan en `docs/education/verification/`.
+
+| Brecha inicial | Cierre vigente | Verificación principal |
+|---|---|---|
+| Lección completa por estudio/check sin transferencia obligatoria | 18 aplicaciones prácticas con motor, refuerzo y gate propio; una lección exige estudio + check + aplicación | `evo-tomo01-v2.test.ts` + Academy E2E: fallo 70% → refuerzo → PASSED y persistencia |
+| Nueve labs dependientes de respuestas conocidas o mismos parámetros en todos los brazos | Bancos A–I paramétricos con presets causales, `ABAB`/`MULTI_ARM`, réplicas, dispersión, rollback y drafts | Suite V2 22/22 + ejecución UI de los 9 bancos y recuperación de draft |
+| `INCONCLUSIVE` o método alto podía confundirse con acreditación | Confusor H produce `INCONCLUSIVE_CONFOUNDER`, `accreditsPractice=false`; criterios críticos no se compensan con score | Prueba H/I y Lab A con 85% pero crítico FAILED |
+| REAL genérico o promovible desde simulación | Binding REAL sólo en G, con sesión/identidad/snapshot/hash/parámetros; sin agente queda cerrado | Suite V2 + Academy E2E; 12 SIMULATED / 0 REAL en el recorrido Preview |
+| Capstone V1 no cubría la cadena completa ni sobrevivía bien a revocación | Capstone V2 enlaza A–I + examen por ID/hash; revocado queda `PENDING_VALIDATION`; drafts corruptos se sanearon | Tamper de Lab I, reload, Intermedio autónomo y restauración de `causalSequence=null` |
+| Herramientas desconectadas, IDs `hw-*` sin intake y estadística ambigua | Router canónico + aliases, analizador frametime fail-closed y RAM DERIVED persistente no acreditativa | Academy E2E `tools=2`, CSV 120 filas, JSON/móvil y aliases en `evo-education.test.ts` |
+| Acceso Tomo 02 por navegación/flags/rol sin handoff | Gate de render y navegación basado en `tomo01Progress.tomo02Unlocked`; lector real `m03` sólo tras handoff legítimo | Education E2E negativo `HANDOFF_GATE_DENIED` + Academy E2E positivo portada y `m03` |
+| Consumidores y copy con conteos/estados históricos | Tutor, Adaptive Path, WorldMap, Completion, Dossier y Mi EVO proyectan V2 y distinguen examen de cierre | Academy 21/21 checks; Education browser 11/11 deep-links |
+
+**Estado de aceptación:** cerrado para software educativo y handoff simulado verificable; **no** certificado para hardware físico Windows. La Reserva permanece en **69/69 hashes válidos (42 + 27)**: este tramo no retira archivos y, conforme a `Preserve before retirement`, no duplica activos vigentes en un lote artificial. El inventario se regenera desde `GIT_LS_FILES` con los archivos nuevos ya indexados y debe permanecer sin drift en CI.

@@ -5,7 +5,7 @@ import type {
   LearnerProfile, LearningEvidence,
 } from './contracts';
 import type { TechnicalPassportV2 } from '../services/technicalPassportV2';
-import { isTomo01EvidenceValid } from './tomo01/evidenceReplay';
+import { isTomo01EvidenceCurrentEligible } from './tomo01/evidenceReplay';
 import { evaluateTomo01Progress, type Tomo01Progress } from './tomo01/journeyEngine';
 
 const passing = (item: LearningEvidence) => item.status === 'PASSED' || item.status === 'VERIFIED';
@@ -85,13 +85,13 @@ export class EvoLearningEngine {
 
   evaluateAll(profile: LearnerProfile, examEvidence: LearningEvidence[]): Record<string, CompetencyEvaluation> {
     const rawEvidence = [...profile.evidence, ...examEvidence];
-    const allEvidence = rawEvidence.filter(item => isTomo01EvidenceValid(item, this.curriculum, rawEvidence));
+    const allEvidence = rawEvidence.filter(item => isTomo01EvidenceCurrentEligible(item, this.curriculum, rawEvidence));
     return Object.fromEntries(this.curriculum.competencies.map(competency => [competency.id, this.evaluateCompetency(competency.id, allEvidence)]));
   }
 
   evaluateTomo01Journey(profile: LearnerProfile, passport: TechnicalPassportV2, examEvidence: LearningEvidence[] = [], nowMs?: number): Tomo01Progress {
     const rawEvidence = [...profile.evidence, ...examEvidence];
-    const validEvidence = rawEvidence.filter(item => isTomo01EvidenceValid(item, this.curriculum, rawEvidence));
+    const validEvidence = rawEvidence.filter(item => isTomo01EvidenceCurrentEligible(item, this.curriculum, rawEvidence));
     const evaluations = this.evaluateAll(profile, examEvidence);
     return evaluateTomo01Progress({ profile, curriculum: this.curriculum, allEvidence: validEvidence, evaluations, passport, nowMs });
   }
@@ -113,7 +113,7 @@ export class EvoLearningEngine {
   }
 
   evaluateCycle(cycle: IntegratedLearningCycle = HARDWARE_CAUSAL_CYCLE, allEvidence: LearningEvidence[] = []) {
-    allEvidence = allEvidence.filter(item => isTomo01EvidenceValid(item, this.curriculum, allEvidence));
+    allEvidence = allEvidence.filter(item => isTomo01EvidenceCurrentEligible(item, this.curriculum, allEvidence));
     const steps = cycle.steps.map(step => {
       const matches = allEvidence.filter(item => item.activityId === step.completionEvidenceActivityId);
       const complete = matches.some(item => {

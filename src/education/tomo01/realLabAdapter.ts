@@ -95,3 +95,53 @@ export function resolveRealLabScenario(
   };
   return { eligible: true, reasons: [], scenario };
 }
+
+import { hashReportPayload } from '../../services/reportIntegrity';
+import type { LabParameterValue } from './labExperimentDefinitions';
+import type { Tomo01RealInventoryBinding } from './labExperimentEngine';
+
+export interface RealInventoryExperimentProjection {
+  eligible: boolean;
+  reasons: string[];
+  binding: Tomo01RealInventoryBinding | null;
+  parameters: Record<string, LabParameterValue> | null;
+}
+
+/**
+ * Projects an eligible DataCore capture into the fixed two-DIMM/one-disk G bank.
+ * It never truncates extra DIMMs/disks and never invents AdapterRAM: DataCore does
+ * not retain that raw uint32, so -1 is an explicit RAW_UNAVAILABLE sentinel.
+ */
+export function projectRealInventoryExperiment(
+  lab: Tomo01LabDefinition,
+  context: RealLabContext,
+): RealInventoryExperimentProjection {
+  const eligibility = resolveRealLabScenario(lab, context);
+  const reject = (reasons: string[]): RealInventoryExperimentProjection => ({ eligible: false, reasons, binding: null, parameters: null });
+  if (!eligibility.eligible || !eligibility.scenario || !context.snapshot?.hardware) return reject(eligibility.reasons);
+  if (lab.moduleCode !== 'G') return reject(['REAL_INVENTORY sólo está implementado para normalización G; los demás bancos ejecutan modelos SIMULATED.']);
+  const nowMs = Date.parse(context.nowUtc || new Date().toISOString());
+  const hardware = context.snapshot.hardware;
+  if (hardware.ram.modules.length !== 2) return reject([`El banco G actual exige exactamente 2 DIMM reportados; recibidos ${hardware.ram.modules.length}. No se trunca inventario.`]);
+  if (hardware.storage.drives.length !== 1) return reject([`El banco G actual exige exactamente 1 unidad física; recibidas ${hardware.storage.drives.length}.`]);
+  const [dimm1, dimm2] = hardware.ram.modules; const drive = hardware.storage.drives[0];
+  const dimm1Gb = numberField(dimm1.capacityGb, nowMs); const dimm2Gb = numberField(dimm2.capacityGb, nowMs);
+  const diskGb = numberField(drive.sizeGb, nowMs); const cores = numberField(hardware.cpu.cores, nowMs); const threads = numberField(hardware.cpu.threads, nowMs);
+  if (!(dimm1Gb && dimm2Gb && diskGb && cores && threads)) return reject(['Capacidades DIMM/disco o cores/threads carecen de campos físicos válidos.']);
+  const dimm1Bytes = Math.round(dimm1Gb * 1024 ** 3); const dimm2Bytes = Math.round(dimm2Gb * 1024 ** 3);
+  if (dimm1Bytes + dimm2Bytes !== Number(eligibility.scenario.values.ramTotalBytes)) return reject(['La suma de DIMM no coincide con RAM total del snapshot; se rechaza la proyección.']);
+  const rawMedia = stringField(drive.mediaType, nowMs); const rawBus = stringField(drive.interfaceType, nowMs);
+  const clockField = numberField(dimm2.configuredClockMhz, nowMs);
+  const parameters: Record<string, LabParameterValue> = {
+    dimm1Bytes, dimm2Bytes, dimm2Clock: clockField && clockField > 0 ? Math.round(clockField) : 0,
+    adapterRamRaw: -1, cpuCores: Math.round(cores), cpuThreads: Math.round(threads), diskBytes: Math.round(diskGb * 1e9),
+    mediaType: rawMedia === 'SSD' || rawMedia === 'HDD' ? rawMedia : 'UNSPECIFIED',
+    busType: rawBus === 'NVMe' || rawBus === 'SATA' ? rawBus : 'UNKNOWN',
+  };
+  const snapshotHash = hashReportPayload({ snapshotId: context.snapshot.snapshotId, sequence: context.snapshot.sequence, capturedAtUtc: context.snapshot.capturedAtUtc, hardware });
+  const binding: Tomo01RealInventoryBinding = {
+    machineId: eligibility.scenario.machineId!, snapshotId: context.snapshot.snapshotId,
+    sessionId: context.snapshot.sessionId, capturedAtUtc: context.snapshot.capturedAtUtc, snapshotHash, parameters,
+  };
+  return { eligible: true, reasons: [], binding, parameters };
+}

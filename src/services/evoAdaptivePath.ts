@@ -32,7 +32,7 @@ export class EvoAdaptivePathService {
     if (progress.tomo02Unlocked) {
       return {
         id: 'nba-tomo02-handoff', actionTitle: 'CONTINUAR AL TOMO 02 · LA BIBLIA NEGRA DE WINDOWS', categoryTag: 'HANDOFF V2 VERIFICADO', priorityLevel: 'PROFUNDIZACIÓN',
-        whyExplanation: `Completaste 18/18 checks, ${progress.counts.labsTotal}/${progress.counts.labsTotal} labs, examen ≥80%, Pasaporte, capstone y ${progress.counts.competenciesTotal}/${progress.counts.competenciesTotal} competencias. Alcance: ${progress.outcomeScope}.`,
+        whyExplanation: `Completaste 18/18 lecciones con estudio + check + aplicación, ${progress.counts.labsTotal}/${progress.counts.labsTotal} experimentos, examen ≥80%, Pasaporte, Capstone V2 y ${progress.counts.competenciesTotal}/${progress.counts.competenciesTotal} competencias. Alcance: ${progress.outcomeScope}.`,
         whatChanges: 'Transfiere Pasaporte, discrepancias, UNKNOWN y evidencias al diagnóstico Windows; no declara validación física si el alcance es SIMULATION_VALIDATED.',
         ctaText: 'ABRIR FRONTERA TOMO 02 →', actionKey: 'continue_tomo02', targetChapterId: 'transition:tomo-02', evidenceSourceRef: 'Tomo01Progress · tomo02Unlocked=true',
       };
@@ -55,7 +55,7 @@ export class EvoAdaptivePathService {
       priorityLevel: recovery ? 'BLOQUEANTE' : exam ? 'VERIFICACIÓN' : step.kind === 'LAB' || step.kind === 'PROJECT' ? 'PRÁCTICA' : 'CONTINUIDAD',
       whyExplanation: recovery
         ? 'El último intento quedó registrado y activó recuperación. Revisar el error antes de reintentar conserva la trazabilidad sin borrar historial.'
-        : `Es la siguiente actividad habilitada del recorrido A–I. Estado actual: ${progress.counts.lessonsPassed}/${progress.counts.lessonsTotal} checks y ${progress.counts.labsPassed}/${progress.counts.labsTotal} labs.`,
+        : `Es la siguiente actividad habilitada del recorrido A–I. Estado actual: ${progress.counts.lessonsPassed}/${progress.counts.lessonsTotal} lecciones completas y ${progress.counts.labsPassed}/${progress.counts.labsTotal} labs.`,
       whatChanges: exam
         ? 'Un examen v2 ≥80% con replay acredita COMPREHENSION_ONLY; todavía se requieren Pasaporte y capstone VERIFIED.'
         : 'Registra o consolida evidencia V2 para este hito; ningún flag clásico ni porcentaje de pantalla sustituye su contrato.',

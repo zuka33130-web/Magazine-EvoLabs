@@ -95,7 +95,7 @@ export const EvoTomo01CompletionScreen: React.FC<EvoTomo01CompletionScreenProps>
             </div>
             <p className="font-sans-editorial text-zinc-300 leading-relaxed text-xs">
               El examen es <strong className="text-white">COMPREHENSION_ONLY</strong>. El handoff Academy exige también
-              18 checks, 9 labs, Pasaporte V2 listo, capstone VERIFIED y 12/12 competencias.
+              18 lecciones con estudio + check + aplicación, 9 experimentos PASSED, Pasaporte V2 listo, Capstone V2 VERIFIED y 12/12 competencias.
             </p>
           </div>
 

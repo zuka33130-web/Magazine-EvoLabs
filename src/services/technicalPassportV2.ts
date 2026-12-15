@@ -13,7 +13,7 @@ import {
 
 export const TECHNICAL_PASSPORT_V2_KEY = 'evo_technical_passport_v2';
 export const EVO_TECHNICAL_PASSPORT_V2_EVENT = 'evo_technical_passport_v2_updated';
-export type PassportProvenance = 'AGENT_REPORTED' | 'BROWSER_REPORTED' | 'USER_ENTERED' | 'IMPORTED_RECORD' | 'DERIVED' | 'UNKNOWN';
+export type PassportProvenance = 'AGENT_REPORTED' | 'BROWSER_REPORTED' | 'USER_ENTERED' | 'IMPORTED_RECORD' | 'SIMULATED' | 'DERIVED' | 'UNKNOWN';
 export type PassportEvidenceValidity = 'VALID' | 'UNKNOWN' | 'STALE' | 'CONFLICT';
 
 export interface PassportFieldEvidence {
@@ -129,7 +129,7 @@ export function sanitizeTechnicalPassportV2(input: unknown, nowMs = Date.now()):
   for (const [path, item] of Object.entries(raw.evidenceMap || {}).slice(0, 300)) {
     if (!/^[a-zA-Z0-9_.[\]-]+$/.test(path) || !item || typeof item !== 'object') continue;
     const e = item as any;
-    const provenance = ['AGENT_REPORTED', 'BROWSER_REPORTED', 'USER_ENTERED', 'IMPORTED_RECORD', 'DERIVED', 'UNKNOWN'].includes(e.provenance) ? e.provenance : 'UNKNOWN';
+    const provenance = ['AGENT_REPORTED', 'BROWSER_REPORTED', 'USER_ENTERED', 'IMPORTED_RECORD', 'SIMULATED', 'DERIVED', 'UNKNOWN'].includes(e.provenance) ? e.provenance : 'UNKNOWN';
     const observedAtUtc = isoOrNull(e.observedAtUtc);
     let validity: PassportEvidenceValidity = ['VALID', 'UNKNOWN', 'STALE', 'CONFLICT'].includes(e.validity) ? e.validity : 'UNKNOWN';
     if (validity === 'VALID' && observedAtUtc && (provenance === 'AGENT_REPORTED' || provenance === 'BROWSER_REPORTED')) {
@@ -203,7 +203,7 @@ function writePath(passport: TechnicalPassportV2, path: string, value: unknown, 
   target[keys[keys.length - 1]] = value;
   passport.evidenceMap[path] = evidence;
 }
-const authority = (provenance: PassportProvenance) => provenance === 'AGENT_REPORTED' ? 50 : provenance === 'DERIVED' ? 40 : provenance === 'BROWSER_REPORTED' ? 30 : provenance === 'IMPORTED_RECORD' ? 20 : provenance === 'USER_ENTERED' ? 10 : 0;
+const authority = (provenance: PassportProvenance) => provenance === 'AGENT_REPORTED' ? 50 : provenance === 'DERIVED' ? 40 : provenance === 'BROWSER_REPORTED' ? 30 : provenance === 'IMPORTED_RECORD' ? 20 : provenance === 'USER_ENTERED' ? 10 : provenance === 'SIMULATED' ? 5 : 0;
 const valuesDiffer = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
 
 export interface PassportCandidate { path: string; value: unknown; evidence: PassportFieldEvidence }

@@ -43,7 +43,7 @@ export const CANONICAL_TOMES: CanonicalTomo[] = [
     magazineStatus: 'AVAILABLE',
     accessType: 'TOME',
     associatedLabs: ['tech-hardware', 'tech-silicon'],
-    associatedTools: ['hw-01', 'hw-02', 'hw-03'],
+    associatedTools: ['diag-autodetect-pc', 'rep-hotswap-bench', 'inv-cache-imc-flow', 'med-latency-calc', 'med-frametime-analyzer', 'med-sensors-telemetry', 'inv-pcb-schematic', 'inv-digital-twin', 'opt-build-architect', 'doc-evidence-passport', 'doc-technical-dossier'],
     description: 'Entendé tu máquina desde adentro analizando la topología y transferencia de bytes entre CPU, RAM y GPU.',
   },
   {
