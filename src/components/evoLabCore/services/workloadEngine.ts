@@ -10,19 +10,22 @@ import {
   CompatibilityReport,
 } from '../types';
 
+export type ReferenceCheckStatus = 'PASS' | 'BELOW_REFERENCE' | 'UNKNOWN';
+
 export interface WorkloadAuditReport {
   target: WorkloadTarget;
-  suitabilityStatus: 'OPTIMAL' | 'MEETS_RECOMMENDED' | 'MEETS_MINIMUM' | 'INSUFFICIENT';
-  suitabilityScore: number; // 0 to 100
-  performanceEstimateTier: 'OPTIMAL_144PLUS_FPS' | 'HIGH_100_FPS' | 'BALANCED_60_FPS' | 'MARGINAL_30_FPS' | 'INSUFFICIENT';
+  suitabilityStatus: 'MEETS_DECLARED_REFERENCES' | 'BELOW_DECLARED_REFERENCES' | 'UNKNOWN';
+  /** Percentage of declared spec checks with enough data; NOT a performance score. */
+  referenceCoveragePct: number;
+  performanceEstimateTier: 'UNKNOWN';
   performanceEstimateLabel: string;
   technicalJustification: string;
-  bottleneckSubsystem?: 'GPU' | 'CPU' | 'RAM' | 'STORAGE' | 'VRAM';
   specChecks: {
     name: string;
     required: string;
     present: string;
-    passed: boolean;
+    status: ReferenceCheckStatus;
+    passed: boolean | null;
   }[];
 }
 
@@ -34,9 +37,9 @@ export interface CategorizedSystemEvaluation {
   };
   electricalCompatibility: {
     status: 'COMPATIBLE' | 'INCOMPATIBLE' | 'WARNING' | 'UNKNOWN';
-    totalPowerW: number;
-    psuWattageW: number;
-    headroomW: number;
+    totalPowerW: number | null;
+    psuWattageW: number | null;
+    headroomW: number | null;
     summary: string;
   };
   firmwareCompatibility: {
@@ -45,7 +48,7 @@ export interface CategorizedSystemEvaluation {
     summary: string;
   };
   workloadSuitability: {
-    overallStatus: 'SUITABLE' | 'MARGINAL' | 'UNSUITABLE';
+    overallStatus: 'MEETS_DECLARED_REFERENCES' | 'BELOW_DECLARED_REFERENCES' | 'UNKNOWN';
     workloadReports: WorkloadAuditReport[];
   };
 }
@@ -63,7 +66,7 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     minimumCpuCores: 6,
     minimumRamGb: 16,
     minimumVramGb: 6,
-    gpuPerformanceIndexRequired: 45,
+    requiresDedicatedGpu: true,
     storageTypeRequired: 'NVMe M.2',
   },
   {
@@ -78,7 +81,7 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     minimumCpuCores: 4,
     minimumRamGb: 8,
     minimumVramGb: 4,
-    gpuPerformanceIndexRequired: 30,
+    requiresDedicatedGpu: true,
     storageTypeRequired: 'ANY_SSD',
   },
   {
@@ -93,7 +96,7 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     minimumCpuCores: 6,
     minimumRamGb: 16,
     minimumVramGb: 8,
-    gpuPerformanceIndexRequired: 50,
+    requiresDedicatedGpu: true,
     storageTypeRequired: 'NVMe M.2',
   },
   {
@@ -108,22 +111,22 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     minimumCpuCores: 8,
     minimumRamGb: 32,
     minimumVramGb: 12,
-    gpuPerformanceIndexRequired: 75,
+    requiresDedicatedGpu: true,
     storageTypeRequired: 'NVMe M.2',
   },
   {
     id: 'target-premiere',
     name: 'Adobe Premiere Pro (Edición 4K)',
     category: 'VIDEO_EDITING',
-    targetResolution: '1440p',
-    targetFps: 60,
-    qualityPreset: 'HIGH',
+    targetResolution: '4K',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'PROFESSIONAL',
     multitaskingDemands: 'STREAMING_OBS',
     minimumCpuCores: 8,
     minimumRamGb: 32,
     minimumVramGb: 8,
-    gpuPerformanceIndexRequired: 60,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
@@ -131,14 +134,14 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     name: 'DaVinci Resolve Studio (Color & Fusion)',
     category: 'VIDEO_EDITING',
     targetResolution: '4K',
-    targetFps: 60,
-    qualityPreset: 'ULTRA_RAYTRACING',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'STUDIO_HEAVY',
     multitaskingDemands: 'SINGLE_APP',
     minimumCpuCores: 8,
     minimumRamGb: 32,
     minimumVramGb: 12,
-    gpuPerformanceIndexRequired: 70,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
@@ -146,14 +149,14 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     name: 'Adobe Photoshop / Ilustración Digital',
     category: 'PRODUCTIVITY_CREATIVE' as any,
     targetResolution: '1440p',
-    targetFps: 60,
-    qualityPreset: 'HIGH',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'PROFESSIONAL',
     multitaskingDemands: 'SINGLE_APP',
     minimumCpuCores: 6,
     minimumRamGb: 32,
-    minimumVramGb: 6,
-    gpuPerformanceIndexRequired: 40,
+    minimumVramGb: null,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
@@ -161,14 +164,14 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     name: 'Blender 3D (Cycles / EEVEE & Modelado)',
     category: '3D_CAD',
     targetResolution: '1440p',
-    targetFps: 60,
-    qualityPreset: 'HIGH',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'STUDIO_HEAVY',
     multitaskingDemands: 'SINGLE_APP',
     minimumCpuCores: 8,
     minimumRamGb: 32,
     minimumVramGb: 12,
-    gpuPerformanceIndexRequired: 70,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
@@ -176,74 +179,75 @@ export const PRESET_WORKLOAD_TARGETS: WorkloadTarget[] = [
     name: 'AutoCAD / SolidWorks (Ingeniería CAD)',
     category: '3D_CAD',
     targetResolution: '1440p',
-    targetFps: 60,
-    qualityPreset: 'HIGH',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'PROFESSIONAL',
     multitaskingDemands: 'SINGLE_APP',
     minimumCpuCores: 8,
     minimumRamGb: 32,
     minimumVramGb: 8,
-    gpuPerformanceIndexRequired: 55,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
     id: 'target-obs-stream',
-    name: 'OBS Studio (Streaming en Vivo NVENC/AV1)',
+    name: 'OBS Studio (Encoder hardware QSV / NVENC / AMF)',
     category: 'ESPORTS_GAMING',
-    targetResolution: '1080p',
-    targetFps: 60,
-    qualityPreset: 'HIGH',
+    targetResolution: 'NOT_APPLICABLE',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'PROFESSIONAL',
     multitaskingDemands: 'STREAMING_OBS',
     minimumCpuCores: 8,
     minimumRamGb: 32,
-    minimumVramGb: 8,
-    gpuPerformanceIndexRequired: 60,
+    minimumVramGb: null,
+    requiresDedicatedGpu: false,
+    requiresHardwareEncoder: true,
     storageTypeRequired: 'NVMe M.2',
   },
   {
     id: 'target-vms',
     name: 'Máquinas Virtuales & Contenedores Docker',
     category: 'PROGRAMMING',
-    targetResolution: '1080p',
-    targetFps: 60,
-    qualityPreset: 'MEDIUM',
+    targetResolution: 'NOT_APPLICABLE',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'STUDIO_HEAVY',
     multitaskingDemands: 'BACKGROUND_VMS_CONTAINERS',
     minimumCpuCores: 12,
     minimumRamGb: 64,
-    minimumVramGb: 4,
-    gpuPerformanceIndexRequired: 30,
+    minimumVramGb: null,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
     id: 'target-programming',
     name: 'Desarrollo de Software / Compilación',
     category: 'PROGRAMMING',
-    targetResolution: '1440p',
-    targetFps: 60,
-    qualityPreset: 'MEDIUM',
+    targetResolution: 'NOT_APPLICABLE',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'PROFESSIONAL',
     multitaskingDemands: 'SINGLE_APP',
     minimumCpuCores: 8,
     minimumRamGb: 32,
-    minimumVramGb: 4,
-    gpuPerformanceIndexRequired: 35,
+    minimumVramGb: null,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'NVMe M.2',
   },
   {
     id: 'target-office',
     name: 'Ofimática Avanzada & Multitasking (40+ Tabs)',
     category: 'OFFICE_MULTITASK',
-    targetResolution: '1080p',
-    targetFps: 60,
-    qualityPreset: 'LOW_COMPETITIVE',
+    targetResolution: 'NOT_APPLICABLE',
+    targetFps: null,
+    qualityPreset: 'APPLICATION_PROJECT',
     workloadSize: 'CASUAL',
     multitaskingDemands: 'SINGLE_APP',
     minimumCpuCores: 4,
     minimumRamGb: 16,
-    minimumVramGb: 2,
-    gpuPerformanceIndexRequired: 15,
+    minimumVramGb: null,
+    requiresDedicatedGpu: false,
     storageTypeRequired: 'ANY_SSD',
   },
 ];
@@ -261,123 +265,87 @@ export class WorkloadEngine {
       motherboard?: BuildComponentItem;
     },
     targets: WorkloadTarget[],
-    display?: MachineDisplayDetailed
+    _display?: MachineDisplayDetailed
   ): WorkloadAuditReport[] {
     const { cpu, gpu, ram, storage } = components;
+    const positive = (value: unknown): number | null => {
+      const parsed = typeof value === 'number' ? value : Number(value);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+    const fromSpec = (item: BuildComponentItem | undefined, keys: string[], pattern: RegExp): number | null => {
+      if (!item) return null;
+      for (const key of keys) {
+        const value = positive(item.specifications?.[key]);
+        if (value !== null) return value;
+      }
+      return positive(item.specsSummary.match(pattern)?.[1]);
+    };
+    const cpuCores = fromSpec(cpu, ['cores'], /(\d+)\s*Cores/i);
+    const ramGb = fromSpec(ram, ['capacityGb', 'sizeGb'], /(\d+)\s*GB/i);
+    const gpuVramGb = fromSpec(gpu, ['vramGb'], /(\d+)\s*GB/i);
+    const storageInterface = storage ? String(storage.specifications?.interface || storage.specsSummary) : '';
+    const isNvme = /NVMe/i.test(storageInterface);
+    const isSataSsd = /SATA/i.test(storageInterface) && /SSD/i.test(storageInterface);
+    const storageKnown = Boolean(storage) && (isNvme || isSataSsd || /HDD|SSD|SATA|NVMe/i.test(storageInterface));
+    const cpuHasExplicitIgpu = cpu?.specifications?.hasIGPU === true;
 
-    // Extract hardware specifications
-    const cpuCores = parseInt((cpu?.specsSummary.match(/(\d+)\s*Cores/i) || [])[1] || '0', 10);
-    const cpuModel = cpu?.model || '';
-
-    let gpuVramGb = 0;
-    let gpuIndex = 10; // Base iGPU
-    if (gpu) {
-      gpuVramGb = parseInt((gpu.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '0', 10);
-      if (/4090|5090/i.test(gpu.model)) gpuIndex = 98;
-      else if (/4080|5080|7900\s*xtx/i.test(gpu.model)) gpuIndex = 88;
-      else if (/4070\s*ti|7900\s*xt|5070/i.test(gpu.model)) gpuIndex = 80;
-      else if (/4070|7800\s*xt/i.test(gpu.model)) gpuIndex = 72;
-      else if (/4060\s*ti|7700\s*xt/i.test(gpu.model)) gpuIndex = 60;
-      else if (/4060|7600/i.test(gpu.model)) gpuIndex = 50;
-      else if (/3060|6600|arc\s*a750/i.test(gpu.model)) gpuIndex = 42;
-      else if (/3050|6500|1660/i.test(gpu.model)) gpuIndex = 30;
-      else if (/integrada|uhd|vega/i.test(gpu.model)) gpuIndex = 15;
-      else gpuIndex = 40;
-    } else if (cpu?.specsSummary.toLowerCase().includes('igpu') || cpu?.specsSummary.toLowerCase().includes('uhd')) {
-      gpuIndex = 18;
-      gpuVramGb = 2; // Shared
-    }
-
-    const ramGb = parseInt((ram?.specsSummary.match(/(\d+)\s*GB/i) || [])[1] || '0', 10);
-    const isNvme = storage?.specsSummary.includes('NVMe') || false;
-    const isSsd = isNvme || storage?.specsSummary.includes('SSD') || false;
-
-    return targets.map((target) => {
-      const specChecks = [
+    return targets.map(target => {
+      const storageRequired = target.storageTypeRequired;
+      const storagePass = storageRequired === 'NVMe M.2' ? isNvme : (isNvme || isSataSsd);
+      const specChecks: WorkloadAuditReport['specChecks'] = [
         {
-          name: 'Núcleos de CPU',
-          required: `${target.minimumCpuCores} núcleos mínimos`,
-          present: cpuCores > 0 ? `${cpuCores} núcleos (${cpuModel})` : 'Sin CPU',
-          passed: cpuCores >= target.minimumCpuCores,
+          name: 'Núcleos CPU (referencia)', required: `${target.minimumCpuCores} núcleos declarados`,
+          present: cpuCores !== null ? `${cpuCores} núcleos (${cpu?.model})` : cpu ? 'Cores UNKNOWN' : 'CPU no seleccionada',
+          status: cpuCores === null ? 'UNKNOWN' : cpuCores >= target.minimumCpuCores ? 'PASS' : 'BELOW_REFERENCE',
+          passed: cpuCores === null ? null : cpuCores >= target.minimumCpuCores,
         },
         {
-          name: 'Memoria RAM',
-          required: `${target.minimumRamGb} GB`,
-          present: ramGb > 0 ? `${ramGb} GB` : 'Sin RAM',
-          passed: ramGb >= target.minimumRamGb,
+          name: 'Capacidad RAM', required: `${target.minimumRamGb} GB de referencia`,
+          present: ramGb !== null ? `${ramGb} GB` : ram ? 'Capacidad UNKNOWN' : 'RAM no seleccionada',
+          status: ramGb === null ? 'UNKNOWN' : ramGb >= target.minimumRamGb ? 'PASS' : 'BELOW_REFERENCE',
+          passed: ramGb === null ? null : ramGb >= target.minimumRamGb,
         },
+        ...(target.minimumVramGb !== null ? [{
+          name: 'VRAM dedicada', required: `${target.minimumVramGb} GB de referencia`,
+          present: gpuVramGb !== null ? `${gpuVramGb} GB declarados` : !gpu && cpuHasExplicitIgpu ? 'iGPU declarada: memoria compartida/asignación UNKNOWN' : gpu ? 'VRAM dedicada UNKNOWN' : 'GPU/iGPU y memoria UNKNOWN',
+          status: (gpuVramGb === null ? 'UNKNOWN' : gpuVramGb >= target.minimumVramGb! ? 'PASS' : 'BELOW_REFERENCE') as ReferenceCheckStatus,
+          passed: gpuVramGb === null ? null : gpuVramGb >= target.minimumVramGb!,
+        }] : []),
         {
-          name: 'VRAM Gráfica',
-          required: `${target.minimumVramGb} GB`,
-          present: gpuVramGb > 0 ? `${gpuVramGb} GB` : '0 GB',
-          passed: gpuVramGb >= target.minimumVramGb,
-        },
-        {
-          name: 'Índice de Potencia GPU',
-          required: `Índice ≥ ${target.gpuPerformanceIndexRequired}/100`,
-          present: `${gpuIndex}/100`,
-          passed: gpuIndex >= target.gpuPerformanceIndexRequired,
-        },
-        {
-          name: 'Tecnología Almacenamiento',
-          required: target.storageTypeRequired,
-          present: isNvme ? 'NVMe M.2' : isSsd ? 'SATA SSD' : storage ? 'HDD' : 'Sin Almacenamiento',
-          passed: target.storageTypeRequired === 'NVMe M.2' ? isNvme : isSsd,
+          name: 'Interfaz almacenamiento', required: storageRequired,
+          present: !storage ? 'Storage no seleccionado' : storageKnown ? storageInterface : 'Interfaz UNKNOWN',
+          status: !storageKnown ? 'UNKNOWN' : storagePass ? 'PASS' : 'BELOW_REFERENCE',
+          passed: !storageKnown ? null : storagePass,
         },
       ];
-
-      const passCount = specChecks.filter((c) => c.passed).length;
-      let suitabilityStatus: WorkloadAuditReport['suitabilityStatus'] = 'INSUFFICIENT';
-      let performanceEstimateTier: WorkloadAuditReport['performanceEstimateTier'] = 'INSUFFICIENT';
-      let performanceEstimateLabel = '';
-      let technicalJustification = '';
-      let bottleneckSubsystem: WorkloadAuditReport['bottleneckSubsystem'] = undefined;
-
-      // Identify bottlenecks
-      if (!specChecks[2].passed || !specChecks[3].passed) {
-        bottleneckSubsystem = 'GPU';
-      } else if (!specChecks[0].passed) {
-        bottleneckSubsystem = 'CPU';
-      } else if (!specChecks[1].passed) {
-        bottleneckSubsystem = 'RAM';
-      } else if (!specChecks[4].passed) {
-        bottleneckSubsystem = 'STORAGE';
+      if (target.requiresHardwareEncoder) {
+        const declaredEncoder = [gpu?.specifications?.hardwareEncoder, cpu?.specifications?.hardwareEncoder]
+          .find(value => typeof value === 'string' && value.trim() && !/UNKNOWN/i.test(value)) as string | undefined;
+        specChecks.push({
+          name: 'Encoder hardware declarado', required: 'QSV, NVENC o AMF explícito',
+          present: declaredEncoder || 'Encoder/codec soportado UNKNOWN (nombre de GPU no basta)',
+          status: declaredEncoder ? 'PASS' : 'UNKNOWN', passed: declaredEncoder ? true : null,
+        });
       }
-
-      if (passCount === 5) {
-        if (gpuIndex >= target.gpuPerformanceIndexRequired + 20 && cpuCores >= target.minimumCpuCores + 4) {
-          suitabilityStatus = 'OPTIMAL';
-          performanceEstimateTier = 'OPTIMAL_144PLUS_FPS';
-          performanceEstimateLabel = target.targetResolution === '4K' ? '100+ FPS / Rendimiento Ultra Fluido' : '144+ FPS / Rendimiento Sobrado';
-          technicalJustification = `Configuración ideal para ${target.name}. Excede holgadamente los requerimientos de cálculo vectorial y bus de memoria.`;
-        } else {
-          suitabilityStatus = 'MEETS_RECOMMENDED';
-          performanceEstimateTier = 'HIGH_100_FPS';
-          performanceEstimateLabel = `${target.targetFps}+ FPS Estables (${target.targetResolution} / Calidad ${target.qualityPreset})`;
-          technicalJustification = `Satisface todos los requisitos recomendados. Experiencia sólida sin compromisos térmicos ni de memoria.`;
-        }
-      } else if (passCount >= 3) {
-        suitabilityStatus = 'MEETS_MINIMUM';
-        performanceEstimateTier = 'BALANCED_60_FPS';
-        performanceEstimateLabel = 'Aprox. 45 - 60 FPS (Ajustes Medios o Competitivos)';
-        technicalJustification = `Ejecutable, pero el subsistema ${bottleneckSubsystem} actuará como limitador principal frente a cargas altas.`;
-      } else {
-        suitabilityStatus = 'INSUFFICIENT';
-        performanceEstimateTier = 'INSUFFICIENT';
-        performanceEstimateLabel = 'Desempeño Insuficiente (< 30 FPS / Tiempos de Render Excesivos)';
-        technicalJustification = `Hardware por debajo de la especificación técnica requerida por el motor de ${target.name}.`;
-      }
-
-      const suitabilityScore = Math.round((passCount / 5) * 100);
-
+      const known = specChecks.filter(check => check.status !== 'UNKNOWN').length;
+      const below = specChecks.filter(check => check.status === 'BELOW_REFERENCE');
+      const allKnown = known === specChecks.length;
+      const suitabilityStatus: WorkloadAuditReport['suitabilityStatus'] = below.length > 0
+        ? 'BELOW_DECLARED_REFERENCES' : allKnown ? 'MEETS_DECLARED_REFERENCES' : 'UNKNOWN';
+      const missingNames = specChecks.filter(check => check.status === 'UNKNOWN').map(check => check.name);
       return {
         target,
         suitabilityStatus,
-        suitabilityScore,
-        performanceEstimateTier,
-        performanceEstimateLabel,
-        technicalJustification,
-        bottleneckSubsystem,
+        referenceCoveragePct: Math.round((known / specChecks.length) * 100),
+        performanceEstimateTier: 'UNKNOWN',
+        performanceEstimateLabel: target.targetFps === null
+          ? `Rendimiento UNKNOWN · benchmark de aplicación/proyecto requerido (${target.name}); medir tiempos, colas, estabilidad y calidad según corresponda`
+          : `Rendimiento UNKNOWN · benchmark requerido a ${target.targetResolution}, ${target.qualityPreset}, objetivo ${target.targetFps} FPS`,
+        technicalJustification: below.length > 0
+          ? `${below.map(check => check.name).join(', ')} está(n) por debajo de referencias editoriales declaradas. Señal de capacidad/idoneidad, NO predicción de FPS, 1% low ni tiempo de render.`
+          : allKnown
+            ? `Coincide con ${known}/${specChecks.length} referencias declaradas. No existe un “índice GPU /100” universal ni ${target.targetFps === null ? 'tiempo/fluidez de aplicación' : `garantía de ${target.targetFps} FPS`}: validar escena, versión, ajustes, drivers, cooling y percentiles con benchmark.`
+            : `Cobertura de referencias ${known}/${specChecks.length}; faltan ${missingNames.join(', ')}. Los datos ausentes no cuentan como 0 ni como fallo físico. FPS/frametimes permanecen UNKNOWN.`,
         specChecks,
       };
     });
@@ -390,93 +358,65 @@ export class WorkloadEngine {
   static categorizeSystemEvaluation(
     compatibility: CompatibilityReport,
     workloadReports: WorkloadAuditReport[],
-    components: {
-      cpu?: BuildComponentItem;
-      gpu?: BuildComponentItem;
-      motherboard?: BuildComponentItem;
-      psu?: BuildComponentItem;
-    }
+    components: { cpu?: BuildComponentItem; gpu?: BuildComponentItem; motherboard?: BuildComponentItem; psu?: BuildComponentItem }
   ): CategorizedSystemEvaluation {
-    // Physical checks: Socket, Form Factor, GPU clearance, Cooler height
-    const physicalChecks = compatibility.checks.filter(
-      (c) =>
-        c.id.includes('socket') ||
-        c.id.includes('ff-') ||
-        c.id.includes('gpu-clearance') ||
-        c.id.includes('cooler-clearance') ||
-        c.id.includes('ram-gen')
+    const aggregate = (checks: CompatibilityReport['checks']): 'COMPATIBLE' | 'INCOMPATIBLE' | 'WARNING' | 'UNKNOWN' => {
+      if (checks.some(check => check.status === 'INCOMPATIBLE')) return 'INCOMPATIBLE';
+      if (checks.some(check => check.status === 'WARNING')) return 'WARNING';
+      if (checks.length === 0 || checks.some(check => check.status === 'UNKNOWN' || check.status === 'COMPATIBLE_AFTER_BIOS_UPDATE')) return 'UNKNOWN';
+      return 'COMPATIBLE';
+    };
+    const physicalChecks = compatibility.checks.filter(check =>
+      ['chk-socket', 'chk-socket-unknown', 'chk-ram-gen', 'chk-ram-unknown', 'chk-ff-mb-case', 'chk-gpu-clearance', 'chk-cooler-clearance', 'chk-cooling-mount', 'chk-gpu-pcie-slot', 'chk-storage-interface'].includes(check.id)
     );
-    const hasPhysicalIncompatible = physicalChecks.some((c) => c.status === 'INCOMPATIBLE');
-    const physicalStatus = hasPhysicalIncompatible
-      ? 'INCOMPATIBLE'
-      : physicalChecks.some((c) => c.status === 'WARNING')
-      ? 'WARNING'
+    const physicalStatus = aggregate(physicalChecks);
+    const electricalChecks = compatibility.checks.filter(check => check.id.includes('psu') || check.id.includes('pwr'));
+    const electricalStatus = aggregate(electricalChecks);
+    const firmwareChecks = compatibility.checks.filter(check => check.id.includes('bios'));
+    const firmwareStatus = firmwareChecks.some(check => check.status === 'INCOMPATIBLE') ? 'UNKNOWN'
+      : firmwareChecks.some(check => check.status === 'WARNING') ? 'WARNING'
+      : firmwareChecks.length === 0 || firmwareChecks.some(check => check.status === 'UNKNOWN') ? 'UNKNOWN'
+      : firmwareChecks.some(check => check.status === 'COMPATIBLE_AFTER_BIOS_UPDATE') ? 'COMPATIBLE_AFTER_BIOS_UPDATE'
       : 'COMPATIBLE';
-
-    // Electrical checks: PSU capacity, connectors, power draw
-    const electricalChecks = compatibility.checks.filter((c) => c.id.includes('psu') || c.id.includes('pwr'));
-    const hasElectricalIncompatible = electricalChecks.some((c) => c.status === 'INCOMPATIBLE');
-    const hasElectricalWarning = electricalChecks.some((c) => c.status === 'WARNING');
-    const electricalStatus = hasElectricalIncompatible
-      ? 'INCOMPATIBLE'
-      : hasElectricalWarning
-      ? 'WARNING'
-      : 'COMPATIBLE';
-
-    // Firmware checks: BIOS updates, microcode
-    const firmwareChecks = compatibility.checks.filter((c) => c.id.includes('bios'));
-    const hasBiosUpdate = firmwareChecks.some((c) => c.status === 'COMPATIBLE_AFTER_BIOS_UPDATE');
-    const hasFirmwareWarning = firmwareChecks.some((c) => c.status === 'WARNING');
-    const firmwareStatus = hasBiosUpdate
-      ? 'COMPATIBLE_AFTER_BIOS_UPDATE'
-      : hasFirmwareWarning
-      ? 'WARNING'
-      : 'COMPATIBLE';
-
-    const psuWattage = parseInt((components.psu?.specsSummary.match(/(\d+)\s*W/i) || [])[1] || '0', 10);
-
-    const overallWorkload =
-      workloadReports.length === 0
-        ? 'SUITABLE'
-        : workloadReports.every((r) => r.suitabilityStatus === 'OPTIMAL' || r.suitabilityStatus === 'MEETS_RECOMMENDED')
-        ? 'SUITABLE'
-        : workloadReports.some((r) => r.suitabilityStatus === 'INSUFFICIENT')
-        ? 'UNSUITABLE'
-        : 'MARGINAL';
+    const psuWattageW = components.psu
+      ? Number(components.psu.specifications?.wattageW || components.psu.specsSummary.match(/(\d+)\s*W/i)?.[1]) || null
+      : null;
+    const overallStatus: CategorizedSystemEvaluation['workloadSuitability']['overallStatus'] = workloadReports.length === 0
+      ? 'UNKNOWN'
+      : workloadReports.some(report => report.suitabilityStatus === 'BELOW_DECLARED_REFERENCES') ? 'BELOW_DECLARED_REFERENCES'
+      : workloadReports.every(report => report.suitabilityStatus === 'MEETS_DECLARED_REFERENCES') ? 'MEETS_DECLARED_REFERENCES'
+      : 'UNKNOWN';
 
     return {
       physicalCompatibility: {
         status: physicalStatus,
-        summary:
-          physicalStatus === 'COMPATIBLE'
-            ? 'Todos los componentes ensamblan físicamente sin conflictos de socket, muescas DDR ni clearance.'
-            : 'Existen interferencias físicas o mecánicas entre componentes.',
-        details: physicalChecks.map((c) => c.detail),
+        summary: physicalStatus === 'COMPATIBLE'
+          ? 'Las relaciones mecánicas/de interfaz evaluadas declaran compatibilidad; no incluye montaje real ni relaciones ausentes.'
+          : physicalStatus === 'INCOMPATIBLE' ? 'Existe al menos un conflicto físico/de interfaz explícito.'
+          : physicalStatus === 'WARNING' ? 'Hay advertencias de interfaz o montaje que requieren validación.'
+          : 'Una o más relaciones físicas carecen de datos explícitos: UNKNOWN, no compatibilidad presumida.',
+        details: physicalChecks.map(check => check.detail),
       },
       electricalCompatibility: {
         status: electricalStatus,
         totalPowerW: compatibility.totalPowerDrawW,
-        psuWattageW: psuWattage,
+        psuWattageW,
         headroomW: compatibility.psuMarginW,
-        summary:
-          electricalStatus === 'COMPATIBLE'
-            ? `Capacidad eléctrica suficiente (${compatibility.psuMarginW}W de margen para transitorios).`
-            : `Alerta eléctrica: el sistema demanda ${compatibility.totalPowerDrawW}W pico.`,
+        summary: electricalStatus === 'WARNING'
+          ? `La suma nominal o los conectores requieren atención. ${compatibility.powerBudgetNoteEs}`
+          : `Suficiencia eléctrica UNKNOWN. ${compatibility.powerBudgetNoteEs}`,
       },
       firmwareCompatibility: {
         status: firmwareStatus,
-        biosAdvisories: firmwareChecks.map((c) => c.detail),
-        summary:
-          firmwareStatus === 'COMPATIBLE_AFTER_BIOS_UPDATE'
-            ? 'Se requiere flashear la versión de BIOS de la placa base antes de inicializar el CPU.'
-            : firmwareStatus === 'WARNING'
-            ? 'Se recomienda actualizar microcódigo para estabilidad.'
-            : 'Firma de firmware y compatibilidad AGESA/UEFI nativa.',
+        biosAdvisories: firmwareChecks.map(check => check.detail),
+        summary: firmwareStatus === 'COMPATIBLE_AFTER_BIOS_UPDATE'
+          ? 'Existe evidencia explícita de actualización requerida.'
+          : firmwareStatus === 'WARNING' ? 'Hay advisories de firmware/microcódigo a verificar.'
+          : firmwareStatus === 'UNKNOWN' ? 'CPU Support List, stepping y BIOS instalada no acreditados: UNKNOWN.'
+          : 'Compatibilidad de firmware explícitamente documentada para esta combinación.',
       },
-      workloadSuitability: {
-        overallStatus: overallWorkload,
-        workloadReports,
-      },
+      workloadSuitability: { overallStatus, workloadReports },
     };
   }
+
 }

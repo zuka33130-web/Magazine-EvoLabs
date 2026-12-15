@@ -118,6 +118,7 @@ export interface WorkloadStack {
 
 export interface BusState {
   utilizationEstimatePct: number | null; // 0 - 100 or null when bandwidth/topology unknown
+  /** Gigabits per second (Gb/s), never GB/s or Mb/s despite legacy UI labels. */
   effectiveDemandGbps: number | null;
   availableBandwidthGbps: number | null;
   status: 'IDLE' | 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED' | 'UNKNOWN';
@@ -126,9 +127,9 @@ export interface BusState {
 }
 
 export interface ComponentLiveMetrics {
-  loadPct: number;
+  loadPct: number | null;
   temperatureC: number | null;
-  targetTempLimitC: number;
+  targetTempLimitC: number | null;
   thermalHeadroomC: number | null;
   isThermalLimiting: boolean;
   isPowerLimiting: boolean;
@@ -148,26 +149,26 @@ export interface DigitalTwinFrame {
   timestampSeconds: number;
   timeFormatted: string;
   fpsEstimate: {
-    averageFps: number;
-    low1PctFps: number;
-    low01PctFps: number;
-    frametimeMs: number;
-    frametimeVarianceMs: number;
+    averageFps: number | null;
+    low1PctFps: number | null;
+    low01PctFps: number | null;
+    frametimeMs: number | null;
+    frametimeVarianceMs: number | null;
     confidence: 'HIGH' | 'MEDIUM' | 'LOW';
     provenance: EpistemicProvenance;
   };
   cpu: ComponentLiveMetrics & {
-    singleThreadPressurePct: number;
-    multiThreadLoadPct: number;
-    threadsActive: number;
+    singleThreadPressurePct: number | null;
+    multiThreadLoadPct: number | null;
+    threadsActive: number | null;
   };
   gpu: ComponentLiveMetrics & {
     vramUsedGb: number | null;
     vramTotalGb: number | null;
     vramPressurePct: number | null;
-    rasterLoadPct: number;
-    computeLoadPct: number;
-    encoderLoadPct: number;
+    rasterLoadPct: number | null;
+    computeLoadPct: number | null;
+    encoderLoadPct: number | null;
   };
   ram: {
     usedGb: number | null;
@@ -179,11 +180,11 @@ export interface DigitalTwinFrame {
     provenance: EpistemicProvenance;
   };
   storage: {
-    readSpeedMBps: number;
-    writeSpeedMBps: number;
+    readSpeedMBps: number | null;
+    writeSpeedMBps: number | null;
     temperatureC: number | null;
-    queuePressurePct: number;
-    interfaceSpeedMBps: number;
+    queuePressurePct: number | null;
+    interfaceSpeedMBps: number | null;
     status: 'NORMAL' | 'HIGH_LOAD' | 'LIMITING' | 'SATURATED' | 'UNKNOWN';
     provenance: EpistemicProvenance;
   };
@@ -193,7 +194,7 @@ export interface DigitalTwinFrame {
     headroomW: number | null;
     headroomPct: number | null;
     ageYears?: number;
-    ageRiskFactor: 'NONE' | 'LOW' | 'MODERATE' | 'ELEVATED';
+    ageRiskFactor: 'NONE' | 'LOW' | 'MODERATE' | 'ELEVATED' | 'UNKNOWN';
     stressState: 'OPTIMAL' | 'MODERATE' | 'HEAVY' | 'CRITICAL_HEADROOM' | 'UNKNOWN';
     provenance: EpistemicProvenance;
   };
@@ -270,8 +271,8 @@ export interface DigitalTwinSessionReport {
     maxPsuLoadW: number | null;
     minThermalHeadroomC: number | null;
     minPowerHeadroomW: number | null;
-    averageFps: number;
-    min1PctFps: number;
+    averageFps: number | null;
+    min1PctFps: number | null;
   };
   events: DigitalTwinEventMarker[];
   frames: DigitalTwinFrame[];

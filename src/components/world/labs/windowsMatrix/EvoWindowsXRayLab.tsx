@@ -24,41 +24,23 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import type {
-  AgentLiveTelemetry,
-  AgentServiceExperimentResponse,
-  AgentWindowsService,
-} from '../../../evoLabCore/services/evoAgentClient';
+import type { AgentWindowsService } from '../../../evoLabCore/services/evoAgentClient';
 import {
   EvoDataCore,
   type ServicesCategorySnapshot,
   type TelemetryCategorySnapshot,
 } from '../../../../evoDataCore';
+import {
+  createClientTransactionId,
+  getSharedServiceTransactionJournal,
+  type ServiceTransactionAdapter,
+} from '../../../../observability/serviceTransactionJournal';
+import ServiceTransactionRecoveryPanel from '../../../../observability/ServiceTransactionRecoveryPanel';
 
-function toAgentLiveTelemetry(snap: TelemetryCategorySnapshot | null): AgentLiveTelemetry | null {
-  if (!snap || !snap.observabilityFrame) return null;
-  return {
-    timestamp: snap.capturedAtUtc,
-    cpu: {
-      utilizationPercent: snap.cpu.totalPercent.value,
-      clockSpeedMhz: snap.cpu.clockSpeedMhz.value ?? undefined,
-      provenance: snap.cpu.totalPercent.provenance,
-    },
-    memory: {
-      totalBytes: snap.memory.physicalBytes.value ?? 0,
-      usedBytes: snap.memory.usedBytes.value ?? 0,
-      freeBytes: snap.memory.availableBytes.value ?? 0,
-      utilizationPercent: snap.memory.pressurePercent.value ?? 0,
-      provenance: snap.memory.pressurePercent.provenance,
-    },
-    process: {
-      agentRssBytes: snap.agent.rssBytes.value ?? 0,
-      agentHeapUsedBytes: snap.agent.heapUsedBytes.value ?? 0,
-      agentUptimeSeconds: snap.agent.uptimeSeconds.value ?? 0,
-    },
-    isSamplingActive: snap.isSamplingActive,
-    observability: snap.observabilityFrame,
-  };
+function validPercent(value: number | null | undefined, validity: string | undefined): string {
+  return validity === 'VALID' && value !== null && value !== undefined && Number.isFinite(value)
+    ? `${value}%`
+    : 'UNKNOWN';
 }
 
 function toAgentServices(snap: ServicesCategorySnapshot | null): AgentWindowsService[] {
@@ -66,11 +48,11 @@ function toAgentServices(snap: ServicesCategorySnapshot | null): AgentWindowsSer
   return snap.items.map((item) => ({
     name: item.name,
     displayName: item.displayName,
-    state: item.state.value ?? 'Unknown',
-    startMode: item.startMode.value ?? 'Unknown',
-    processId: item.processId.value ?? 0,
-    startName: item.startName.value ?? 'Unknown',
-    workingSetMb: item.workingSetMb.value ?? 0,
+    state: item.state.validity === 'VALID' ? item.state.value ?? 'UNKNOWN' : 'UNKNOWN',
+    startMode: item.startMode.validity === 'VALID' ? item.startMode.value ?? 'UNKNOWN' : 'UNKNOWN',
+    processId: item.processId.validity === 'VALID' ? item.processId.value : null,
+    startName: item.startName.validity === 'VALID' ? item.startName.value ?? 'UNKNOWN' : 'UNKNOWN',
+    workingSetMb: item.workingSetMb.validity === 'VALID' ? item.workingSetMb.value : null,
     experimentAllowed: item.experimentAllowed,
   }));
 }
@@ -741,7 +723,7 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
     Object.fromEntries(SERVICE_PROFILES.map((service) => [service.name, true]))
   );
   const [agentConnected, setAgentConnected] = useState(false);
-  const [agentTelemetry, setAgentTelemetry] = useState<AgentLiveTelemetry | null>(null);
+  const [agentTelemetry, setAgentTelemetry] = useState<TelemetryCategorySnapshot | null>(null);
   const [realServices, setRealServices] = useState<AgentWindowsService[]>([]);
   const [isRefreshingAgent, setIsRefreshingAgent] = useState(false);
   const [pendingRealAction, setPendingRealAction] = useState<'STOP' | 'START' | null>(null);
@@ -749,10 +731,22 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
   const [realExperiment, setRealExperiment] = useState<{
     action: 'STOP' | 'START';
     serviceName: string;
-    response: AgentServiceExperimentResponse;
-    beforeTelemetry: AgentLiveTelemetry | null;
-    afterTelemetry: AgentLiveTelemetry | null;
+    beforeTelemetry: TelemetryCategorySnapshot | null;
+    duringTelemetry: TelemetryCategorySnapshot | null;
+    restoredState: string;
+    restoredStartMode: string;
+    verification: string;
+    clientTransactionId: string;
   } | null>(null);
+  const [realExperimentError, setRealExperimentError] = useState<string | null>(null);
+  const transactionJournal = useMemo(() => getSharedServiceTransactionJournal(), []);
+  const [journalPending, setJournalPending] = useState(() => {
+    try { return transactionJournal.getPending().length > 0; } catch { return true; }
+  });
+  const serviceAdapter = useMemo<ServiceTransactionAdapter>(() => ({
+    getServices: () => EvoDataCore.getServices({ forceRefresh: true }),
+    apply: (serviceName, action, options) => EvoDataCore.applyServiceExperiment(serviceName, action, options),
+  }), []);
 
   const bootStep = BOOT_STEPS[bootIndex];
   const failureCase = FAILURE_CASES[failureIndex];
@@ -785,7 +779,7 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
         EvoDataCore.getTelemetry({ forceRefresh: true }),
         EvoDataCore.getServices({ forceRefresh: true }),
       ]);
-      setAgentTelemetry(toAgentLiveTelemetry(telemetrySnap));
+      setAgentTelemetry(telemetrySnap.error ? null : telemetrySnap);
       setRealServices(toAgentServices(servicesSnap));
     } finally {
       setIsRefreshingAgent(false);
@@ -801,14 +795,21 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
   }, [initialScenario, forcedMode]);
 
   useEffect(() => {
-    if (!agentConnected) return;
+    if (!agentConnected || realExperimentBusy) return;
     const timer = window.setInterval(async () => {
       const telemetrySnap = await EvoDataCore.getTelemetry();
-      const mapped = toAgentLiveTelemetry(telemetrySnap);
-      if (mapped) setAgentTelemetry(mapped);
+      if (!telemetrySnap.error) setAgentTelemetry(telemetrySnap);
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [agentConnected]);
+  }, [agentConnected, realExperimentBusy]);
+
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (realExperimentBusy || journalPending) { event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [realExperimentBusy, journalPending]);
 
   const monitorState = useMemo(() => {
     if (mode === 'BOOT') return bootStep.userView;
@@ -833,33 +834,79 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
   ]);
 
   const applyRealServiceExperiment = async () => {
-    if (!pendingRealAction || !agentConnected || !selectedProfile.realExperimentAllowed) return;
+    const requestAction = pendingRealAction;
+    const target = selectedRealService;
+    if (!requestAction || !agentConnected || !selectedProfile.realExperimentAllowed || !target || realExperimentBusy || journalPending) return;
+    const expectedState = requestAction === 'STOP' ? 'running' : 'stopped';
+    if (target.state.toLowerCase() !== expectedState) {
+      setRealExperimentError(`SERVICE_STATE_NOT_ACTIONABLE: ${target.state || 'UNKNOWN'}`);
+      return;
+    }
     setRealExperimentBusy(true);
+    setRealExperimentError(null);
+    setRealExperiment(null);
+    const clientTransactionId = createClientTransactionId('xray');
+    let beforeTelemetry: TelemetryCategorySnapshot | null = null;
+    let duringTelemetry: TelemetryCategorySnapshot | null = null;
+    let duringCaptured = false;
+    let finalSnapshot: ServicesCategorySnapshot | null = null;
+    const errors: string[] = [];
     try {
-      const beforeTelemetrySnap = await EvoDataCore.getTelemetry({ forceRefresh: true });
-      const beforeTelemetry = toAgentLiveTelemetry(beforeTelemetrySnap);
-      const response = await EvoDataCore.applyServiceExperiment(
-        selectedProfile.name,
-        pendingRealAction
-      );
-      if (!response) return;
+      beforeTelemetry = await EvoDataCore.getTelemetry({ forceRefresh: true });
+      const started = await transactionJournal.start({
+        serviceName: target.name,
+        action: requestAction,
+        owner: 'WINDOWS_XRAY',
+        leaseMs: 30_000,
+        clientTransactionId,
+        expectedInitialState: target.state,
+        expectedInitialStartMode: target.startMode,
+      }, serviceAdapter);
+      setJournalPending(true);
+      transactionJournal.markPhase(clientTransactionId, 'OBSERVING');
       await delay(1800);
-      const [afterTelemetrySnap, servicesSnap] = await Promise.all([
+      const [telemetrySnap, servicesSnap] = await Promise.all([
         EvoDataCore.getTelemetry({ forceRefresh: true }),
         EvoDataCore.getServices({ forceRefresh: true }),
       ]);
-      const afterTelemetry = toAgentLiveTelemetry(afterTelemetrySnap);
+      if (servicesSnap.error) throw new Error(servicesSnap.error);
+      duringTelemetry = telemetrySnap;
       setRealServices(toAgentServices(servicesSnap));
-      setAgentTelemetry(afterTelemetry);
-      setRealExperiment({
-        action: pendingRealAction,
-        serviceName: selectedProfile.name,
-        response,
-        beforeTelemetry,
-        afterTelemetry,
-      });
-      setPendingRealAction(null);
+      setAgentTelemetry(telemetrySnap.error ? null : telemetrySnap);
+      duringCaptured = true;
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
     } finally {
+      try {
+        const pending = transactionJournal.get(clientTransactionId);
+        if (pending) {
+          if (pending.phase === 'RESTORED') {
+            finalSnapshot = await EvoDataCore.getServices({ forceRefresh: true });
+            if (duringCaptured) setRealExperiment({
+              action: requestAction, serviceName: target.name, beforeTelemetry, duringTelemetry,
+              restoredState: pending.initialState, restoredStartMode: pending.initialStartMode,
+              verification: pending.terminalVerification || 'UNKNOWN', clientTransactionId,
+            });
+          } else {
+            const restored = await transactionJournal.restore(pending, serviceAdapter);
+            finalSnapshot = restored.snapshot;
+            if (duringCaptured) setRealExperiment({
+              action: requestAction, serviceName: target.name, beforeTelemetry, duringTelemetry,
+              restoredState: restored.record.initialState, restoredStartMode: restored.record.initialStartMode,
+              verification: restored.record.terminalVerification || 'UNKNOWN', clientTransactionId,
+            });
+          }
+        }
+      } catch (error) {
+        errors.push(`ROLLBACK: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      let pendingAfter = true;
+      try { pendingAfter = Boolean(transactionJournal.get(clientTransactionId) && transactionJournal.get(clientTransactionId)?.phase !== 'RESTORED'); }
+      catch { pendingAfter = true; }
+      setJournalPending(pendingAfter);
+      if (finalSnapshot && !finalSnapshot.error) setRealServices(toAgentServices(finalSnapshot));
+      if (errors.length) setRealExperimentError(errors.join(' · '));
+      setPendingRealAction(null);
       setRealExperimentBusy(false);
     }
   };
@@ -1388,6 +1435,7 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                 <div className="flex gap-2">
                   <button
                     type="button"
+                    disabled={realExperimentBusy}
                     onClick={() => setServiceMode('SIMULATED')}
                     className={`px-3 py-1.5 rounded-lg border text-[10px] font-black ${
                       serviceMode === 'SIMULATED'
@@ -1399,6 +1447,7 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={realExperimentBusy}
                     onClick={() => setServiceMode('REAL')}
                     className={`px-3 py-1.5 rounded-lg border text-[10px] font-black ${
                       serviceMode === 'REAL'
@@ -1413,12 +1462,12 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                 {serviceMode === 'REAL' && agentTelemetry && (
                   <div className="flex flex-wrap gap-3 text-[9px]">
                     <span className="text-zinc-400">
-                      CPU <strong className="text-white">{agentTelemetry.cpu.utilizationPercent === null ? 'UNKNOWN' : `${agentTelemetry.cpu.utilizationPercent}%`}</strong>{' '}
-                      <em className="text-zinc-600">{agentTelemetry.cpu.provenance}</em>
+                      CPU <strong className="text-white">{validPercent(agentTelemetry.cpu.totalPercent.value, agentTelemetry.cpu.totalPercent.validity)}</strong>{' '}
+                      <em className="text-zinc-600">{agentTelemetry.cpu.totalPercent.provenance}</em>
                     </span>
                     <span className="text-zinc-400">
-                      RAM <strong className="text-white">{agentTelemetry.memory.utilizationPercent}%</strong>{' '}
-                      <em className="text-zinc-600">{agentTelemetry.memory.provenance}</em>
+                      RAM <strong className="text-white">{validPercent(agentTelemetry.memory.pressurePercent.value, agentTelemetry.memory.pressurePercent.validity)}</strong>{' '}
+                      <em className="text-zinc-600">{agentTelemetry.memory.pressurePercent.provenance}</em>
                     </span>
                   </div>
                 )}
@@ -1429,12 +1478,14 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                   const realState = realServices.find(
                     (item) => item.name.toLowerCase() === service.name.toLowerCase()
                   )?.state;
+                  const normalizedRealState = realState?.toLowerCase();
                   const running =
-                    serviceMode === 'REAL' ? realState === 'Running' : simServiceRunning[service.name];
+                    serviceMode === 'REAL' ? normalizedRealState === 'running' : simServiceRunning[service.name];
                   return (
                     <button
                       key={service.name}
                       type="button"
+                      disabled={realExperimentBusy}
                       onClick={() => {
                         setSelectedServiceName(service.name);
                         setPendingRealAction(null);
@@ -1447,14 +1498,24 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                       }`}
                     >
                       <div className="text-[10px] font-black text-zinc-200 truncate">{service.displayName}</div>
-                      <div className={`text-[8px] mt-1 ${running ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {serviceMode === 'REAL' && !realState ? 'NO INFORMADO' : running ? 'RUNNING' : 'STOPPED'}
+                      <div className={`text-[8px] mt-1 ${serviceMode === 'REAL' && normalizedRealState !== 'running' && normalizedRealState !== 'stopped' ? 'text-amber-400' : running ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {serviceMode === 'REAL' ? (normalizedRealState === 'running' ? 'RUNNING' : normalizedRealState === 'stopped' ? 'STOPPED' : 'UNKNOWN') : running ? 'RUNNING' : 'STOPPED'}
                       </div>
                     </button>
                   );
                 })}
               </div>
             </div>
+
+            {serviceMode === 'REAL' && <>
+              <ServiceTransactionRecoveryPanel
+                journal={transactionJournal}
+                adapter={serviceAdapter}
+                onPendingChange={setJournalPending}
+                onReconciled={result => { if (!result.snapshot.error) setRealServices(toAgentServices(result.snapshot)); }}
+              />
+              {realExperimentError && <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/20 p-3 text-[10px] font-bold text-rose-200">{realExperimentError}</div>}
+            </>}
 
             {serviceMode === 'SIMULATED' ? (
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1492,20 +1553,20 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                     Estado real:{' '}
                     <strong className="text-white">{selectedRealService?.state || 'UNKNOWN'}</strong>
                     {' · '}Inicio: <strong className="text-white">{selectedRealService?.startMode || 'UNKNOWN'}</strong>
-                    {' · '}PID: <strong className="text-white">{selectedRealService?.processId || 0}</strong>
-                    {' · '}Working Set: <strong className="text-white">{selectedRealService?.workingSetMb || 0} MB</strong>
+                    {' · '}PID: <strong className="text-white">{selectedRealService?.processId ?? 'UNKNOWN'}</strong>
+                    {' · '}Working Set: <strong className="text-white">{selectedRealService?.workingSetMb === null || selectedRealService?.workingSetMb === undefined ? 'UNKNOWN' : `${selectedRealService.workingSetMb} MB`}</strong>
                   </div>
 
                   <button
                     type="button"
-                    disabled={!selectedRealService || realExperimentBusy}
+                    disabled={!selectedRealService || realExperimentBusy || journalPending || !/^(running|stopped)$/i.test(selectedRealService.state)}
                     onClick={() =>
-                      setPendingRealAction(selectedRealService?.state === 'Running' ? 'STOP' : 'START')
+                      setPendingRealAction(selectedRealService?.state.toLowerCase() === 'running' ? 'STOP' : 'START')
                     }
                     className="px-3 py-2 rounded-lg bg-emerald-400 text-black text-[10px] font-black disabled:opacity-40 flex items-center gap-1.5"
                   >
                     <Wrench className="w-3.5 h-3.5" />
-                    {selectedRealService?.state === 'Running' ? 'PREPARAR EXPERIMENTO STOP' : 'PREPARAR START'}
+                    {selectedRealService?.state.toLowerCase() === 'running' ? 'PREPARAR EXPERIMENTO STOP' : selectedRealService?.state.toLowerCase() === 'stopped' ? 'PREPARAR EXPERIMENTO START' : 'ESTADO REAL NO ACCIONABLE'}
                   </button>
                 </div>
 
@@ -1515,8 +1576,8 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                       CONFIRMACIÓN EXPLÍCITA // {pendingRealAction} {selectedProfile.name}
                     </div>
                     <p className="text-[9px] text-zinc-400 mt-1">
-                      EVO tomará telemetría antes/después y ejecutará únicamente una acción allowlisted.
-                      No cambia StartupType. STOP es temporal y puede afectar: {selectedProfile.loss}
+                      EVO guardará PREPARED, tomará telemetría antes y durante una ventana breve (~1,8 s), y restaurará automáticamente con el lease verificando State + StartMode.
+                      No cambia StartupType. La pérdida temporal de referencia puede incluir: {selectedProfile.loss}
                     </p>
                     <div className="mt-2 flex gap-2">
                       <button
@@ -1542,24 +1603,24 @@ export const EvoWindowsXRayLab: React.FC<EvoWindowsXRayLabProps> = ({
                   <div className="p-3 rounded-xl border border-cyan-500/30 bg-cyan-500/5">
                     <div className="flex items-center gap-2 mb-2">
                       <CheckCircle2 className="w-4 h-4 text-cyan-300" />
-                      <span className="text-[10px] font-black text-cyan-300">A/B REAL OBSERVADO</span>
+                      <span className="text-[10px] font-black text-cyan-300">MICRO-EXPERIMENTO REAL · RESTORED VERIFICADO</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-[9px]">
                       <div className="p-2 rounded bg-black/30">
-                        <div className="text-zinc-500">ANTES RAM</div>
-                        <div className="text-white font-bold">{realExperiment.beforeTelemetry?.memory.utilizationPercent ?? '—'}%</div>
+                        <div className="text-zinc-500">BEFORE · OCUPACIÓN RAM</div>
+                        <div className="text-white font-bold">{validPercent(realExperiment.beforeTelemetry?.memory.pressurePercent.value, realExperiment.beforeTelemetry?.memory.pressurePercent.validity)}</div>
                       </div>
                       <div className="p-2 rounded bg-black/30">
-                        <div className="text-zinc-500">DESPUÉS RAM</div>
-                        <div className="text-white font-bold">{realExperiment.afterTelemetry?.memory.utilizationPercent ?? '—'}%</div>
+                        <div className="text-zinc-500">DURANTE B · OCUPACIÓN RAM</div>
+                        <div className="text-white font-bold">{validPercent(realExperiment.duringTelemetry?.memory.pressurePercent.value, realExperiment.duringTelemetry?.memory.pressurePercent.validity)}</div>
                       </div>
                       <div className="p-2 rounded bg-black/30">
-                        <div className="text-zinc-500">PROCEDENCIA</div>
-                        <div className="text-emerald-300 font-bold">SYSTEM_REPORTED</div>
+                        <div className="text-zinc-500">RESTORED · CIM</div>
+                        <div className="text-emerald-300 font-bold">{realExperiment.restoredState} / {realExperiment.restoredStartMode}</div>
                       </div>
                     </div>
                     <p className="text-[9px] text-zinc-500 mt-2">
-                      Una sola muestra before/after no demuestra causalidad. EVO registra el delta observado y exige repetir la prueba para concluir.
+                      Verificación: {realExperiment.verification} · TX {realExperiment.clientTransactionId}. Una muestra BEFORE y otra DURANTE B no controlan carga ni demuestran causalidad o RAM liberada; para comparabilidad usá el experimento A/B completo de Evidencia.
                     </p>
                   </div>
                 )}

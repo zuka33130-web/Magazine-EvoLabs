@@ -75,7 +75,7 @@ export const EVO_TOOL_TARGET_MAP: Record<string, { canonicalSurface: string; leg
   'diag-atx-power-bench': { canonicalSurface: 'EVO Core // Rieles ATX 12V', legacyTarget: 'lab-core // REPAIR' },
   'diag-case-resolver': { canonicalSurface: 'Resolución de Casos Periciales', legacyTarget: 'case-resolver / diagnosticar' },
   'med-latency-calc': { canonicalSurface: 'Herramienta // Latencia RAM', legacyTarget: 'hotswap-lab // hardware' },
-  'med-frametime-analyzer': { canonicalSurface: 'Laboratorio Telemetría // Frametimes', legacyTarget: 'hotswap-lab // telemetry' },
+  'med-frametime-analyzer': { canonicalSurface: 'Tomo 01 // Analizador Estadístico de Frametimes', legacyTarget: 'frametime-analyzer-view (antes: hotswap telemetry)' },
   'med-sensors-telemetry': { canonicalSurface: 'Laboratorio Telemetría // Sensores', legacyTarget: 'hotswap-lab // telemetry' },
   'med-dpc-latency': { canonicalSurface: 'Matriz de Windows // DPC/ISR', legacyTarget: 'windows-matrix-lab // services' },
   'med-stress-stability': { canonicalSurface: 'EVO Core // Pruebas de Estrés', legacyTarget: 'lab-core // TEST' },

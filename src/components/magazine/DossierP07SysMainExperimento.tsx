@@ -29,7 +29,7 @@ export const DossierP07SysMainExperimento: React.FC = () => {
 
       {/* Narrative Lead: What SysMain Really Does */}
       <p className="text-xs text-zinc-300 font-sans-editorial leading-relaxed mb-2.5">
-        Pocos servicios generan tanto debate como <strong className="text-white">SysMain</strong> (anteriormente conocido como <em>SuperFetch</em>). ¿Qué hace realmente Windows con este servicio? <strong>Analiza tus patrones de uso y precarga en la memoria RAM libre los ejecutables y librerías que más abrís</strong>, para que cuando hagas clic inicien casi al instante. En lugar de adoptar recetas fijas de internet, entendamos cómo se comporta en cada tecnología de almacenamiento:
+        Pocos servicios generan tanto debate como <strong className="text-white">SysMain</strong> (anteriormente conocido como <em>SuperFetch</em>). ¿Qué hace realmente Windows con este servicio? <strong>participa en la administración de memoria y en la precarga de datos según el comportamiento del sistema</strong>. Su efecto depende de la versión de Windows, el patrón de uso, la memoria disponible y el almacenamiento; no se puede reducir a “precarga siempre todo”. En lugar de adoptar recetas fijas de internet, entendamos cómo se comporta en cada tecnología de almacenamiento:
       </p>
 
       {/* Technical Reality: HDD vs Modern SSD/NVMe */}
@@ -46,7 +46,7 @@ export const DossierP07SysMainExperimento: React.FC = () => {
               <span className="text-[8px] bg-amber-500/20 text-amber-300 px-1 py-0.2 rounded font-bold">SÍNDROME 100% DISCO</span>
             </div>
             <p className="text-[10px] text-zinc-300 font-sans-editorial leading-snug mb-2">
-              En un disco mecánico de platos giratorios, la precarga de cientos de megabytes tras encender la PC suele saturar el uso de disco al <strong>100% continuo durante los primeros 5 a 15 minutos</strong>.
+              En un HDD, las búsquedas mecánicas pueden hacer más visible la actividad de lectura. Pero un 100% de actividad durante 5–15 minutos no es un comportamiento fijo ni prueba que SysMain sea la causa: identificá qué proceso genera E/S y medí tiempo de respuesta, cola y actividad del disco.
             </p>
             <div className="p-1.5 bg-black/40 rounded text-[9px] text-zinc-300 border border-zinc-800">
               <span className="text-amber-400 font-bold block">CRITERIO TÉCNICO EN HDD:</span>
@@ -69,11 +69,11 @@ export const DossierP07SysMainExperimento: React.FC = () => {
               <span className="text-[8px] bg-zinc-700 text-zinc-300 px-1 py-0.2 rounded font-bold">IMPACTO IMPERCEPTIBLE</span>
             </div>
             <p className="text-[10px] text-zinc-300 font-sans-editorial leading-snug mb-2">
-              Un SSD SATA entrega ~500 MB/s y un NVMe moderno entre 3.500 y 7.000 MB/s con tiempos de acceso casi instantáneos (0.02 ms). El almacenamiento ya es sumamente veloz por naturaleza física.
+              Las velocidades secuenciales anunciadas (por ejemplo, cientos de MB/s en SATA o varios GB/s en NVMe) no describen por sí solas la latencia de cada acceso ni el rendimiento con archivos pequeños. Compará el modelo y la carga real: un SSD no vuelve irrelevante a SysMain en todos los equipos.
             </p>
             <div className="p-1.5 bg-black/40 rounded text-[9px] text-zinc-300 border border-zinc-800">
               <span className="text-yellow-400 font-bold block">CRITERIO TÉCNICO EN SSD:</span>
-              <span>El beneficio de SysMain en SSD es <strong>prácticamente imperceptible</strong> en la práctica cotidiana y su desactivación no produce mejoras milagrosas de FPS.</span>
+              <span>En SSD, el impacto puede ser pequeño, neutro o visible según la carga. No esperes una mejora de FPS por apagarlo: compará apertura de aplicaciones, actividad de disco, memoria y estabilidad antes de decidir.</span>
             </div>
           </div>
           <span className="text-[8px] text-zinc-500 pt-1 border-t border-zinc-800 mt-1 block">

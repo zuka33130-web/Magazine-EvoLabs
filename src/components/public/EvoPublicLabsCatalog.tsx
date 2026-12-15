@@ -4,9 +4,11 @@ import { CANONICAL_LABS, CANONICAL_TOMES, CanonicalPracticeLab } from '../../dat
 
 import { EvoLabEditorialCard } from './EvoLabEditorialCard';
 import { EvoTomeLabsEditorialHeader } from './EvoTomeLabsEditorialHeader';
+import { EvoStatusPill, EvoTaskStrip } from '../system/EvoPrimitives';
 
 export interface EvoPublicLabsCatalogProps {
   onOpenRegisteredLab: (labId: string) => void;
+  contextLabel?: string;
 }
 
 const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -26,7 +28,7 @@ export function filterPracticeLabs(query: string, category: string, kind: string
   });
 }
 
-export const EvoPublicLabsCatalog: React.FC<EvoPublicLabsCatalogProps> = ({ onOpenRegisteredLab }) => {
+export const EvoPublicLabsCatalog: React.FC<EvoPublicLabsCatalogProps> = ({ onOpenRegisteredLab, contextLabel = 'Portal público' }) => {
   const [savedFilters] = useState(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem('evo_practice_filters') || '{}');
@@ -63,8 +65,9 @@ export const EvoPublicLabsCatalog: React.FC<EvoPublicLabsCatalogProps> = ({ onOp
   const reset = () => { setQuery(''); setCategory('ALL'); setKind('ALL'); setStatus('ALL'); setTomo('ALL'); };
 
   return (
-    <div className="w-full text-zinc-100 font-sans-editorial space-y-6 py-6 sm:py-10">
-      <div className="space-y-3 border-b border-zinc-800 pb-6">
+    <div className="mx-auto w-full max-w-[1240px] px-4 sm:px-6 lg:px-8 text-zinc-100 font-sans-editorial space-y-6 py-6 sm:py-10">
+      <EvoTaskStrip location={`${contextLabel} / Laboratorios`} objective="Filtrá por tomo, categoría o tipo de experiencia." next="Revisá el objetivo y la evidencia antes de abrir un banco." status={<EvoStatusPill tone="blue">{availableCount} accesos implementados</EvoStatusPill>} />
+      <div className="evo-public-catalog-hero space-y-3">
         <div className="flex items-center gap-2 text-amber-400 font-mono-tech text-xs font-black uppercase tracking-widest">
           <FlaskConical className="w-5 h-5" /> PRACTICAR // LABORATORIOS EVO
         </div>
@@ -74,7 +77,7 @@ export const EvoPublicLabsCatalog: React.FC<EvoPublicLabsCatalogProps> = ({ onOp
         <p className="text-xs text-zinc-500">La disponibilidad indica que el laboratorio está implementado. Se mantienen los permisos y requisitos de acceso de cada experiencia.</p>
       </div>
 
-      <div className="space-y-4 rounded-2xl border border-zinc-800 p-4 sm:p-5">
+      <div className="evo-filter-panel space-y-4 p-4 sm:p-5">
         <label className="block space-y-2">
           <span className="text-xs font-mono-tech uppercase text-zinc-300">Buscar laboratorio, tema o tomo</span>
           <div className="relative">

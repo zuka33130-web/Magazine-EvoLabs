@@ -1,10 +1,11 @@
+import { syntheticDerivationEvidence, syntheticSampleProvenance } from './observabilityEvidenceFixture';
 /**
  * Synthetic TEST fixtures below are used solely to verify EVO DATA CORE V1 contracts,
  * normalization, caching, concurrency, Event Bus, and engine bridges — never real captures.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EOE_SCHEMA_VERSION, METRICS, type ObservabilityFrame } from '../evo-agent/src/observabilityProtocol';
+import { EOE_SCHEMA_VERSION, EOE_AGENT_VERSION, METRICS, type ObservabilityFrame } from '../evo-agent/src/observabilityProtocol';
 import type { AgentHealth, AgentLiveTelemetry, AgentServicesResponse } from '../src/components/evoLabCore/services/evoAgentClient';
 import {
   EvoDataCoreService,
@@ -40,6 +41,7 @@ function makeHealth(overrides: Partial<AgentHealth> = {}): AgentHealth {
 function makeRawMachine(nowMs: number, overrides: Record<string, any> = {}): Record<string, any> {
   return {
     agent: 'EVO_LOCAL_AGENT',
+    overallProvenance: 'SYSTEM_REPORTED',
     platform: 'win32',
     timestamp: new Date(nowMs).toISOString(),
     cpu: {
@@ -165,6 +167,8 @@ function makeTelemetry(nowMs: number, sequence = 1, overrides: Partial<Observabi
             },
           }
         : {}),
+      ...(() => { const derivationEvidence = syntheticDerivationEvidence(metricId, value!); return derivationEvidence ? { derivationEvidence } : {}; })(),
+      provenance: syntheticSampleProvenance(metricId),
       sessionId: 'AGENT-SESS-1',
       metricId,
       timestampUtc,
@@ -176,7 +180,7 @@ function makeTelemetry(nowMs: number, sequence = 1, overrides: Partial<Observabi
       captureError: null,
       lost: false,
       late: false,
-      agentVersion: '1.1.0',
+      agentVersion: EOE_AGENT_VERSION,
       schemaVersion: EOE_SCHEMA_VERSION,
     };
   });
@@ -184,7 +188,7 @@ function makeTelemetry(nowMs: number, sequence = 1, overrides: Partial<Observabi
   const frame: ObservabilityFrame = {
     sessionId: 'AGENT-SESS-1',
     schemaVersion: EOE_SCHEMA_VERSION,
-    agentVersion: '1.1.0',
+    agentVersion: EOE_AGENT_VERSION,
     sequence,
     timestampUtc,
     platform: 'win32',
@@ -284,7 +288,8 @@ test('normalization, universal data contract, genuine zero, and strict UNKNOWN w
 
   // Genuine valid zero is preserved as 0 (not coerced to UNKNOWN)
   assert.equal(snapshot.telemetry.cpu.totalPercent.value, 0);
-  assert.equal(snapshot.telemetry.cpu.totalPercent.provenance, 'MEASURED');
+  assert.equal(snapshot.telemetry.cpu.totalPercent.provenance, 'CALCULATED');
+  assert.equal(snapshot.telemetry.cpu.totalPercent.canonicalProvenance, 'DERIVED');
   assert.equal(snapshot.telemetry.cpu.totalPercent.validity, 'VALID');
 
   // No simulated data allowed in real captures
@@ -591,7 +596,52 @@ test('engineBridge integrates EvoDataCore snapshots with Baseline, Bottleneck, C
   const workloadRes = evaluateWorkloadsFromDataCore(snapshot);
   assert.ok(workloadRes.length > 0);
 
-  const integrityRes = evaluateIntegrityFromDataCore(snapshot.hardware);
+  const integrityRes = evaluateIntegrityFromDataCore(snapshot.hardware, now);
   assert.equal(integrityRes.status, 'SUCCESS');
   assert.ok(integrityRes.discrepancies.some((d) => d.status === 'VERIFIED'));
+
+  const agedIntegrity = evaluateIntegrityFromDataCore(snapshot.hardware, now + 300_001);
+  assert.equal(agedIntegrity.status, 'UNAVAILABLE');
+  assert.equal(agedIntegrity.machine, null);
+  assert.equal(agedIntegrity.integrityScore, 0);
+  assert.equal(agedIntegrity.message, 'STALE_CAPTURE');
+
+  const degradedHardware = structuredClone(snapshot.hardware!);
+  const staleField = Object.values(degradedHardware.fields).find(field => field.validity === 'VALID' && field.value !== null)!;
+  staleField.validity = 'STALE';
+  staleField.errorMessage = 'STALE_CAPTURE';
+  const staleId = staleField.id;
+  const degradedIntegrity = evaluateIntegrityFromDataCore(degradedHardware, now);
+  const staleDiscrepancy = degradedIntegrity.discrepancies.find(item => item.field === staleId)!;
+  assert.equal(staleDiscrepancy.status, 'DISCREPANCY_MARKED_UNKNOWN');
+  assert.equal(staleDiscrepancy.detectedValue, 'UNKNOWN');
+  assert.ok(!degradedIntegrity.discrepancies.some(item => item.status === 'VERIFIED' && item.field === staleId));
+});
+
+test('nested adapters/PIDs/services remain universal fields; process selection is not total and provenance distinguishes calculation', async () => {
+  const now = Date.UTC(2026, 11, 12, 12);
+  const core = new EvoDataCoreService({
+    pingAgent: async () => makeHealth(),
+    fetchMachineRaw: async () => makeRawMachine(now, {
+      network: [{ name: 'Intel Ethernet TEST', adapterType: 'Ethernet 802.3', netConnectionID: 'Ethernet', speedBps: 1_000_000_000, provenance: 'SYSTEM_REPORTED' }],
+    }),
+    fetchTelemetryStrict: async () => makeTelemetry(now, 1, { processTotalCount: 147, processSelection: 'TOP_CPU_RAM_UNION' }),
+    fetchWindowsServices: async () => makeServices(now),
+  }, undefined, () => now);
+  const snapshot = await core.getSnapshot();
+  assert.equal(snapshot.network?.adapters[0].connectionId.value, 'Ethernet');
+  assert.equal(snapshot.network?.adapters[0].linkSpeedBps.value, 1_000_000_000);
+  assert.equal(snapshot.processes?.selectedCount.value, 2);
+  assert.equal(snapshot.processes?.totalCount.value, 147);
+  assert.equal(snapshot.processes?.selectedCount.id, 'processes.selectedCount');
+  assert.equal(snapshot.telemetry?.memory.usedBytes.provenance, 'CALCULATED');
+  assert.equal(snapshot.telemetry?.agent.rssBytes.provenance, 'SYSTEM_REPORTED');
+  const allIds = new Set(core.getMonitorState().allFields.map(field => field.id));
+  assert.ok(allIds.has('network.adapters.0.connectionId'));
+  assert.ok(allIds.has('processes.101.workingSetBytes'));
+  assert.ok(allIds.has('processes.totalCount'));
+  assert.ok([...allIds].some(id => id.startsWith('services.') && id.endsWith('.state')));
+  const baseline = captureBaselineFromDataCore(snapshot);
+  assert.ok(baseline.liveReadings.every(reading => reading.status !== 'OPTIMAL'));
+  assert.ok(baseline.liveReadings.filter(reading => reading.value !== 'UNKNOWN').every(reading => reading.status === 'OBSERVED'));
 });

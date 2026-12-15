@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowRight, ArrowLeft, Sparkles, HelpCircle, Compass } from 'lucide-react';
+import { ArrowRight, ArrowLeft, Sparkles, HelpCircle, Compass, Download } from 'lucide-react';
 import { EditorialHeadline } from '../types';
 import { TOMO_01_COVER } from '../data/tomoCoversData';
+import { TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
 import { TutorTomo01TourModal } from './tutor/TutorTomo01TourModal';
 import { TutorTomo01WelcomeModal } from './tutor/TutorTomo01WelcomeModal';
 import { useTutorEvo } from './tutor/TutorEvoContext';
@@ -39,7 +40,7 @@ export const MagazineCover: React.FC<MagazineCoverProps> = ({
 
         <div className="flex items-center gap-4">
           <span className="tracking-widest uppercase text-zinc-300 hidden sm:inline text-[11px]">
-            ARQUITECTURA DE COMPUTADORAS // INVESTIGACIÓN TÉCNICA
+            HARDWARE · WINDOWS · MÉTODO A/B // EDICIÓN 2026
           </span>
 
           {onBackToWorldMap && (
@@ -67,19 +68,19 @@ export const MagazineCover: React.FC<MagazineCoverProps> = ({
               className="font-display uppercase tracking-tight leading-[0.95] max-w-[580px] flex flex-col"
               style={{ fontSize: 'clamp(34px, 4.2vw, 56px)' }}
             >
-              <span className="font-black text-white">Tu PC no</span>
-              <span className="font-extrabold text-zinc-400 text-[0.93em] tracking-wide">es lo que</span>
-              <span className="font-bold text-white text-[0.93em]">dicen los</span>
+              <span className="font-black text-white">Conocé</span>
+              <span className="font-extrabold text-zinc-400 text-[0.93em] tracking-wide">tu PC</span>
+              <span className="font-bold text-white text-[0.93em]">de cero a</span>
               <span 
                 className="font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 filter drop-shadow-[0_0_15px_rgba(245,158,11,0.22)] animate-pulse inline-block"
                 style={{ textShadow: '0 0 1px rgba(245,158,11,0.1)' }}
               >
-                FPS
+                laboratorio.
               </span>
             </h1>
 
             <p className="text-base sm:text-[18px] text-zinc-400 font-sans-editorial leading-relaxed max-w-[520px] pt-2">
-              La velocidad real se define en el silicio mucho antes de que se dibuje un fotograma.
+              Antes de optimizarla, descubrí qué máquina tenés realmente. Hardware, Windows y método A/B con evidencia local.
             </p>
           </div>
 
@@ -145,6 +146,17 @@ export const MagazineCover: React.FC<MagazineCoverProps> = ({
                 <span>📖 REVISTA EDITORIAL A4</span>
               </button>
             )}
+
+            <a
+              id="btn-descargar-pdf-portada"
+              href={TOMO01_EDITORIAL_PDF}
+              download={TOMO01_EDITORIAL_PDF_FILENAME}
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl font-mono-tech font-bold text-xs tracking-wider uppercase text-amber-300 hover:text-amber-200 border border-amber-400/40 hover:bg-amber-400/10 transition-all duration-200"
+              title="PDF editorial preflightado · 46 páginas A4 · planilla en blanco"
+            >
+              <Download className="w-4 h-4" />
+              <span>PDF A4 · 46 páginas</span>
+            </a>
           </div>
 
         </div>
@@ -157,6 +169,11 @@ export const MagazineCover: React.FC<MagazineCoverProps> = ({
               src={TOMO_01_COVER}
               alt="Portada definitiva de EVO LABS — Tomo 01: Conocé tu PC"
               referrerPolicy="no-referrer"
+              width={840}
+              height={1260}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
               className="w-full h-auto object-contain"
             />
           </div>

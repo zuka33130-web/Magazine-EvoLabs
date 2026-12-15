@@ -6,6 +6,7 @@
 export type DataOrigin = 'REAL' | 'SIMULATED' | 'USER_INPUT' | 'DERIVED' | 'NOT_AVAILABLE';
 
 export type ConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW';
+export type EvidenceAssessmentKind = 'MODEL_CONSISTENCY' | 'PHYSICAL_CONFIDENCE' | 'INPUT_QUALITY' | 'UNVERIFIED_ORIGIN';
 
 export type VerdictType = 'MEJORA' | 'EMPEORA' | 'SIN CAMBIO' | 'INCONCLUSO';
 
@@ -32,6 +33,12 @@ export interface ExperimentSample {
 
 export interface ExperimentEvidence {
   experimentId: string;
+  /** Durable journal ID when EvoOperatingProvider accepted the bridge record. */
+  workspaceExperimentId?: string;
+  /** Optional Curriculum V1 projection; COMPLETED records an artefact, never an automatic PASS. */
+  learningEvidenceId?: string;
+  learningActivityId?: string;
+  learningEvidenceStatus?: 'COMPLETED' | 'INCONCLUSIVE';
   labId: string;
   labTitle: string;
   tomeId: string;
@@ -51,6 +58,8 @@ export interface ExperimentEvidence {
   samples: ExperimentSample[];
   medianValue: number | null;
   varianceValue: number | null;
+  coefficientOfVariationPct?: number | null;
+  assessmentKind?: EvidenceAssessmentKind;
   confidence: ConfidenceLevel;
   confidenceRationale: string;
   interpretation: string;

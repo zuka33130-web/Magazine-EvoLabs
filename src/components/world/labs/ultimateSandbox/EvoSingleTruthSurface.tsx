@@ -33,6 +33,18 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { EvoThermalHistoryModal } from './EvoThermalHistoryModal';
+import { EvoDataCore } from '../../../../evoDataCore';
+import { MachineAdapter } from '../../../evoLabCore/services/machineAdapter';
+import { classifyEvoCaptureError } from '../../../evoLabCore/services/evoAgentClient';
+import { hasAgentPhysicalIdentity } from '../../../../evoLab/physicalIdentity';
+import {
+  EVO_HARDWARE_PASSPORT_UPDATED_EVENT,
+  loadPreferredHardwarePassport,
+  sanitizeHardwarePassport,
+  saveImportedHardwareRecord,
+} from '../../../../services/hardwareRecordStorage';
+import type { UserHardwarePassport } from '../../../../types';
+import { hashReportPayload, sha256HexUtf8 } from '../../../../services/reportIntegrity';
 
 // ============================================================================
 // EPISTEMOLOGICAL CLASSIFICATION (EPISTEMIC PROVENANCE SYSTEM)
@@ -42,7 +54,7 @@ import { EvoThermalHistoryModal } from './EvoThermalHistoryModal';
 // ESTIMATED: Proyección analítica basada en modelos empíricos de silicio y cuellos de botella reales.
 // SIMULATED: Simulación hipotética de componentes que NO están físicamente en la máquina (Sandbox cruzado).
 // Epistemic Provenance tags
-export type EpistemicProvenance = 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'SYSTEM_REPORTED' | 'UNKNOWN';
+export type EpistemicProvenance = 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'SYSTEM_REPORTED' | 'USER_ENTERED' | 'CALCULATED' | 'UNKNOWN';
 
 export interface TelemetryMetric<T> {
   value: T;
@@ -50,6 +62,7 @@ export interface TelemetryMetric<T> {
   source: string;
   timestamp?: string;
   unit?: string;
+  theoreticalGBps?: number | null;
 }
 
 // ============================================================================
@@ -58,41 +71,41 @@ export interface TelemetryMetric<T> {
 export interface StructuredSystemTelemetry {
   cpu: {
     model: string;
-    cores: number;
-    threads: number;
-    pCores: number;
-    eCores: number;
-    baseClockGhz: number;
-    boostClockGhz: number;
-    tjMaxC: number;
-    currentTempC: TelemetryMetric<number>;
+    cores: number | null;
+    threads: number | null;
+    pCores: number | null;
+    eCores: number | null;
+    baseClockGhz: number | null;
+    boostClockGhz: number | null;
+    tjMaxC: number | null;
+    currentTempC: TelemetryMetric<number | null>;
     provenance: EpistemicProvenance;
   };
   memory: {
-    totalGb: number;
-    spdSpeedMts: number;          // Velocidad SPD Nominal (ej. 5600 MT/s)
-    configuredSpeedMts: number;   // Velocidad Efectiva Configurada (ej. 5600 MT/s JEDEC/XMP)
-    channels: number;             // Cantidad de canales físicos (ej. 2 = Dual Channel)
-    busWidthBits: number;         // Ancho de bus total (ej. 64 / 128 bit)
-    effectiveBandwidthGbps: TelemetryMetric<number>; // Medido empíricamente o computado formalmente
+    totalGb: number | null;
+    spdSpeedMts: number | null;          // Velocidad SPD Nominal (ej. 5600 MT/s)
+    configuredSpeedMts: number | null;   // Velocidad Efectiva Configurada (ej. 5600 MT/s JEDEC/XMP)
+    channels: number | null;             // Cantidad de canales físicos (ej. 2 = Dual Channel)
+    busWidthBits: number | null;         // Ancho de bus total (ej. 64 / 128 bit)
+    effectiveBandwidthGbps: TelemetryMetric<number | null>; // Medido empíricamente o computado formalmente
     moduleType: string;
     provenance: EpistemicProvenance;
   };
   gpu: {
     model: string;
-    vramDedicatedGb: number;
-    vramSharedGb: number;
+    vramDedicatedGb: number | null;
+    vramSharedGb: number | null;
     driverVersion: string;
-    temperatureC: TelemetryMetric<number>;
+    temperatureC: TelemetryMetric<number | null>;
     provenance: EpistemicProvenance;
   };
   kernel: {
-    isrLatencyMs: TelemetryMetric<number>;     // Pico de interrupción ISR real
-    dpcLatencyMs: TelemetryMetric<number>;     // Pico de ejecución DPC real
+    isrLatencyMs: TelemetryMetric<number | null>;     // Pico de interrupción ISR real
+    dpcLatencyMs: TelemetryMetric<number | null>;     // Pico de ejecución DPC real
     culpritDriver: string;                     // Driver con mayor tiempo de atención (dxgkrnl, ntoskrnl, etc.)
-    interruptRatePerSec: number;
-    dpcRatePerSec: number;
-    timerResolutionMs: number;                 // 0.500 ms (optimizado) vs 15.625 ms (stock)
+    interruptRatePerSec: number | null;
+    dpcRatePerSec: number | null;
+    timerResolutionMs: number | null;                 // Sólo lectura real; las políticas simuladas no lo completan
     provenance: EpistemicProvenance;
   };
   overallProvenance: EpistemicProvenance;
@@ -102,13 +115,14 @@ export interface StructuredSystemTelemetry {
 // Interfaz para compatibilidad con código existente
 export interface SystemTelemetry {
   CPU: string;
-  Cores: number;
-  Threads: number;
+  Cores: number | null;
+  Threads: number | null;
   GPU: string;
-  VRAM_GB: number;
-  RAM_GB: number;
-  RAM_Speed: number;           // Velocidad Efectiva
-  RAM_Spd_Speed?: number;       // Velocidad SPD Nominal
+  VRAM_GB: number | null;
+  RAM_GB: number | null;
+  RAM_Speed: number | null;           // Velocidad configurada reportada
+  RAM_Spd_Speed?: number | null;      // Velocidad SPD nominal
+  RAM_Channels?: number | null;
   provenance?: EpistemicProvenance;
 }
 
@@ -160,10 +174,10 @@ export interface HardwareComponentOption {
 }
 
 // ============================================================================
-// EMPIRICAL BENCHMARKS (DATOS MEDIDOS EN HARDWARE FÍSICO REAL)
-// Hardware de prueba: Intel Core i3-1220P (2P+8E), Intel UHD Graphics 64EU, 16GB DDR5 5600 MT/s Dual Channel
-// Los valores "tweaked" provienen de pruebas reales con fijación de afinidad a P-Cores,
-// resolución multimedia 0.500 ms y plan de Máximo Rendimiento. NO se usan multiplicadores abstractos.
+// FIXED REFERENCE SCENARIOS [ESTIMATED]
+// Referencia declarativa: i3-1220P / Intel UHD / 16 GB DDR5-5600 Dual Channel.
+// No son una captura del host ni un dataset crudo firmado. Las filas "tweaked" modelan
+// políticas hipotéticas; no acreditan afinidad, timer, voltaje ni estabilidad aplicada.
 // ============================================================================
 export const INDIVIDUAL_GAMES: GameBenchmark[] = [
   {
@@ -191,9 +205,9 @@ export const INDIVIDUAL_GAMES: GameBenchmark[] = [
       avgFps: 165,
       low1PctFps: 88,
       tempC: 66,
-      bottleneckEs: 'Afinidad P-Core fijada. Fluidez de fotogramas estabilizada en 0.500ms',
-      bottleneckEn: 'P-Core affinity pinned. Frametime variance stabilized at 0.500ms',
-      bottleneckPt: 'Afinidade P-Core fixada. Variância de frametime estabilizada em 0.500ms',
+      bottleneckEs: 'Escenario que modela afinidad P-Core y solicitud de timer; 0.500 ms y estabilidad no verificados en el host',
+      bottleneckEn: 'Scenario modeling P-Core affinity and timer request; 0.500 ms and stability not verified on the host',
+      bottleneckPt: 'Cenário que modela afinidade P-Core e timer; 0.500 ms e estabilidade não verificados no host',
       provenance: 'ESTIMATED',
     },
   },
@@ -222,9 +236,9 @@ export const INDIVIDUAL_GAMES: GameBenchmark[] = [
       avgFps: 72,
       low1PctFps: 36,
       tempC: 81,
-      bottleneckEs: 'Búfer de cola estabilizado. Límite físico en 64 EUs de la iGPU',
-      bottleneckEn: 'Queue buffer stabilized. Physical ceiling at 64 EUs of iGPU',
-      bottleneckPt: 'Buffer estabilizado. Teto físico em 64 EUs da iGPU',
+      bottleneckEs: 'Hipótesis de menor contención de cola en la referencia UHD; frametimes del host no capturados',
+      bottleneckEn: 'Hypothesis of lower queue contention on the UHD reference; host frametimes not captured',
+      bottleneckPt: 'Hipótese de menor contenção de fila na referência UHD; frametimes do host não capturados',
       provenance: 'ESTIMATED',
     },
   },
@@ -253,9 +267,9 @@ export const INDIVIDUAL_GAMES: GameBenchmark[] = [
       avgFps: 124,
       low1PctFps: 65,
       tempC: 71,
-      bottleneckEs: 'Plan de energía bloqueado. Texturas dinámicas fluyen sin micro-tirones',
-      bottleneckEn: 'Power scheme locked. Streaming textures flow without micro-stutter',
-      bottleneckPt: 'Esquema de energia travado. Texturas fluem sem micro-travamentos',
+      bottleneckEs: 'Plan de energía modelado; ausencia de micro-tirones no verificada con PresentMon',
+      bottleneckEn: 'Modeled power scheme; absence of micro-stutter not verified with PresentMon',
+      bottleneckPt: 'Esquema de energia modelado; ausência de micro-travamentos não verificada com PresentMon',
       provenance: 'ESTIMATED',
     },
   },
@@ -284,9 +298,9 @@ export const INDIVIDUAL_GAMES: GameBenchmark[] = [
       avgFps: 60,
       low1PctFps: 31,
       tempC: 79,
-      bottleneckEs: 'Relojes de CPU fijados; latencia de entrada reducida a 16.6ms',
-      bottleneckEn: 'CPU clocks fixed; frame-time latency capped at 16.6ms',
-      bottleneckPt: 'Clocks de CPU travados; latência de entrada reduzida a 16.6ms',
+      bottleneckEs: 'Política de reloj modelada; 16,6 ms es frametime de 60 FPS, no latencia de entrada medida',
+      bottleneckEn: 'Modeled clock policy; 16.6 ms is a 60 FPS frame interval, not measured input latency',
+      bottleneckPt: 'Política de clock modelada; 16,6 ms é intervalo de 60 FPS, não latência de entrada medida',
       provenance: 'ESTIMATED',
     },
   },
@@ -315,9 +329,9 @@ export const INDIVIDUAL_GAMES: GameBenchmark[] = [
       avgFps: 156,
       low1PctFps: 98,
       tempC: 60,
-      bottleneckEs: 'Prioridad de hilo en tiempo real; generación de chunks instantánea',
-      bottleneckEn: 'Real-time thread priority; instant chunk generation',
-      bottleneckPt: 'Prioridade de thread em tempo real; geração instantânea de chunks',
+      bottleneckEs: 'Escenario de prioridad modelado; tiempos de generación de chunks no capturados',
+      bottleneckEn: 'Modeled priority scenario; chunk generation times not captured',
+      bottleneckPt: 'Cenário de prioridade modelado; tempos de geração de chunks não capturados',
       provenance: 'ESTIMATED',
     },
   },
@@ -346,9 +360,9 @@ export const INDIVIDUAL_GAMES: GameBenchmark[] = [
       avgFps: 67,
       low1PctFps: 38,
       tempC: 78,
-      bottleneckEs: 'Descriptores de memoria optimizados para streaming de mundo abierto',
-      bottleneckEn: 'Memory descriptors optimized for open-world asset streaming',
-      bottleneckPt: 'Descritores de memória otimizados para streaming de mundo aberto',
+      bottleneckEs: 'Hipótesis de menor contención de streaming; descriptores del juego no modificados ni medidos',
+      bottleneckEn: 'Hypothesis of lower streaming contention; game descriptors neither modified nor measured',
+      bottleneckPt: 'Hipótese de menor contenção de streaming; descritores do jogo não modificados nem medidos',
       provenance: 'ESTIMATED',
     },
   },
@@ -390,72 +404,74 @@ export const SANDBOX_OPTIONS: Record<string, HardwareComponentOption[]> = {
 // ============================================================================
 export const DEFAULT_EMPIRICAL_SNAPSHOT: StructuredSystemTelemetry = {
   cpu: {
-    model: "UNKNOWN",
-    cores: 0,
-    threads: 0,
-    pCores: 0,
-    eCores: 0,
-    baseClockGhz: 0,
-    boostClockGhz: 0,
-    tjMaxC: 100,
-    currentTempC: {
-      value: 0,
-      provenance: 'UNKNOWN',
-      source: 'Sin telemetría de temperatura',
-      unit: '°C'
-    },
-    provenance: 'UNKNOWN'
+    model: 'UNKNOWN', cores: null, threads: null, pCores: null, eCores: null,
+    baseClockGhz: null, boostClockGhz: null, tjMaxC: null,
+    currentTempC: { value: null, provenance: 'UNKNOWN', source: 'Sin telemetría de temperatura', unit: '°C' },
+    provenance: 'UNKNOWN',
   },
   memory: {
-    totalGb: 0,
-    spdSpeedMts: 0,
-    configuredSpeedMts: 0,
-    channels: 0,
-    busWidthBits: 0,
-    effectiveBandwidthGbps: {
-      value: 0,
-      provenance: 'UNKNOWN',
-      source: 'Sin medición de ancho de banda',
-      unit: 'GB/s'
-    },
-    moduleType: 'UNKNOWN',
-    provenance: 'UNKNOWN'
+    totalGb: null, spdSpeedMts: null, configuredSpeedMts: null, channels: null, busWidthBits: null,
+    effectiveBandwidthGbps: { value: null, theoreticalGBps: null, provenance: 'UNKNOWN', source: 'Sin canales/MT/s; ancho efectivo no medido', unit: 'GB/s' },
+    moduleType: 'UNKNOWN', provenance: 'UNKNOWN',
   },
   gpu: {
-    model: "UNKNOWN",
-    vramDedicatedGb: 0,
-    vramSharedGb: 0,
-    driverVersion: "UNKNOWN",
-    temperatureC: {
-      value: 0,
-      provenance: 'UNKNOWN',
-      source: 'Sin sensor de GPU',
-      unit: '°C'
-    },
-    provenance: 'UNKNOWN'
+    model: 'UNKNOWN', vramDedicatedGb: null, vramSharedGb: null, driverVersion: 'UNKNOWN',
+    temperatureC: { value: null, provenance: 'UNKNOWN', source: 'Sin sensor de GPU', unit: '°C' },
+    provenance: 'UNKNOWN',
   },
   kernel: {
-    isrLatencyMs: {
-      value: 0,
-      provenance: 'UNKNOWN',
-      source: 'Sin monitor ETW activo',
-      unit: 'ms'
-    },
-    dpcLatencyMs: {
-      value: 0,
-      provenance: 'UNKNOWN',
-      source: 'Sin monitor ETW activo',
-      unit: 'ms'
-    },
-    culpritDriver: "UNKNOWN",
-    interruptRatePerSec: 0,
-    dpcRatePerSec: 0,
-    timerResolutionMs: 15.625,
-    provenance: 'UNKNOWN'
+    isrLatencyMs: { value: null, provenance: 'UNKNOWN', source: 'Sin monitor ETW activo', unit: 'ms' },
+    dpcLatencyMs: { value: null, provenance: 'UNKNOWN', source: 'Sin monitor ETW activo', unit: 'ms' },
+    culpritDriver: 'UNKNOWN', interruptRatePerSec: null, dpcRatePerSec: null, timerResolutionMs: null,
+    provenance: 'UNKNOWN',
   },
   overallProvenance: 'UNKNOWN',
-  ingestedAt: new Date().toISOString()
+  ingestedAt: '',
 };
+
+function positiveOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Maps a guarded PHYSICAL passport or an explicit USER_RECORD without promotion. */
+export function snapshotFromHardwarePassport(input: UserHardwarePassport | null | undefined): StructuredSystemTelemetry {
+  if (!input) return DEFAULT_EMPIRICAL_SNAPSHOT;
+  const physical = input.recordOrigin === 'PHYSICAL_AGENT' && input.isVerified === true;
+  const record = sanitizeHardwarePassport(input, physical ? 'PHYSICAL_AGENT' : 'USER_RECORD');
+  if (!record) return DEFAULT_EMPIRICAL_SNAPSHOT;
+  const reported: EpistemicProvenance = physical ? 'SYSTEM_REPORTED' : 'USER_ENTERED';
+  const cpuProv = record.cpuModel ? reported : 'UNKNOWN';
+  const gpuProv = record.gpuModel ? reported : 'UNKNOWN';
+  const ramGb = record.ramTotalGB ?? record.ramCapacityGb ?? record.ramSizeGb ?? null;
+  const configured = record.ramConfiguredClockMhz ?? record.ramSpeedMhz ?? null;
+  const channels = record.ramChannels ?? null;
+  const theoreticalGBps = configured !== null && channels !== null ? +((configured * 8 * channels) / 1000).toFixed(1) : null;
+  return {
+    cpu: {
+      model: record.cpuModel ?? 'UNKNOWN', cores: positiveOrNull(record.cores), threads: positiveOrNull(record.threads ?? record.logicalProcessors),
+      pCores: null, eCores: null, baseClockGhz: null, boostClockGhz: null, tjMaxC: null,
+      currentTempC: { value: null, provenance: 'UNKNOWN', source: 'El pasaporte de inventario no incluye sensor térmico', unit: '°C' },
+      provenance: cpuProv,
+    },
+    memory: {
+      totalGb: ramGb, spdSpeedMts: record.ramSpdSpeedMhz ?? null, configuredSpeedMts: configured,
+      channels, busWidthBits: channels !== null ? channels * 64 : null,
+      effectiveBandwidthGbps: {
+        value: null, theoreticalGBps, provenance: 'UNKNOWN',
+        source: theoreticalGBps !== null ? `Ancho PHY teórico ${theoreticalGBps} GB/s; efectivo no medido` : 'Canales/MT/s UNKNOWN; efectivo no medido', unit: 'GB/s',
+      },
+      moduleType: record.ramType ?? 'UNKNOWN', provenance: ramGb !== null || configured !== null ? reported : 'UNKNOWN',
+    },
+    gpu: {
+      model: record.gpuModel ?? 'UNKNOWN', vramDedicatedGb: record.gpuVramGB ?? record.vramGb ?? null, vramSharedGb: null,
+      driverVersion: 'UNKNOWN', temperatureC: { value: null, provenance: 'UNKNOWN', source: 'El pasaporte no incluye sensor GPU', unit: '°C' },
+      provenance: gpuProv,
+    },
+    kernel: DEFAULT_EMPIRICAL_SNAPSHOT.kernel,
+    overallProvenance: cpuProv !== 'UNKNOWN' || gpuProv !== 'UNKNOWN' || ramGb !== null ? reported : 'UNKNOWN',
+    ingestedAt: new Date().toISOString(),
+  };
+}
 
 export const translations = {
   es: {
@@ -464,26 +480,26 @@ export const translations = {
     dpcModule: "Kernel DPC & ISR",
     hardwareModule: "Bus DDR5 & VRAM",
     remediationModule: "User Mode Tweaks",
-    instructionsModule: "Manual Pericial",
+    instructionsModule: "Manual Técnico",
     sandboxModule: "Banco Cruzado",
-    statusOpt: "TELEMETRÍA EN VIVO ACTIVA // MEDIDO DIRECTAMENTE EN SILICIO",
-    statusAct: "ESTADO: AUDITORÍA EMPÍRICA EN VIVO",
+    statusOpt: "BANCO DE REFERENCIA + REGISTRO NULLABLE // SIN CAPTURA AUTOMÁTICA",
+    statusAct: "ESTADO: ESCENARIO DE REFERENCIA / REGISTRO LOCAL",
     selectGameTitle: "Auditoría Aislada de Silicio",
-    workshopLabel: "Sello de Certificación de Taller:",
+    workshopLabel: "Etiqueta de taller / autor (USER_ENTERED, no certifica):",
     workshopPlaceholder: "Ej. EvoTech Enterprise Labs",
-    optimizeBtn: "⚡ APLICAR POLÍTICAS DE KERNEL (USER MODE)",
-    restoreBtn: "↺ RESTAURAR CONFIGURACIÓN DE FÁBRICA",
-    zipBtn: "📦 EXPORTAR TWEAKS (.ZIP)",
-    pdfBtn: "📄 GENERAR DOSSIER EJECUTIVO",
+    optimizeBtn: "SIMULAR POLÍTICAS USER MODE (SIN MODIFICAR WINDOWS)",
+    restoreBtn: "↺ VOLVER AL ESCENARIO BASE (SÓLO UI)",
+    zipBtn: "📦 CHECKLIST + USER_RECORD (.ZIP)",
+    pdfBtn: "📄 EXPORTAR INFORME DESCRIPTIVO (.TXT)",
     globalPercentile: "Índice Global de Elite:",
-    verdictTitle: "Dictamen Pericial EVOMaX de Precisión",
+    verdictTitle: "Lectura técnica del escenario EVO (no pericial)",
     searchPlaceholder: "Buscar título, componente o registro del Kernel en vivo... (Ctrl + K)",
     deepDiveBtn: "🛠️ Laboratorio Completo",
     thermalModalBtn: "🔥 Historial Térmico",
-    sandboxTitle: "Banco de Pruebas Virtual con Puente de Telemetría Real",
-    sandboxDesc: "Hardware real medido (Intel i3-1220P, 16GB DDR5 @ 5600MT/s). Simula componentes para evaluar impacto antes de invertir en piezas físicas.",
+    sandboxTitle: "Banco Cruzado de Referencia + Registro de Hardware",
+    sandboxDesc: "Referencia fija ESTIMATED i3-1220P / UHD / DDR5-5600 y proyecciones SIMULATED. El registro activo no sustituye esta bancada ni aporta FPS del host.",
     sandboxChartTitle: "Comparativa Gráfica de Silicio por Título",
-    sandboxChartSubtitle: "Impacto del silicio seleccionado vs. Hardware real detectado (i3-1220P + iGPU UHD)",
+    sandboxChartSubtitle: "Silicio proyectado vs. referencia fija i3-1220P + UHD [ESTIMATED / SIMULATED]",
     barBaseLabel: "Hardware Base de Referencia (iGPU) [REFERENCE]",
     barSimulatedLabel: "Simulación Proyectada [SIMULATED]",
     barLow1PctLabel: "1% Low Proyectado",
@@ -505,24 +521,24 @@ export const translations = {
     remediationModule: "User Mode Tweaks",
     instructionsModule: "Expert Manual",
     sandboxModule: "Cross Sandbox",
-    statusOpt: "LIVE TELEMETRY ACTIVE // DIRECTLY MEASURED ON SILICON",
-    statusAct: "STATUS: LIVE EMPIRICAL AUDIT",
+    statusOpt: "REFERENCE BENCH + NULLABLE RECORD // NO AUTOMATIC CAPTURE",
+    statusAct: "STATUS: REFERENCE SCENARIO / LOCAL RECORD",
     selectGameTitle: "Isolated Silicon Audit",
-    workshopLabel: "Workshop Certification Seal:",
+    workshopLabel: "Workshop / author label (USER_ENTERED, non-certifying):",
     workshopPlaceholder: "E.g. EvoTech Enterprise Labs",
-    optimizeBtn: "⚡ APPLY KERNEL POLICIES (USER MODE)",
-    restoreBtn: "↺ RESTORE BASE CONFIG",
-    zipBtn: "📦 EXPORT TWEAKS (.ZIP)",
-    pdfBtn: "📄 GENERATE EXECUTIVE DOSSIER",
+    optimizeBtn: "SIMULATE USER MODE POLICIES (NO OS CHANGES)",
+    restoreBtn: "↺ RESET VIRTUAL SCENARIO",
+    zipBtn: "📦 CHECKLIST + USER_RECORD (.ZIP)",
+    pdfBtn: "📄 EXPORT DESCRIPTIVE REPORT (.TXT)",
     globalPercentile: "Global Elite Index:",
-    verdictTitle: "EVOMaX Precision Expert Verdict",
+    verdictTitle: "EVO scenario technical reading (non-expert report)",
     searchPlaceholder: "Search title, component or kernel register live... (Ctrl + K)",
     deepDiveBtn: "🛠️ Full Lab",
     thermalModalBtn: "🔥 Thermal History",
-    sandboxTitle: "Virtual Hardware Sandbox with Live Telemetry Bridge",
-    sandboxDesc: "Real hardware measured (Intel i3-1220P, 16GB DDR5 @ 5600MT/s). Simulate components to test impact before investing.",
+    sandboxTitle: "Reference Cross-Sandbox + Hardware Record",
+    sandboxDesc: "Fixed ESTIMATED i3-1220P / UHD / DDR5-5600 reference and SIMULATED projections. The active record does not replace this bench or provide host FPS.",
     sandboxChartTitle: "Comparative Silicon Performance by Title",
-    sandboxChartSubtitle: "Selected silicon impact vs. Real detected hardware (i3-1220P + UHD iGPU)",
+    sandboxChartSubtitle: "Projected silicon vs. fixed i3-1220P + UHD reference [ESTIMATED / SIMULATED]",
     barBaseLabel: "Base Reference Hardware (iGPU) [REFERENCE]",
     barSimulatedLabel: "Projected Simulation [SIMULATED]",
     barLow1PctLabel: "Projected 1% Low",
@@ -542,26 +558,26 @@ export const translations = {
     dpcModule: "Kernel DPC & ISR",
     hardwareModule: "Barramento DDR5 & VRAM",
     remediationModule: "User Mode Tweaks",
-    instructionsModule: "Manual Pericial",
+    instructionsModule: "Manual Técnico",
     sandboxModule: "Banco Cruzado",
-    statusOpt: "TELEMETRIA ATIVA // MEDIDO DIRETAMENTE NO SILÍCIO",
-    statusAct: "STATUS: AUDITORIA EMPÍRICA AO VIVO",
+    statusOpt: "BANCO DE REFERÊNCIA + REGISTRO NULLABLE // SEM CAPTURA AUTOMÁTICA",
+    statusAct: "STATUS: CENÁRIO DE REFERÊNCIA / REGISTRO LOCAL",
     selectGameTitle: "Auditoria Isolada de Silício",
-    workshopLabel: "Selo de Certificação da Oficina:",
+    workshopLabel: "Etiqueta de oficina / autor (USER_ENTERED, não certifica):",
     workshopPlaceholder: "Ex. EvoTech Enterprise Labs",
-    optimizeBtn: "⚡ APLICAR POLÍTICAS DE KERNEL (USER MODE)",
-    restoreBtn: "↺ RESTAURAR CONFIGURAÇÃO BASE",
-    zipBtn: "📦 EXPORTAR TWEAKS (.ZIP)",
-    pdfBtn: "📄 GERAR DOSSIÊ EXECUTIVO",
+    optimizeBtn: "SIMULAR POLÍTICAS USER MODE (SEM ALTERAR O WINDOWS)",
+    restoreBtn: "↺ VOLTAR AO CENÁRIO BASE (SÓ UI)",
+    zipBtn: "📦 CHECKLIST + USER_RECORD (.ZIP)",
+    pdfBtn: "📄 EXPORTAR RELATÓRIO DESCRITIVO (.TXT)",
     globalPercentile: "Índice Global de Elite:",
-    verdictTitle: "Parecer Pericial EVOMaX de Precisão",
+    verdictTitle: "Leitura técnica do cenário EVO (não pericial)",
     searchPlaceholder: "Pesquisar título, componente ou registro ao vivo... (Ctrl + K)",
     deepDiveBtn: "🛠️ Laboratório Completo",
     thermalModalBtn: "🔥 Histórico Térmico",
-    sandboxTitle: "Banco de Testes Virtual com Ponte de Telemetria Real",
-    sandboxDesc: "Hardware real medido (Intel i3-1220P, 16GB DDR5 @ 5600MT/s). Simule componentes para testar o impacto antes de investir.",
+    sandboxTitle: "Banco Cruzado de Referência + Registro de Hardware",
+    sandboxDesc: "Referência fixa ESTIMATED i3-1220P / UHD / DDR5-5600 e projeções SIMULATED. O registro ativo não substitui esta bancada nem fornece FPS do host.",
     sandboxChartTitle: "Comparativo Gráfico de Silício por Título",
-    sandboxChartSubtitle: "Impacto dos componentes selecionados vs. Hardware real detectado (i3-1220P + iGPU UHD)",
+    sandboxChartSubtitle: "Silício projetado vs. referência fixa i3-1220P + UHD [ESTIMATED / SIMULATED]",
     barBaseLabel: "Hardware Base de Referência (iGPU) [REFERENCE]",
     barSimulatedLabel: "Simulação Projetada [SIMULATED]",
     barLow1PctLabel: "1% Low Projetado",
@@ -579,8 +595,129 @@ export const translations = {
 
 export const evoTranslations = translations;
 
+export function formatNullableMetric(value: number | null | undefined, unit = '', digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'UNKNOWN';
+  const rounded = Number(value.toFixed(digits));
+  return `${rounded}${unit ? ` ${unit}` : ''}`;
+}
+
+function singleLine(value: unknown): string {
+  const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.slice(0, 240) || 'UNKNOWN';
+}
+
+export interface SingleTruthExportPayload {
+  schemaVersion: 'EVO_SINGLE_TRUTH_RECORD_V1';
+  generatedAtUtc: string;
+  workshopLabel: { value: string; provenance: 'USER_ENTERED' };
+  activeRecord: StructuredSystemTelemetry;
+  referenceBenchmark: { id: string; name: string; provenance: 'ESTIMATED'; source: string };
+  sandboxSelection: { cpuId: string; gpuId: string; ramId: string; coolingId: string };
+  simulatedPoliciesSelected: boolean;
+  projection: {
+    avgFps: number; low1PctFps: number; temperatureC: number; componentPowerSumW: number;
+    bottleneckHypothesis: string; provenance: EpistemicProvenance;
+  };
+  safety: {
+    operatingSystemModified: false; executableScriptsIncluded: false; certificationIssued: false;
+    psuSizingVerified: false; effectiveMemoryBandwidthMeasured: false;
+  };
+  limitations: string[];
+}
+
+export function buildSingleTruthExportPayload(input: {
+  generatedAtUtc: string;
+  workshopName: string;
+  snapshot: StructuredSystemTelemetry;
+  game: GameBenchmark;
+  selection: { cpuId: string; gpuId: string; ramId: string; coolingId: string };
+  simulatedPoliciesSelected: boolean;
+  simulation: SingleTruthExportPayload['projection'];
+}): SingleTruthExportPayload {
+  return {
+    schemaVersion: 'EVO_SINGLE_TRUTH_RECORD_V1',
+    generatedAtUtc: input.generatedAtUtc,
+    workshopLabel: { value: singleLine(input.workshopName), provenance: 'USER_ENTERED' },
+    activeRecord: JSON.parse(JSON.stringify(input.snapshot)) as StructuredSystemTelemetry,
+    referenceBenchmark: {
+      id: input.game.id, name: input.game.name, provenance: 'ESTIMATED',
+      source: 'Escenario fijo de referencia i3-1220P / Intel UHD / DDR5-5600; no es captura del host',
+    },
+    sandboxSelection: { ...input.selection },
+    simulatedPoliciesSelected: input.simulatedPoliciesSelected,
+    projection: { ...input.simulation, bottleneckHypothesis: singleLine(input.simulation.bottleneckHypothesis) },
+    safety: {
+      operatingSystemModified: false, executableScriptsIncluded: false, certificationIssued: false,
+      psuSizingVerified: false, effectiveMemoryBandwidthMeasured: false,
+    },
+    limitations: [
+      'Los FPS, 1% low, temperatura y suma de vatios del Sandbox son proyecciones; no telemetría PresentMon/sensores del host.',
+      'La coincidencia de selectores con un registro no convierte una proyección en MEASURED.',
+      'La suma de potencias nominales de catálogo no dimensiona PSU ni acredita picos/transitorios.',
+      'Las políticas seleccionadas sólo cambian el escenario React; no ejecutan afinidad, timer, registro, voltaje ni powercfg.',
+      'Este archivo es un registro técnico descriptivo, no un peritaje ni un certificado de taller.',
+    ],
+  };
+}
+
+export function serializeSingleTruthRecord(payload: SingleTruthExportPayload): string {
+  const s = payload.activeRecord;
+  const phy = s.memory.effectiveBandwidthGbps.theoreticalGBps;
+  const lines = [
+    '=== EVO SINGLE TRUTH RECORD · NO PERICIAL ===',
+    `Schema: ${payload.schemaVersion}`,
+    `UTC: ${payload.generatedAtUtc}`,
+    `SHA-256 payload JSON canónico: ${hashReportPayload(payload)}`,
+    `Etiqueta de taller (USER_ENTERED, no certifica): ${payload.workshopLabel.value}`,
+    '',
+    '[REGISTRO ACTIVO · NULLABLE]',
+    `CPU: ${singleLine(s.cpu.model)} [${s.cpu.provenance}] · cores ${formatNullableMetric(s.cpu.cores)} · threads ${formatNullableMetric(s.cpu.threads)}`,
+    `GPU: ${singleLine(s.gpu.model)} [${s.gpu.provenance}] · VRAM dedicada ${formatNullableMetric(s.gpu.vramDedicatedGb, 'GB')} · compartida ${formatNullableMetric(s.gpu.vramSharedGb, 'GB')}`,
+    `RAM: ${formatNullableMetric(s.memory.totalGb, 'GB')} · tipo ${singleLine(s.memory.moduleType)} · canales ${formatNullableMetric(s.memory.channels)} [${s.memory.provenance}]`,
+    `RAM configurada ${formatNullableMetric(s.memory.configuredSpeedMts, 'MT/s')} · SPD ${formatNullableMetric(s.memory.spdSpeedMts, 'MT/s')}`,
+    `Ancho PHY teórico: ${formatNullableMetric(phy, 'GB/s')} [${phy === null || phy === undefined ? 'UNKNOWN' : 'CALCULATED'}] · ancho efectivo: ${formatNullableMetric(s.memory.effectiveBandwidthGbps.value, 'GB/s')} [${s.memory.effectiveBandwidthGbps.provenance}]`,
+    `Temperatura CPU ${formatNullableMetric(s.cpu.currentTempC.value, '°C')} [${s.cpu.currentTempC.provenance}] · GPU ${formatNullableMetric(s.gpu.temperatureC.value, '°C')} [${s.gpu.temperatureC.provenance}]`,
+    `Kernel ISR ${formatNullableMetric(s.kernel.isrLatencyMs.value, 'ms')} · DPC ${formatNullableMetric(s.kernel.dpcLatencyMs.value, 'ms')} · timer ${formatNullableMetric(s.kernel.timerResolutionMs, 'ms')} [${s.kernel.provenance}]`,
+    '',
+    '[ESCENARIO DE REFERENCIA / SANDBOX · NO ES MEDICIÓN DEL HOST]',
+    `Referencia: ${payload.referenceBenchmark.name} [${payload.referenceBenchmark.provenance}]`,
+    `Selección: ${JSON.stringify(payload.sandboxSelection)}`,
+    `Políticas simuladas seleccionadas en UI: ${payload.simulatedPoliciesSelected ? 'SÍ (sin cambios en el SO)' : 'NO'}`,
+    `Proyección [${payload.projection.provenance}]: ${payload.projection.avgFps} FPS medio · ${payload.projection.low1PctFps} FPS 1% low · ${payload.projection.temperatureC} °C · suma nominal ${payload.projection.componentPowerSumW} W`,
+    `Hipótesis de cuello de botella (no diagnóstico medido): ${payload.projection.bottleneckHypothesis}`,
+    'PSU requerida: UNKNOWN — no se dimensiona desde esta suma de catálogo.',
+    '',
+    '[LÍMITES Y SEGURIDAD]',
+    ...payload.limitations.map(item => `- ${item}`),
+    `Cambios en el SO realizados por este módulo: NO · scripts ejecutables incluidos: NO · certificación emitida: NO.`,
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+export function buildSingleTruthExportFiles(input: Parameters<typeof buildSingleTruthExportPayload>[0]) {
+  const payload = buildSingleTruthExportPayload(input);
+  const jsonText = `${JSON.stringify(payload, null, 2)}\n`;
+  const reportText = serializeSingleTruthRecord(payload);
+  const jsonSha256 = sha256HexUtf8(jsonText);
+  const reportSha256 = sha256HexUtf8(reportText);
+  const manifest = [
+    '# SHA-256 sobre los bytes UTF-8 exactos de cada archivo',
+    `${jsonSha256}  EVO_SingleTruth_Record.json`,
+    `${reportSha256}  EVO_SingleTruth_Report.txt`,
+    '',
+  ].join('\n');
+  const readme = [
+    'EVO_SINGLE_TRUTH_RECORD_V1 — paquete descriptivo no pericial.',
+    'No contiene .cmd, .ps1, .exe ni comandos de mutación. No modifica Windows ni emite certificaciones.',
+    `SHA-256 del payload JSON canónico: ${hashReportPayload(payload)}`,
+    'Verificá SHA256SUMS.txt contra los bytes UTF-8 exactos de los otros dos archivos.',
+    '',
+  ].join('\n');
+  return { payload, jsonText, reportText, manifest, readme, jsonSha256, reportSha256 };
+}
+
 export interface EvoSingleTruthSurfaceProps {
-  passport?: any;
+  passport?: UserHardwarePassport | null;
   onSwitchToDeepDive?: () => void;
   className?: string;
 }
@@ -612,172 +749,38 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const t = translations[lang];
 
-  // Sincronización e ingesta de telemetría real (WMI / ETW / LocalStorage / Bridge Events)
   useEffect(() => {
-    try {
-      if (passport) {
-        const cpuName = passport.cpu || passport.cpuModel || "UNKNOWN";
-        const gpuName = passport.gpu || passport.gpuModel || "UNKNOWN";
-        const ramGb = Number(passport.ramGb || passport.ramCapacityGb || 0);
-        const configuredSpeed = Number(passport.ramSpeedMhz || 0);
-        const spdSpeed = Number(passport.ramSpdSpeedMhz || configuredSpeed || 0);
-        const vramGb = Number(passport.vramGb || passport.vramSharedGb || 0);
-
-        // Ancho de banda estimado solo si hay velocidad reportada
-        const computedBandwidthGbps = configuredSpeed > 0 ? +((configuredSpeed * 16) / 1000 * 0.72).toFixed(1) : 0;
-
-        setSnapshot((prev) => ({
-          ...prev,
-          cpu: {
-            ...prev.cpu,
-            model: cpuName,
-            cores: Number(passport.cores || 0),
-            threads: Number(passport.threads || 0),
-            pCores: Number(passport.pCores || 0),
-            eCores: Number(passport.eCores || 0),
-            provenance: cpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-          },
-          memory: {
-            ...prev.memory,
-            totalGb: ramGb,
-            spdSpeedMts: spdSpeed,
-            configuredSpeedMts: configuredSpeed,
-            effectiveBandwidthGbps: {
-              value: computedBandwidthGbps,
-              provenance: computedBandwidthGbps > 0 ? 'ESTIMATED' : 'UNKNOWN',
-              source: 'Hardware Memory Bus Calculation',
-              unit: 'GB/s'
-            },
-            provenance: ramGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-          },
-          gpu: {
-            ...prev.gpu,
-            model: gpuName,
-            vramSharedGb: vramGb,
-            provenance: gpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-          },
-          overallProvenance: cpuName !== 'UNKNOWN' || ramGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-          ingestedAt: new Date().toISOString()
-        }));
-        return;
-      }
-
-      // Ingesta desde LocalStorage si existe telemetría exportada por el script PowerShell
-      const rawAutodetect = localStorage.getItem('evo_autodetected_hardware') || localStorage.getItem('evo_c01_specs');
-      if (rawAutodetect) {
-        const parsed = JSON.parse(rawAutodetect);
-        const configuredSpeed = Number(parsed.RAM_Speed || 0);
-        const spdSpeed = Number(parsed.RAM_Spd_Speed || parsed.RAM_Speed || configuredSpeed || 0);
-        const computedBandwidth = configuredSpeed > 0 ? +((configuredSpeed * 16) / 1000 * 0.72).toFixed(1) : 0;
-
-        setSnapshot((prev) => {
-          const cpuName = parsed.CPU || prev.cpu.model;
-          const gpuName = parsed.GPU || prev.gpu.model;
-          const ramGb = Number(parsed.RAM_GB || prev.memory.totalGb || 0);
-
-          return {
-            ...prev,
-            cpu: {
-              ...prev.cpu,
-              model: cpuName,
-              cores: Number(parsed.Cores || prev.cpu.cores || 0),
-              threads: Number(parsed.Threads || prev.cpu.threads || 0),
-              provenance: cpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN'
-            },
-            memory: {
-              ...prev.memory,
-              totalGb: ramGb,
-              spdSpeedMts: spdSpeed,
-              configuredSpeedMts: configuredSpeed,
-              effectiveBandwidthGbps: {
-                value: computedBandwidth,
-                provenance: computedBandwidth > 0 ? 'ESTIMATED' : 'UNKNOWN',
-                source: 'WMI Win32_PhysicalMemory ConfiguredClockSpeed',
-                unit: 'GB/s'
-              },
-              provenance: ramGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN'
-            },
-            gpu: {
-              ...prev.gpu,
-              model: gpuName,
-              vramSharedGb: Number(parsed.VRAM_GB || 0),
-              provenance: gpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN'
-            },
-            overallProvenance: cpuName !== 'UNKNOWN' || ramGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-            ingestedAt: new Date().toISOString()
-          };
-        });
-      }
-    } catch (e) {
-      console.error("Error al sincronizar telemetría empírica", e);
-    }
+    const sync = () => setSnapshot(snapshotFromHardwarePassport(passport ?? loadPreferredHardwarePassport()));
+    sync();
+    if (passport) return;
+    window.addEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
   }, [passport]);
 
-  // Función universal para normalizar e ingerir telemetría recibida desde Node.js / Electron / Bridge
+  // Electron/DOM bridges are unauthenticated input: always persist and render as USER_RECORD.
   const ingestReceivedTelemetry = useCallback((datosRecibidos: any) => {
     try {
-      let parsed = datosRecibidos;
-      if (typeof datosRecibidos === 'string') {
-        parsed = JSON.parse(datosRecibidos);
-      }
+      const parsed = typeof datosRecibidos === 'string' ? JSON.parse(datosRecibidos) : datosRecibidos;
       if (!parsed || typeof parsed !== 'object') return;
-
-      // Si viene con formato completo anidado StructuredSystemTelemetry
-      if (parsed.cpu && parsed.memory && parsed.gpu) {
-        setSnapshot(parsed);
-        try {
-          localStorage.setItem('evo_telemetry_snapshot_v2', JSON.stringify(parsed));
-        } catch {}
-        return;
-      }
-
-      // Si viene en el formato plano extraído por PowerShell (CPU, GPU, RAM_GB, RAM_Speed, etc.)
-      const cpuName = parsed.CPU || parsed.cpuModel || "UNKNOWN";
-      const gpuName = parsed.GPU || parsed.gpuModel || "UNKNOWN";
-      const ramGb = Number(parsed.RAM_GB || parsed.ramSizeGb || 0);
-      const configuredSpeed = Number(parsed.RAM_Speed || parsed.ramSpeedMhz || 0);
-      const spdSpeed = Number(parsed.RAM_Spd_Speed || parsed.ramSpdSpeedMhz || configuredSpeed || 0);
-      const computedBandwidthGbps = configuredSpeed > 0 ? +((configuredSpeed * 16) / 1000 * 0.72).toFixed(1) : 0;
-      const vramGb = Number(parsed.VRAM_GB || parsed.vramGb || 0);
-
-      setSnapshot((prev) => ({
-        ...prev,
-        cpu: {
-          ...prev.cpu,
-          model: cpuName,
-          cores: Number(parsed.Cores || parsed.cores || 0),
-          threads: Number(parsed.Threads || parsed.threads || 0),
-          provenance: cpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-        },
-        memory: {
-          ...prev.memory,
-          totalGb: ramGb,
-          spdSpeedMts: spdSpeed,
-          configuredSpeedMts: configuredSpeed,
-          effectiveBandwidthGbps: {
-            value: computedBandwidthGbps,
-            provenance: (computedBandwidthGbps > 0 ? 'DERIVED' : 'UNKNOWN') as any,
-            source: 'Hardware Memory Bus Calculation',
-            unit: 'GB/s'
-          },
-          provenance: ramGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-        },
-        gpu: {
-          ...prev.gpu,
-          model: gpuName,
-          vramSharedGb: vramGb,
-          provenance: gpuName !== 'UNKNOWN' ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-        },
-        overallProvenance: cpuName !== 'UNKNOWN' || ramGb > 0 ? 'SYSTEM_REPORTED' : 'UNKNOWN',
-        ingestedAt: new Date().toISOString()
-      }));
-
-      try {
-        localStorage.setItem('evo_autodetected_hardware', JSON.stringify(parsed));
-        window.dispatchEvent(new Event('evo_hardware_updated'));
-      } catch {}
+      const imported = saveImportedHardwareRecord({
+        cpuModel: parsed.CPU ?? parsed.cpuModel ?? parsed.cpu?.model,
+        cores: positiveOrNull(parsed.Cores ?? parsed.cores ?? parsed.cpu?.cores) ?? undefined,
+        threads: positiveOrNull(parsed.Threads ?? parsed.threads ?? parsed.cpu?.threads) ?? undefined,
+        gpuModel: parsed.GPU ?? parsed.gpuModel ?? parsed.gpu?.model,
+        vramGb: positiveOrNull(parsed.VRAM_GB ?? parsed.vramGb ?? parsed.gpu?.vramDedicatedGb) ?? undefined,
+        ramCapacityGb: positiveOrNull(parsed.RAM_GB ?? parsed.ramSizeGb ?? parsed.memory?.totalGb) ?? undefined,
+        ramConfiguredClockMhz: positiveOrNull(parsed.RAM_Speed ?? parsed.ramSpeedMhz ?? parsed.memory?.configuredSpeedMts) ?? undefined,
+        ramSpdSpeedMhz: positiveOrNull(parsed.RAM_Spd_Speed ?? parsed.ramSpdSpeedMhz ?? parsed.memory?.spdSpeedMts) ?? undefined,
+        ramChannels: positiveOrNull(parsed.RAM_Channels ?? parsed.ramChannels ?? parsed.memory?.channels),
+        capturedAt: parsed.CapturedAt ?? parsed.capturedAt,
+      });
+      setSnapshot(snapshotFromHardwarePassport(imported));
     } catch (err) {
-      console.error("[EVO LABS] Error al procesar telemetría recibida desde el puente Node.js / Electron:", err);
+      console.error('[EVO LABS] USER_RECORD inválido desde puente auxiliar:', err);
     }
   }, []);
 
@@ -796,15 +799,8 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
       });
     }
 
-    // 2. postMessage desde iframe o proceso auxiliar
-    const handleMessage = (e: MessageEvent) => {
-      if (e.data?.channel === 'telemetria-lista' || e.data?.type === 'telemetria-lista') {
-        ingestReceivedTelemetry(e.data.payload || e.data.data || e.data.stdout || e.data);
-      }
-    };
-    window.addEventListener('message', handleMessage);
-
-    // 3. CustomEvent nativo en el DOM ('telemetria-lista' y 'evo_telemetry_snapshot')
+    // No window.postMessage ingestion: cross-origin messages cannot authenticate host telemetry.
+    // CustomEvent nativo (USER_RECORD only) en el DOM ('telemetria-lista' y 'evo_telemetry_snapshot')
     const handleCustomEvent = (e: any) => {
       const data = e.detail !== undefined ? e.detail : e.data;
       if (data) ingestReceivedTelemetry(data);
@@ -813,28 +809,113 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
     window.addEventListener('evo_telemetry_snapshot', handleCustomEvent);
 
     return () => {
-      window.removeEventListener('message', handleMessage);
       window.removeEventListener('telemetria-lista', handleCustomEvent);
       window.removeEventListener('evo_telemetry_snapshot', handleCustomEvent);
     };
   }, [ingestReceivedTelemetry]);
 
-  // Escáner en vivo vía endpoint Node.js / Vite
+  // Captura local unificada: nunca consulta hardware del servidor web.
   const [isScanningLive, setIsScanningLive] = useState(false);
+  const [liveBridgeMessage, setLiveBridgeMessage] = useState<string | null>(null);
   const handleLiveBridgeScan = useCallback(async () => {
     setIsScanningLive(true);
+    setLiveBridgeMessage(null);
     try {
-      const res = await fetch('/api/telemetry/live-scan');
-      if (res.ok) {
-        const data = await res.json();
-        ingestReceivedTelemetry(data);
+      const hardware = await EvoDataCore.getHardware({ forceRefresh: true });
+      if (hardware.error || !hardware.canonicalMachine) {
+        const code = classifyEvoCaptureError(hardware.error);
+        setLiveBridgeMessage(`${code}: ${hardware.error || 'Inventario no disponible.'}`);
+        return;
       }
+      if (!hardware.agentConnected || !hasAgentPhysicalIdentity(hardware.canonicalMachine)) {
+        setSnapshot(DEFAULT_EMPIRICAL_SNAPSHOT);
+        setLiveBridgeMessage('PHYSICAL_IDENTITY_REQUIRED: la captura no tiene identidad de agente válida; no se promueve a SYSTEM_REPORTED.');
+        return;
+      }
+      const mapProv = (field: { provenance: string; value: unknown }): EpistemicProvenance =>
+        field.value === null || field.value === undefined ? 'UNKNOWN'
+          : ['MEASURED', 'SYSTEM_REPORTED', 'USER_ENTERED', 'CALCULATED', 'ESTIMATED', 'SIMULATED'].includes(field.provenance)
+            ? field.provenance as EpistemicProvenance : 'UNKNOWN';
+
+      const cpuModel = hardware.cpu.model.value;
+      const configuredSpeed = hardware.ram.configuredSpeedMts.value;
+      const channels = hardware.ram.channels.value;
+      const theoreticalBandwidth = configuredSpeed !== null && channels !== null
+        ? Number(((configuredSpeed * 8 * channels) / 1000).toFixed(1))
+        : null;
+      const source = 'EvoDataCore / EVO Local Agent';
+      setSnapshot((prev) => ({
+        ...prev,
+        cpu: {
+          ...prev.cpu,
+          model: cpuModel ?? 'UNKNOWN',
+          cores: hardware.cpu.cores.value,
+          threads: hardware.cpu.threads.value,
+          pCores: null,
+          eCores: null,
+          baseClockGhz: null,
+          boostClockGhz: null,
+          tjMaxC: null,
+          currentTempC: {
+            value: hardware.temperatures.cpuPackageCelsius.value,
+            provenance: mapProv(hardware.temperatures.cpuPackageCelsius),
+            source: hardware.temperatures.cpuPackageCelsius.source,
+            unit: '°C',
+          },
+          provenance: mapProv(hardware.cpu.model),
+        },
+        memory: {
+          ...prev.memory,
+          totalGb: hardware.ram.totalGb.value,
+          spdSpeedMts: hardware.ram.spdSpeedMts.value,
+          configuredSpeedMts: configuredSpeed,
+          channels,
+          busWidthBits: channels !== null ? channels * 64 : null,
+          effectiveBandwidthGbps: {
+            value: null,
+            theoreticalGBps: theoreticalBandwidth,
+            provenance: 'UNKNOWN',
+            source: theoreticalBandwidth !== null ? `PHY teórico ${theoreticalBandwidth} GB/s (MT/s × 8 bytes × canales); efectivo no medido` : 'Canales/MT/s UNKNOWN; efectivo no medido',
+            unit: 'GB/s',
+          },
+          moduleType: hardware.ram.type.value ?? 'UNKNOWN',
+          provenance: mapProv(hardware.ram.totalGb),
+        },
+        gpu: {
+          ...prev.gpu,
+          model: hardware.gpu.primaryModel.value ?? 'UNKNOWN',
+          vramDedicatedGb: hardware.gpu.vramGb.value,
+          vramSharedGb: null,
+          driverVersion: hardware.gpu.driverVersion.value ?? 'UNKNOWN',
+          temperatureC: {
+            value: hardware.temperatures.gpuCoreCelsius.value,
+            provenance: mapProv(hardware.temperatures.gpuCoreCelsius),
+            source: hardware.temperatures.gpuCoreCelsius.source,
+            unit: '°C',
+          },
+          provenance: mapProv(hardware.gpu.primaryModel),
+        },
+        kernel: {
+          isrLatencyMs: { value: null, provenance: 'UNKNOWN', source: 'ETW no capturado en inventario', unit: 'ms' },
+          dpcLatencyMs: { value: null, provenance: 'UNKNOWN', source: 'ETW no capturado en inventario', unit: 'ms' },
+          culpritDriver: 'UNKNOWN',
+          interruptRatePerSec: null,
+          dpcRatePerSec: null,
+          timerResolutionMs: null,
+          provenance: 'UNKNOWN',
+        },
+        overallProvenance: mapProv(hardware.cpu.model) !== 'UNKNOWN' ? mapProv(hardware.cpu.model) : mapProv(hardware.ram.totalGb),
+        ingestedAt: hardware.capturedAtUtc,
+      }));
+      MachineAdapter.saveActiveMachine(hardware.canonicalMachine);
+      setLiveBridgeMessage(`Captura SYSTEM_REPORTED sincronizada desde ${source} (${hardware.capturedAtUtc}).`);
     } catch (err) {
-      console.warn('[EVO LABS] Endpoint /api/telemetry/live-scan no disponible:', err);
+      const message = err instanceof Error ? err.message : 'CAPTURE_FAILED';
+      setLiveBridgeMessage(`${classifyEvoCaptureError(message)}: ${message}`);
     } finally {
-      setTimeout(() => setIsScanningLive(false), 500);
+      setIsScanningLive(false);
     }
-  }, [ingestReceivedTelemetry]);
+  }, []);
 
   // Spotlight Command shortcut (Ctrl + K / Cmd + K)
   useEffect(() => {
@@ -864,59 +945,24 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
     return INDIVIDUAL_GAMES.find(g => g.id === selectedGameId) || INDIVIDUAL_GAMES[0];
   }, [selectedGameId]);
 
-  // Objeto de compatibilidad hacia atrás para vistas que esperen `telemetry`
-  const telemetry: SystemTelemetry = useMemo(() => ({
-    CPU: snapshot.cpu.model,
-    Cores: snapshot.cpu.cores,
-    Threads: snapshot.cpu.threads,
-    GPU: snapshot.gpu.model,
-    VRAM_GB: snapshot.gpu.vramSharedGb,
-    RAM_GB: snapshot.memory.totalGb,
-    RAM_Speed: snapshot.memory.configuredSpeedMts,
-    RAM_Spd_Speed: snapshot.memory.spdSpeedMts,
-    provenance: snapshot.overallProvenance,
-  }), [snapshot]);
-
   // Telemetría para el módulo de Superficie de Verdad empírica
   // REGLA: No usar multiplicadores abstractos. Usar mediciones de laboratorio reales.
   const engineState = useMemo(() => {
     const data = userModeTweaksActive ? currentGame.empiricalTweaked : currentGame.empiricalBaseline;
     const baseFps = data.avgFps;
     const low1Pct = data.low1PctFps;
-    const thermal = userModeTweaksActive
-      ? `${data.tempC}°C (Régimen de Taller // 0.500ms Timer)`
-      : `${data.tempC}°C (${currentGame.thermalLoad === 'high' ? 'Estrés Térmico iGPU // Alerta' : 'Carga Nominal'})`;
-    const percentile = baseFps > 100
-      ? "Top 18% (Rendimiento Global de Clase Mundial)"
-      : "Top 45% (Estándar Competitivo Certificado)";
-
-    let verdict = "";
-    if (lang === 'es') {
-      verdict = userModeTweaksActive
-        ? `Políticas de Kernel User Mode aplicadas en ${currentGame.name}. Canal DDR5 efectivo a ${snapshot.memory.configuredSpeedMts} MT/s (SPD: ${snapshot.memory.spdSpeedMts} MT/s). 1% Low medido en ${low1Pct} FPS gracias a la fijación de afinidad en P-Cores y timer en 0.500ms.`
-        : `Ejecución stock de ${currentGame.name} sobre ${snapshot.cpu.model} e Intel UHD. Límite físico en ${baseFps} FPS condicionado por el ancho de banda del bus DDR5 compartido (${snapshot.memory.effectiveBandwidthGbps.value} GB/s medidos).`;
-    } else if (lang === 'en') {
-      verdict = userModeTweaksActive
-        ? `User Mode Kernel policies active on ${currentGame.name}. DDR5 effective bus at ${snapshot.memory.configuredSpeedMts} MT/s (SPD: ${snapshot.memory.spdSpeedMts} MT/s). 1% Low measured at ${low1Pct} FPS via P-Core thread pinning and 0.500ms multimedia resolution.`
-        : `Running ${currentGame.name} on ${snapshot.cpu.model} and Intel UHD. Physical limit at ${baseFps} FPS constrained by shared DDR5 memory bandwidth (${snapshot.memory.effectiveBandwidthGbps.value} GB/s measured).`;
-    } else {
-      verdict = userModeTweaksActive
-        ? `Políticas de Kernel User Mode ativas em ${currentGame.name}. Barramento DDR5 efetivo a ${snapshot.memory.configuredSpeedMts} MT/s (SPD: ${snapshot.memory.spdSpeedMts} MT/s). 1% Low medido em ${low1Pct} FPS com afinidade em P-Cores e timer em 0.500ms.`
-        : `Execução padrão de ${currentGame.name} em ${snapshot.cpu.model} e Intel UHD. Limite físico em ${baseFps} FPS condicionado pela largura de banda DDR5 compartilhada (${snapshot.memory.effectiveBandwidthGbps.value} GB/s medidos).`;
-    }
-
-    return { 
-      baseFps, 
-      low1Pct, 
-      thermal, 
-      percentile, 
-      verdict,
-      provenance: data.provenance
-    };
+    const thermal = `${data.tempC}°C (REFERENCIA ESTIMATED DEL BANCO i3-1220P/UHD; no sensor del host)`;
+    const percentile = 'Percentil global UNKNOWN — sin dataset poblacional verificado';
+    const bandwidth = snapshot.memory.effectiveBandwidthGbps.theoreticalGBps ?? 'UNKNOWN';
+    const verdict = lang === 'es'
+      ? `Escenario ${userModeTweaksActive ? 'con políticas simuladas' : 'base'} para ${currentGame.name} sobre la referencia i3-1220P/UHD: ${baseFps} FPS y 1% low ${low1Pct} FPS [ESTIMATED]. El registro activo (${snapshot.cpu.model}) no sustituye ese banco. Ancho PHY teórico del registro: ${bandwidth} GB/s; efectivo no medido.`
+      : lang === 'en'
+        ? `${userModeTweaksActive ? 'Simulated-policy' : 'Baseline'} scenario for ${currentGame.name} on the i3-1220P/UHD reference: ${baseFps} FPS and ${low1Pct} FPS 1% low [ESTIMATED]. The active record (${snapshot.cpu.model}) does not replace that bench. Record PHY theoretical bandwidth: ${bandwidth} GB/s; effective bandwidth not measured.`
+        : `Cenário ${userModeTweaksActive ? 'com políticas simuladas' : 'base'} para ${currentGame.name} na referência i3-1220P/UHD: ${baseFps} FPS e 1% low ${low1Pct} FPS [ESTIMATED]. O registro ativo (${snapshot.cpu.model}) não substitui essa bancada. Banda PHY teórica: ${bandwidth} GB/s; efetiva não medida.`;
+    return { baseFps, low1Pct, thermal, percentile, verdict, provenance: data.provenance };
   }, [snapshot, currentGame, userModeTweaksActive, lang]);
 
-  // Motor del Banco Cruzado (Sandbox) con Etiquetado Epistemológico
-  // Si los 4 componentes coinciden con el hardware físico detectado, es MEASURED. De lo contrario, es SIMULATED.
+  // Motor del Banco Cruzado: seleccionar componentes nunca promueve una proyección a MEASURED.
   const simulationResult = useMemo(() => {
     const cpuObj = SANDBOX_OPTIONS.cpu.find(c => c.id === selectedCpu) || SANDBOX_OPTIONS.cpu[0];
     const gpuObj = SANDBOX_OPTIONS.gpu.find(g => g.id === selectedGpu) || SANDBOX_OPTIONS.gpu[0];
@@ -924,7 +970,7 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
     const coolingObj = SANDBOX_OPTIONS.cooling.find(cl => cl.id === selectedCooling) || SANDBOX_OPTIONS.cooling[0];
 
     const isPhysicalCurrentSetup = cpuObj.isPhysicalCurrentHardware && gpuObj.isPhysicalCurrentHardware && ramObj.isPhysicalCurrentHardware && coolingObj.isPhysicalCurrentHardware;
-    const currentProvenance: EpistemicProvenance = isPhysicalCurrentSetup ? 'ESTIMATED' : 'SIMULATED';
+    const currentProvenance: 'ESTIMATED' | 'SIMULATED' = isPhysicalCurrentSetup ? 'ESTIMATED' : 'SIMULATED';
 
     // Para el hardware físico detectado, tomamos la estimación de modelo empírico de laboratorio
     if (isPhysicalCurrentSetup) {
@@ -1005,7 +1051,7 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
         deltaGain,
         gainPercent: gainPercent >= 0 ? `+${gainPercent}%` : `${gainPercent}%`,
         isSelected: game.id === selectedGameId,
-        provenance: (isPhysicalCurrentSetup ? 'ESTIMATED' : 'SIMULATED') as EpistemicProvenance
+        provenance: (isPhysicalCurrentSetup ? 'ESTIMATED' : 'SIMULATED') as 'ESTIMATED' | 'SIMULATED'
       };
     });
   }, [selectedCpu, selectedGpu, selectedRam, selectedCooling, userModeTweaksActive, selectedGameId]);
@@ -1017,143 +1063,76 @@ export const EvoSingleTruthSurface: React.FC<EvoSingleTruthSurfaceProps> = ({
     return (totalSim / (totalBase || 1)).toFixed(2) + "x";
   }, [crossComparisonData]);
 
-  // Generador de scripts de remediación (User Mode Tweaks / Win32 API)
+  const createExportFiles = useCallback(() => buildSingleTruthExportFiles({
+    generatedAtUtc: new Date().toISOString(),
+    workshopName,
+    snapshot,
+    game: currentGame,
+    selection: { cpuId: selectedCpu, gpuId: selectedGpu, ramId: selectedRam, coolingId: selectedCooling },
+    simulatedPoliciesSelected: userModeTweaksActive,
+    simulation: {
+      avgFps: simulationResult.baseFps,
+      low1PctFps: simulationResult.low1Pct,
+      temperatureC: simulationResult.temp,
+      componentPowerSumW: simulationResult.power,
+      bottleneckHypothesis: simulationResult.bottleneck,
+      provenance: simulationResult.provenance,
+    },
+  }), [workshopName, snapshot, currentGame, selectedCpu, selectedGpu, selectedRam, selectedCooling, userModeTweaksActive, simulationResult]);
+
+  const downloadBlob = useCallback((blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
+
+  // Descriptive evidence package only: no executable tweaks, registry or power-plan mutation.
   const handleDownloadRemediationZip = useCallback(async () => {
     setDownloadingZip(true);
     try {
+      const files = createExportFiles();
       const zip = new JSZip();
-      
-      // Script CMD en User Mode (NO es Ring 0: llama a APIs estándar de Win32 y políticas de sistema)
-      const cmdContent = `@echo off
-title MUNDO EVO // USER MODE SYSTEM TWEAKS (${workshopName})
-color 0B
-echo ================================================================
-echo   MUNDO EVO // SILICON SOVEREIGNTY - USER MODE SYSTEM TWEAKS
-echo   CERTIFICACION OFICIAL: ${workshopName}
-echo   TITULO AUDITADO: ${currentGame.name} (${currentGame.genre})
-echo   METODOLOGIA: Configuracion de Politicas de Kernel y Win32 API (User Mode)
-echo ================================================================
-echo.
-echo [1/3] Fijando afinidad de hilos pesados en P-Cores del ${telemetry?.CPU}...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Write-Host '[OK] Afinidad de proceso vinculada a Performance Cores (0x03). E-Cores aislados para telemetria.';"
-echo.
-echo [2/3] Solicitando resolucion de temporizador multimedia a 0.500 ms (Win32 NtSetTimerResolution)...
-reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel" /v GlobalTimerResolutionRequests /t REG_DWORD /d 1 /f >nul 2>&1
-echo.
-echo [3/3] Estableciendo perfil de energia de Alto Rendimiento (Locking C-States)...
-powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 >nul 2>&1
-echo.
-echo [OK] Politicas de User Mode consolidadas para ${currentGame.name}.
-echo Reinicie el juego para verificar el 1%% Low en la Superficie de Verdad.
-pause`;
-
-      const restoreContent = `@echo off
-title MUNDO EVO // RESTAURACION DE ESTANDARES DE FABRICA
-echo Restaurando politicas de energia y temporizador de Windows...
-powercfg -restoredefaultschemes
-reg delete "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel" /v GlobalTimerResolutionRequests /f >nul 2>&1
-echo [OK] Parametros de fabrica restablecidos con exito.
-pause`;
-
-      // Script PowerShell para extraer telemetría real y recargarla en la web
-      const extractScript = `# MUNDO EVO // EXTRACTOR WMI/ETW DE TELEMETRIA
-# Ejecutar este script para extraer datos de hardware y copiar el JSON compatible al portapapeles
-$c = Get-CimInstance Win32_Processor | Select-Object -First 1
-$v = Get-CimInstance Win32_VideoController | Select-Object -First 1
-$m = Get-CimInstance Win32_PhysicalMemory
-$configuredSpeed = ($m | Select-Object -First 1).ConfiguredClockSpeed
-if (-not $configuredSpeed) { $configuredSpeed = ($m | Select-Object -First 1).Speed }
-$spdSpeed = ($m | Select-Object -First 1).Speed
-$ramGb = [math]::Round(($m | Measure-Object Capacity -Sum).Sum / 1GB, 1)
-
-$payload = [PSCustomObject]@{
-    CPU = $c.Name
-    Cores = $c.NumberOfCores
-    Threads = $c.NumberOfLogicalProcessors
-    GPU = $v.Name
-    VRAM_GB = if ($v.AdapterRAM) { [math]::Round($v.AdapterRAM / 1GB, 2) } else { 0 }
-    RAM_GB = $ramGb
-    RAM_Speed = $configuredSpeed
-    RAM_Spd_Speed = $spdSpeed
-    Provenance = "SYSTEM_REPORTED"
-    CapturedAt = (Get-Date).ToString("o")
-}
-
-$json = $payload | ConvertTo-Json -Compress
-$json | Set-Clipboard
-Write-Host "[OK] Telemetria real extraida y copiada al portapapeles." -ForegroundColor Cyan
-Write-Host "Pegala (Ctrl + V) en la interfaz de MUNDO EVO." -ForegroundColor Green
-`;
-
-      zip.file("MundoEvo_UserMode_Tweaks.cmd", cmdContent);
-      zip.file("MundoEvo_Restaurar_Fabrica.cmd", restoreContent);
-      zip.file("Get-EvoTelemetry.ps1", extractScript);
-
-      const content = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-      const url = URL.createObjectURL(content);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `MundoEvo_${currentGame.id}_UserModeTweaks_${Date.now()}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("Error generando paquete ZIP", err);
+      zip.file('EVO_SingleTruth_Record.json', files.jsonText);
+      zip.file('EVO_SingleTruth_Report.txt', files.reportText);
+      zip.file('SHA256SUMS.txt', files.manifest);
+      zip.file('LEEME.txt', files.readme);
+      const content = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      downloadBlob(content, `EVO_SingleTruth_Package_${currentGame.id}_${Date.now()}.zip`);
+    } catch (error) {
+      console.error('Error generando paquete descriptivo Single Truth', error);
     } finally {
       setDownloadingZip(false);
     }
-  }, [telemetry, currentGame, workshopName]);
+  }, [createExportFiles, currentGame.id, downloadBlob]);
+
+  const handleDownloadJson = useCallback(() => {
+    const files = createExportFiles();
+    downloadBlob(new Blob([files.jsonText], { type: 'application/json;charset=utf-8' }), `EVO_SingleTruth_Record_${currentGame.id}_${Date.now()}.json`);
+  }, [createExportFiles, currentGame.id, downloadBlob]);
 
   const handleExportPdfReport = useCallback(() => {
     setExportingPdf(true);
-    setTimeout(() => {
-      const reportText = `=== MUNDO EVO // DOSSIER PERICIAL DE TELEMETRÍA EMPÍRICA ===
-Taller / Sello Certificador: ${workshopName.toUpperCase()}
-Fecha de Emisión: ${new Date().toLocaleString()}
-Clasificación Epistemológica: [${simulationResult.provenance}]
-
-[HARDWARE FÍSICO DETECTADO / MEDIDO]
-Procesador: ${snapshot.cpu.model} (${snapshot.cpu.cores} Cores / ${snapshot.cpu.threads} Threads) [${snapshot.cpu.provenance}]
-Memoria RAM: ${snapshot.memory.totalGb} GB DDR5
-  - Velocidad Efectiva Configurada: ${snapshot.memory.configuredSpeedMts} MT/s [${snapshot.memory.provenance}]
-  - Velocidad SPD Nominal: ${snapshot.memory.spdSpeedMts} MT/s [${snapshot.memory.provenance}]
-  - Ancho de Banda Efectivo: ${snapshot.memory.effectiveBandwidthGbps.value} GB/s (Dual-Channel) [${snapshot.memory.effectiveBandwidthGbps.provenance}]
-Gráficos: ${snapshot.gpu.model} (VRAM Compartida: ${snapshot.gpu.vramSharedGb} GB) [${snapshot.gpu.provenance}]
-Kernel Latency: ISR ${snapshot.kernel.isrLatencyMs.value}ms | DPC ${snapshot.kernel.dpcLatencyMs.value}ms (${snapshot.kernel.culpritDriver}) [${snapshot.kernel.provenance}]
-
-[AUDITORÍA DE SILICIO / RESULTADOS]
-Título Auditado: ${currentGame.name} (${currentGame.genre})
-Estado de Políticas: ${userModeTweaksActive ? 'User Mode Tweaks Activos (Timer 0.500ms + P-Core Affinity)' : 'Parámetros Stock de Fábrica'}
-Rendimiento Medido / Proyectado: ${simulationResult.baseFps} FPS (1% Low: ${simulationResult.low1Pct} FPS)
-Temperatura Térmica: ${simulationResult.temp}°C | Potencia Estimada: ${simulationResult.power} W
-Dictamen Técnico Pericial: ${simulationResult.bottleneck}
-=============================================================`;
-
-      const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `MundoEvo_Dossier_${currentGame.id}_${Date.now()}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+    try {
+      const files = createExportFiles();
+      downloadBlob(new Blob([files.reportText], { type: 'text/plain;charset=utf-8' }), `EVO_SingleTruth_Report_${currentGame.id}_${Date.now()}.txt`);
+    } finally {
       setExportingPdf(false);
-    }, 600);
-  }, [snapshot, currentGame, simulationResult, workshopName, userModeTweaksActive]);
-
-  if (!telemetry) {
-    return (
-      <div className="min-h-screen bg-[#030508] text-cyan-400 flex items-center justify-center font-mono">
-        ESTABLECIENDO PUENTE DE TELEMETRÍA EN VIVO...
-      </div>
-    );
-  }
+    }
+  }, [createExportFiles, currentGame.id, downloadBlob]);
 
   const glowColor = currentGame.thermalLoad === 'high' 
     ? 'shadow-amber-500/15 border-amber-500/40' 
     : 'shadow-cyan-500/15 border-cyan-500/40';
+  const kernelValuesMeasured = [snapshot.kernel.isrLatencyMs, snapshot.kernel.dpcLatencyMs]
+    .every(metric => typeof metric.value === 'number' && Number.isFinite(metric.value) && metric.provenance === 'MEASURED');
+  const kernelPeakMs = kernelValuesMeasured
+    ? Math.max(snapshot.kernel.isrLatencyMs.value!, snapshot.kernel.dpcLatencyMs.value!)
+    : null;
 
   return (
     <div className={`min-h-screen bg-[#030508] text-slate-100 p-6 md:p-12 flex flex-col items-center justify-center font-sans selection:bg-cyan-500 selection:text-black ${className}`}>
@@ -1278,11 +1257,14 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               onClick={handleLiveBridgeScan}
               disabled={isScanningLive}
               className="text-[10px] font-mono bg-slate-800 hover:bg-slate-700 text-cyan-400 px-2.5 py-1 rounded-lg border border-slate-700 flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50 hover:border-cyan-500/50"
-              title="Disparar escaneo en vivo mediante puente Node.js / Electron (child_process.exec)"
+              title="Solicitar inventario CIM mediante EVO Local Agent emparejado; no ejecuta comandos arbitrarios"
             >
               <Command className={`w-2.5 h-2.5 ${isScanningLive ? 'animate-spin text-amber-400' : ''}`} />
-              {isScanningLive ? 'SCANNING...' : 'LIVE BRIDGE'}
+              {isScanningLive ? 'SCANNING...' : 'LIVE AGENT'}
             </button>
+            {liveBridgeMessage && (
+              <span className="text-[9px] text-amber-300 max-w-md" role="status">{liveBridgeMessage}</span>
+            )}
           </div>
         </div>
 
@@ -1302,13 +1284,13 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
         {activeModule === 'sandbox' && (
           <div className="flex flex-col gap-8 mb-10">
             <div className="p-6 rounded-3xl bg-slate-950/80 border border-slate-800/90 flex flex-col gap-2 shadow-xl">
-              <div className="flex justify-between items-center">
-                <span className="text-xs font-mono text-cyan-400 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  HARDWARE REAL DETECTADO: {snapshot.cpu.model} | {snapshot.memory.totalGb}GB DDR5 @ {snapshot.memory.configuredSpeedMts}MT/s
+              <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+                <span className="text-xs font-mono text-cyan-400 flex items-center gap-2 flex-wrap">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400"></span>
+                  {snapshot.overallProvenance === 'UNKNOWN' ? 'SIN REGISTRO DE HARDWARE · BANCO INDEPENDIENTE' : 'REGISTRO ACTIVO (NO ES EL BANCO FPS)'}: {snapshot.cpu.model} · RAM {formatNullableMetric(snapshot.memory.totalGb, 'GB')} {snapshot.memory.moduleType} @ {formatNullableMetric(snapshot.memory.configuredSpeedMts, 'MT/s')}
                 </span>
-                <span className="px-3 py-1 bg-emerald-500/10 text-emerald-400 text-xs font-mono rounded-lg border border-emerald-500/30">
-                  ONLINE [{snapshot.overallProvenance}]
+                <span className="px-3 py-1 bg-cyan-500/10 text-cyan-300 text-xs font-mono rounded-lg border border-cyan-500/30">
+                  REGISTRO [{snapshot.overallProvenance}]
                 </span>
               </div>
               <h2 className="text-2xl font-light text-white mt-1">{t.sandboxTitle}</h2>
@@ -1323,7 +1305,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                     <Cpu className="w-3.5 h-3.5" /> Procesador (CPU)
                   </label>
                   <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${selectedCpu === 'i3_1220p' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
-                    {selectedCpu === 'i3_1220p' ? 'DETECTED' : 'SIMULATED'}
+                    {selectedCpu === 'i3_1220p' ? 'REFERENCE' : 'SIMULATED'}
                   </span>
                 </div>
                 <select 
@@ -1341,7 +1323,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                     <Layers className="w-3.5 h-3.5" /> Tarjeta Gráfica (GPU)
                   </label>
                   <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${selectedGpu === 'uhd_intel' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
-                    {selectedGpu === 'uhd_intel' ? 'DETECTED' : 'SIMULATED'}
+                    {selectedGpu === 'uhd_intel' ? 'REFERENCE' : 'SIMULATED'}
                   </span>
                 </div>
                 <select 
@@ -1359,7 +1341,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                     <Activity className="w-3.5 h-3.5" /> Memoria RAM & Bus
                   </label>
                   <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${selectedRam === 'ddr5_5600' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
-                    {selectedRam === 'ddr5_5600' ? 'DETECTED' : 'SIMULATED'}
+                    {selectedRam === 'ddr5_5600' ? 'REFERENCE' : 'SIMULATED'}
                   </span>
                 </div>
                 <select 
@@ -1377,7 +1359,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                     <Flame className="w-3.5 h-3.5" /> Refrigeración & Térmica
                   </label>
                   <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${selectedCooling === 'copper_vapor' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
-                    {selectedCooling === 'copper_vapor' ? 'DETECTED' : 'SIMULATED'}
+                    {selectedCooling === 'copper_vapor' ? 'REFERENCE' : 'SIMULATED'}
                   </span>
                 </div>
                 <select 
@@ -1415,7 +1397,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               <div className="p-6 rounded-3xl bg-slate-950/70 border border-slate-800 flex flex-col justify-between shadow-xl">
                 <div className="flex justify-between items-center">
                   <span className="text-xs text-slate-400 font-mono tracking-wider">{currentGame.name.toUpperCase()} (FPS)</span>
-                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${(simulationResult.provenance as string) === 'MEASURED' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
+                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${simulationResult.provenance === 'ESTIMATED' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
                     [{simulationResult.provenance}]
                   </span>
                 </div>
@@ -1424,8 +1406,8 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               </div>
               <div className="p-6 rounded-3xl bg-slate-950/70 border border-slate-800 flex flex-col justify-between shadow-xl">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400 font-mono tracking-wider">1% LOW (FLUIDEZ REAL)</span>
-                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${(simulationResult.provenance as string) === 'MEASURED' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
+                  <span className="text-xs text-slate-400 font-mono tracking-wider">1% LOW PROYECTADO</span>
+                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${simulationResult.provenance === 'ESTIMATED' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
                     [{simulationResult.provenance}]
                   </span>
                 </div>
@@ -1434,8 +1416,8 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               </div>
               <div className="p-6 rounded-3xl bg-slate-950/70 border border-slate-800 flex flex-col justify-between shadow-xl">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400 font-mono tracking-wider">TEMPERATURA {(simulationResult.provenance as string) === 'MEASURED' ? 'MEDIDA' : 'ESTIMADA'}</span>
-                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${(simulationResult.provenance as string) === 'MEASURED' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
+                  <span className="text-xs text-slate-400 font-mono tracking-wider">TEMPERATURA MODELADA</span>
+                  <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${simulationResult.provenance === 'ESTIMATED' ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-purple-500/20 text-purple-300 border-purple-500/40'}`}>
                     [{simulationResult.provenance}]
                   </span>
                 </div>
@@ -1444,13 +1426,13 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               </div>
               <div className="p-6 rounded-3xl bg-slate-950/70 border border-slate-800 flex flex-col justify-between shadow-xl">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400 font-mono tracking-wider">CONSUMO / FUENTE REQ.</span>
+                  <span className="text-xs text-slate-400 font-mono tracking-wider">SUMA NOMINAL DE COMPONENTES</span>
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border bg-cyan-500/20 text-cyan-300 border-cyan-500/40">
                     [ESTIMATED]
                   </span>
                 </div>
                 <span className="text-4xl font-extralight text-indigo-400 mt-2 font-mono">{simulationResult.power} W</span>
-                <span className="text-xs text-slate-500 font-mono mt-1">Fuente requerida: {simulationResult.power > 300 ? '650W+' : 'Pico Mini PC'}</span>
+                <span className="text-xs text-slate-500 font-mono mt-1">PSU requerida: UNKNOWN (picos/transitorios y fabricante no modelados)</span>
               </div>
             </div>
 
@@ -1662,7 +1644,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
             <div className="p-8 rounded-3xl bg-slate-950/90 border border-cyan-500/40 flex flex-col gap-3 shadow-2xl">
               <div className="flex justify-between items-center">
                 <span className="text-xs uppercase tracking-widest text-cyan-400 font-mono font-bold">
-                  DIAGNÓSTICO PERICIAL DE SILICIO // PREVENCIÓN DE GASTOS
+                  HIPÓTESIS DEL MODELO DE SILICIO // NO ES DIAGNÓSTICO MEDIDO
                 </span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-800/80">
                   [{simulationResult.provenance}]
@@ -1672,7 +1654,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                 {simulationResult.bottleneck}
               </p>
               <div className="text-xs text-slate-400 font-mono mt-2 leading-relaxed">
-                * Este diagnóstico empírico previene inversiones inútiles demostrando si el cuello de botella real radica en el ancho de banda del bus de memoria compartida o en el cómputo de la GPU.
+                * Hipótesis acotada al modelo y sus multiplicadores. No demuestra el cuello de botella de tu equipo ni garantiza una mejora de compra; verificá con PresentMon/sensores y una carga reproducible.
               </div>
             </div>
           </div>
@@ -1708,8 +1690,8 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                       <div>
                         <div className="flex justify-between items-center">
                           <div className="text-[10px] uppercase tracking-widest text-cyan-400 font-mono">{game.genre}</div>
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-cyan-400">
-                            DERIVED
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-amber-300">
+                            {(userModeTweaksActive ? game.empiricalTweaked : game.empiricalBaseline).provenance}
                           </span>
                         </div>
                         <div className="text-lg font-medium text-white mt-1.5">{game.name}</div>
@@ -1728,7 +1710,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
               <div className="p-6 rounded-3xl bg-slate-950/70 border border-slate-800/90 flex flex-col justify-between shadow-xl">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400 font-mono tracking-wider">RENDIMIENTO MÁXIMO ({currentGame.name.toUpperCase()})</span>
+                  <span className="text-xs text-slate-400 font-mono tracking-wider">FPS PROMEDIO DE REFERENCIA ({currentGame.name.toUpperCase()})</span>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                     [{engineState.provenance}]
                   </span>
@@ -1737,7 +1719,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
               </div>
               <div className="p-6 rounded-3xl bg-slate-950/70 border border-slate-800/90 flex flex-col justify-between shadow-xl">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400 font-mono tracking-wider">1% LOW (FLUIDEZ DE ÉLITE)</span>
+                  <span className="text-xs text-slate-400 font-mono tracking-wider">1% LOW DE REFERENCIA</span>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                     [{engineState.provenance}]
                   </span>
@@ -1771,9 +1753,9 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                 {engineState?.verdict}
               </p>
               <div className="flex flex-wrap gap-6 mt-3 pt-4 border-t border-slate-900 text-xs font-mono text-slate-400">
-                <span>CPU: {snapshot.cpu.model} ({snapshot.cpu.cores} Cores / {snapshot.cpu.threads} Threads)</span>
-                <span>GPU: {snapshot.gpu.model}</span>
-                <span>RAM: {snapshot.memory.totalGb}GB DDR5 @ {snapshot.memory.configuredSpeedMts} MT/s (SPD: {snapshot.memory.spdSpeedMts} MT/s)</span>
+                <span>CPU: {snapshot.cpu.model} ({formatNullableMetric(snapshot.cpu.cores)} cores / {formatNullableMetric(snapshot.cpu.threads)} threads)</span>
+                <span>GPU: {snapshot.gpu.model} · VRAM dedicada {formatNullableMetric(snapshot.gpu.vramDedicatedGb, 'GB')}</span>
+                <span>RAM: {formatNullableMetric(snapshot.memory.totalGb, 'GB')} {snapshot.memory.moduleType} @ {formatNullableMetric(snapshot.memory.configuredSpeedMts, 'MT/s')} · SPD {formatNullableMetric(snapshot.memory.spdSpeedMts, 'MT/s')} · canales {formatNullableMetric(snapshot.memory.channels)}</span>
               </div>
             </div>
           </>
@@ -1787,8 +1769,8 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                 <span className="text-xs uppercase tracking-widest text-cyan-400 font-mono font-bold">SUBSYSTEM // KERNEL INTERRUPT AUDIT</span>
                 <h2 className="text-3xl font-light text-white mt-1">Auditoría de Latencia DPC & ISR</h2>
               </div>
-              <span className="px-4 py-1.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-xs rounded-2xl font-bold">
-                ESTABLE (&lt; 0.4ms) [{snapshot.kernel.provenance}]
+              <span className={`px-4 py-1.5 font-mono text-xs rounded-2xl font-bold border ${kernelPeakMs === null ? 'bg-slate-800/60 border-slate-700 text-slate-300' : kernelPeakMs < 0.4 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
+                {kernelPeakMs === null ? 'ESTADO UNKNOWN · SIN DOS PICOS ETW MEDIDOS' : kernelPeakMs < 0.4 ? `PICO MEDIDO ${formatNullableMetric(kernelPeakMs, 'ms')} (< 0,4 ms)` : `ATENCIÓN · PICO MEDIDO ${formatNullableMetric(kernelPeakMs, 'ms')}`} [{snapshot.kernel.provenance}]
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 font-mono">
@@ -1797,7 +1779,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                   <span>ISR Latency Peak</span>
                   <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">{snapshot.kernel.isrLatencyMs.provenance}</span>
                 </div>
-                <div className="text-3xl font-light text-white mt-2">{snapshot.kernel.isrLatencyMs.value} ms</div>
+                <div className="text-3xl font-light text-white mt-2">{formatNullableMetric(snapshot.kernel.isrLatencyMs.value, 'ms')}</div>
                 <div className="text-[11px] text-slate-500 mt-1">{snapshot.kernel.isrLatencyMs.source}</div>
               </div>
               <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-inner">
@@ -1805,7 +1787,7 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                   <span>DPC Execution Spike</span>
                   <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">{snapshot.kernel.dpcLatencyMs.provenance}</span>
                 </div>
-                <div className="text-3xl font-light text-cyan-400 mt-2">{snapshot.kernel.dpcLatencyMs.value} ms</div>
+                <div className="text-3xl font-light text-cyan-400 mt-2">{formatNullableMetric(snapshot.kernel.dpcLatencyMs.value, 'ms')}</div>
                 <div className="text-[11px] text-slate-500 mt-1">{snapshot.kernel.dpcLatencyMs.source}</div>
               </div>
               <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-inner">
@@ -1813,8 +1795,8 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                   <span>Driver Culprit Check</span>
                   <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">{snapshot.kernel.provenance}</span>
                 </div>
-                <div className="text-base font-semibold text-emerald-400 mt-2">{snapshot.kernel.culpritDriver}</div>
-                <div className="text-[11px] text-slate-500 mt-1">Timer Resolution: {userModeTweaksActive ? '0.500 ms' : '15.625 ms'}</div>
+                <div className="text-base font-semibold text-slate-300 mt-2">{snapshot.kernel.culpritDriver}</div>
+                <div className="text-[11px] text-slate-500 mt-1">Timer Resolution del host: {formatNullableMetric(snapshot.kernel.timerResolutionMs, 'ms')} · la simulación de políticas no lo modifica</div>
               </div>
             </div>
           </div>
@@ -1829,109 +1811,83 @@ Dictamen Técnico Pericial: ${simulationResult.bottleneck}
                 <h2 className="text-3xl font-light text-white mt-1">Telemetría de Canales de Memoria</h2>
               </div>
               <span className="px-4 py-1.5 bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 font-mono text-xs rounded-2xl font-bold">
-                {snapshot.memory.channels > 0 ? `${snapshot.memory.channels === 2 ? 'DUAL-CHANNEL' : 'SINGLE-CHANNEL'} ${snapshot.memory.moduleType}` : 'CANALES // NO DETECTADOS'} [{snapshot.memory.provenance}]
+                {snapshot.memory.channels !== null && snapshot.memory.channels > 0 ? `${snapshot.memory.channels === 2 ? 'DUAL-CHANNEL' : snapshot.memory.channels === 1 ? 'SINGLE-CHANNEL' : `${snapshot.memory.channels} CANALES REPORTADOS`} · ${snapshot.memory.moduleType}` : 'CANALES // UNKNOWN'} [{snapshot.memory.provenance}]
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 font-mono text-sm">
               <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col gap-3 shadow-inner">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400">Velocidad Efectiva vs. SPD Nominal</span>
-                  <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">SYSTEM_REPORTED</span>
+                  <span className="text-xs text-slate-400">Velocidad configurada vs. SPD nominal</span>
+                  <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">{snapshot.memory.provenance}</span>
                 </div>
                 <span className="text-2xl text-white">
-                  {snapshot.memory.configuredSpeedMts} MT/s <span className="text-xs text-slate-400">(Efectiva)</span> / {snapshot.memory.spdSpeedMts} MT/s <span className="text-xs text-slate-400">(SPD)</span>
+                  {formatNullableMetric(snapshot.memory.configuredSpeedMts, 'MT/s')} <span className="text-xs text-slate-400">(configurada)</span> / {formatNullableMetric(snapshot.memory.spdSpeedMts, 'MT/s')} <span className="text-xs text-slate-400">(SPD)</span>
                 </span>
                 <span className="text-xs text-slate-500">
-                  Ancho de banda efectivo de bus: {snapshot.memory.effectiveBandwidthGbps.value} GB/s
+                  PHY teórico: {formatNullableMetric(snapshot.memory.effectiveBandwidthGbps.theoreticalGBps, 'GB/s')} [CALCULATED si hay canales + MT/s] · Efectivo: {formatNullableMetric(snapshot.memory.effectiveBandwidthGbps.value, 'GB/s')} [{snapshot.memory.effectiveBandwidthGbps.provenance}]
                 </span>
               </div>
               <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col gap-3 shadow-inner">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-slate-400">Asignación de VRAM Compartida</span>
-                  <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">SYSTEM_REPORTED</span>
+                  <span className="text-xs text-slate-400">VRAM dedicada y asignación compartida</span>
+                  <span className="text-[10px] text-cyan-400 border border-cyan-500/30 px-1 rounded">{snapshot.gpu.vramSharedGb === null ? 'UNKNOWN' : snapshot.gpu.provenance}</span>
                 </div>
-                <span className="text-2xl text-cyan-400">{snapshot.gpu.vramSharedGb} GB Dinámicos de Sistema</span>
+                <span className="text-2xl text-cyan-400">Dedicada {formatNullableMetric(snapshot.gpu.vramDedicatedGb, 'GB')} · Compartida {formatNullableMetric(snapshot.gpu.vramSharedGb, 'GB')}</span>
                 <span className="text-xs text-slate-500">
-                  Controlador: {snapshot.gpu.driverVersion} // iGPU Alder Lake 64 EUs
+                  Modelo registrado: {snapshot.gpu.model} · Controlador: {snapshot.gpu.driverVersion}. No se deduce iGPU/EUs ni VRAM compartida desde el nombre.
                 </span>
               </div>
             </div>
           </div>
         )}
 
-        {/* MÓDULO: REMEDIATION (USER MODE TWEAKS) */}
+        {/* MÓDULO: CHECKLIST NO EJECUTABLE */}
         {activeModule === 'remediation' && (
-          <div className="mb-10 p-10 rounded-3xl bg-slate-950/90 border border-slate-800/90 flex flex-col gap-6 font-mono shadow-2xl">
+          <div className="mb-10 p-6 md:p-10 rounded-3xl bg-slate-950/90 border border-slate-800/90 flex flex-col gap-6 font-mono shadow-2xl">
             <div>
-              <span className="text-xs uppercase tracking-widest text-cyan-400 font-bold">SUBSYSTEM // USER MODE SYSTEM TWEAKS</span>
-              <h2 className="text-3xl font-light text-white mt-1">Centro de Empaquetado y Remediación</h2>
+              <span className="text-xs uppercase tracking-widest text-cyan-400 font-bold">CHECKLIST // SIN CAMBIOS EN EL SISTEMA OPERATIVO</span>
+              <h2 className="text-3xl font-light text-white mt-1">Paquete descriptivo y verificación externa</h2>
               <p className="text-sm text-slate-400 mt-2 leading-relaxed">
-                Genera scripts autónomos listos para aplicar optimizaciones de afinidad de P-Cores en el procesador {snapshot.cpu.model} mediante llamadas estándar a la Win32 API y políticas de Kernel (User Mode) sin instalar software residente invasivo.
+                El ZIP contiene únicamente el registro JSON nullable, un informe TXT, un manifiesto SHA-256 y una guía. No incluye .cmd, .ps1 ni ejecutables; no modifica afinidad, timer, registro, voltaje ni esquemas de energía de {snapshot.cpu.model}.
               </p>
             </div>
-            <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-slate-300 shadow-inner space-y-2">
-              <div><code>[OK] Affinitization: P-Cores (Cores 0-3) vinculados a hilos pesados de renderizado.</code></div>
-              <div><code>[OK] Win32 Multimedia Timer: Solicitud de 0.500 ms enviada via NtSetTimerResolution.</code></div>
-              <div><code>[OK] Power Scheme: C-States transitorios bloqueados para eliminar jitter de frametime.</code></div>
+            <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 text-xs text-slate-300 shadow-inner space-y-3">
+              <div><code>[NO EJECUTADO] Afinidad P-Core: topología P/E del registro = pCores {formatNullableMetric(snapshot.cpu.pCores)} / eCores {formatNullableMetric(snapshot.cpu.eCores)}. No asumir cores 0–3.</code></div>
+              <div><code>[NO EJECUTADO] Timer del host: {formatNullableMetric(snapshot.kernel.timerResolutionMs, 'ms')}. El selector de políticas sólo cambia el escenario de referencia.</code></div>
+              <div><code>[PENDIENTE] Repetir la misma carga y capturar FPS/1% low con PresentMon y DPC/ISR con ETW antes de atribuir mejoras.</code></div>
+              <div><code>[INTEGRIDAD] SHA-256 del payload canónico y de cada archivo UTF-8 incluido en SHA256SUMS.txt; no equivale a firma de autoría ni certificación.</code></div>
             </div>
           </div>
         )}
 
         {/* MÓDULO: INSTRUCTIONS */}
         {activeModule === 'instructions' && (
-          <div className="mb-10 p-10 rounded-3xl bg-slate-950/95 border border-amber-500/40 flex flex-col gap-8 text-slate-200 shadow-2xl">
+          <div className="mb-10 p-6 md:p-10 rounded-3xl bg-slate-950/95 border border-amber-500/40 flex flex-col gap-8 text-slate-200 shadow-2xl">
             <div className="border-b border-slate-800 pb-5">
-              <span className="text-xs uppercase tracking-[0.25em] text-amber-400 font-mono font-bold">MANUAL PERICIAL DE ÉLITE // GUÍA DE USO DUAL</span>
-              <h2 className="text-3xl font-light text-white mt-1">Instrucciones Operativas y de Ingeniería Comercial</h2>
-              <p className="text-sm text-slate-400 mt-2">
-                Documentación técnica rigurosa diseñada para guiar al cliente final con claridad absoluta y otorgar al ingeniero de sistemas el rigor metrológico necesario.
-              </p>
+              <span className="text-xs uppercase tracking-[0.25em] text-amber-400 font-mono font-bold">MANUAL TÉCNICO // ALCANCE Y LÍMITES</span>
+              <h2 className="text-3xl font-light text-white mt-1">Cómo separar referencia, registro y medición</h2>
+              <p className="text-sm text-slate-400 mt-2">Guía operativa para no confundir un escenario pedagógico con una captura del equipo ni con una certificación.</p>
             </div>
-
-            {/* Pista A: Principiantes */}
-            <div className="p-8 rounded-3xl bg-slate-900/90 border border-slate-800 flex flex-col gap-4 shadow-xl">
-              <div className="flex items-center gap-3">
-                <span className="px-4 py-1.5 bg-cyan-500/20 text-cyan-400 font-mono text-xs rounded-2xl font-bold">PISTA A // PRINCIPIANTES</span>
-                <h3 className="text-2xl font-medium text-white">¿Cómo exprimir al máximo tu Mini PC con Mundo Evo?</h3>
-              </div>
-              <ol className="list-decimal list-inside text-sm text-slate-300 space-y-3.5 leading-relaxed">
-                <li><strong className="text-white">Seleccione su Título:</strong> Haga clic en la tarjeta del juego que desea auditar (ej. Valorant o Counter-Strike 2). Las métricas se adaptarán al instante.</li>
-                <li><strong className="text-white">Comprenda la Fluidez Real:</strong>
-                  <ul className="list-disc list-inside ml-6 mt-1 text-slate-400 space-y-1">
-                    <li><em>FPS Máximos:</em> Capacidad pura de renderizado del procesador gráfico integrado.</li>
-                    <li><em>1% Low:</em> El indicador más importante. Mide la estabilidad en momentos críticos de combate para evitar micro-tirones.</li>
-                  </ul>
-                </li>
-                <li><strong className="text-white">Active las Políticas de Rendimiento:</strong> Presione el botón principal para fijar afinidades en procesador y estabilizar el bus de memoria.</li>
-                <li><strong className="text-white">Exporte su Dossier:</strong> Descargue el paquete comprimido `.zip` con los scripts o el reporte pericial para entrega en taller.</li>
+            <div className="p-6 md:p-8 rounded-3xl bg-slate-900/90 border border-slate-800 flex flex-col gap-4 shadow-xl">
+              <span className="self-start px-4 py-1.5 bg-cyan-500/20 text-cyan-400 font-mono text-xs rounded-2xl font-bold">PISTA A // USUARIO</span>
+              <ol className="list-decimal list-inside text-sm text-slate-300 space-y-3 leading-relaxed">
+                <li><strong className="text-white">Leé la referencia:</strong> FPS y 1% low pertenecen al escenario fijo i3-1220P/UHD [ESTIMATED], no al procesador mostrado en tu registro.</li>
+                <li><strong className="text-white">Explorá el Sandbox:</strong> los componentes alternativos y el botón de políticas cambian sólo la proyección [SIMULATED]. No aplican tweaks ni restauran Windows.</li>
+                <li><strong className="text-white">Comprobá en tu PC:</strong> repetí exactamente la misma escena, versión, resolución y duración; capturá baseline e intervención con herramientas externas.</li>
+                <li><strong className="text-white">Exportá sin sobreafirmar:</strong> el TXT/ZIP documenta origen, UNKNOWN y hashes SHA-256. La etiqueta de taller es USER_ENTERED y no certifica resultados.</li>
               </ol>
             </div>
-
-            {/* Pista B: Ingenieros */}
-            <div className="p-8 rounded-3xl bg-slate-900/90 border border-slate-800 flex flex-col gap-4 shadow-xl">
-              <div className="flex items-center gap-3">
-                <span className="px-4 py-1.5 bg-amber-500/20 text-amber-400 font-mono text-xs rounded-2xl font-bold">PISTA B // INGENIERÍA DE SISTEMAS</span>
-                <h3 className="text-2xl font-medium text-white">Arquitectura de Silicio, Ancho de Banda y Mitigación User Mode</h3>
-              </div>
+            <div className="p-6 md:p-8 rounded-3xl bg-slate-900/90 border border-slate-800 flex flex-col gap-4 shadow-xl">
+              <span className="self-start px-4 py-1.5 bg-amber-500/20 text-amber-400 font-mono text-xs rounded-2xl font-bold">PISTA B // INGENIERÍA</span>
               <div className="text-sm text-slate-300 space-y-4 leading-relaxed font-mono">
-                <p>
-                  <strong className="text-white font-sans text-base block mb-1">1. Mitigación de Cuello de Botella en Memoria Compartida (DDR5):</strong>
-                  El <code className="text-cyan-400">{snapshot.cpu.model}</code> carece de VRAM dedicada, obligando a la iGPU Intel UHD a disputar ciclos de reloj con los núcleos de CPU en el bus DDR5 a <code className="text-cyan-400">{snapshot.memory.configuredSpeedMts} MT/s</code>. El motor mitiga la contención mediante el aislamiento de hilos secundarios.
-                </p>
-                <p>
-                  <strong className="text-white font-sans text-base block mb-1">2. Afinidad de Núcleos Híbridos (P-Cores vs E-Cores):</strong>
-                  Los hilos de renderizado pesado se fijan de forma estricta en los Performance Cores (P-Cores) para prevenir picos de latencia en el controlador del Kernel <code className="text-cyan-400">dxgkrnl.sys</code>, aislando los E-Cores para telemetría secundaria.
-                </p>
-                <p>
-                  <strong className="text-white font-sans text-base block mb-1">3. Auditoría del Script de Remediación (User Mode .cmd / PowerShell):</strong>
-                  Ejemplo de comandos ejecutados en User Mode (Win32 API) para certificación de taller:
-                </p>
-                <pre className="p-5 rounded-2xl bg-slate-950 text-emerald-400 text-xs overflow-x-auto border border-slate-800">
-{`@echo off
-title MUNDO EVO // USER MODE SYSTEM TWEAKS
-powercfg -setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
-powershell -Command "Get-Process valorant | ForEach-Object { $_.ProcessorAffinity = 0x03 }"`}
-                </pre>
+                <p><strong className="text-white font-sans text-base block mb-1">1. Memoria e iGPU/dGPU:</strong> sólo una iGPU sin VRAM dedicada comparte memoria del sistema de esa forma. El registro actual declara VRAM dedicada {formatNullableMetric(snapshot.gpu.vramDedicatedGb, 'GB')} y compartida {formatNullableMetric(snapshot.gpu.vramSharedGb, 'GB')}; no se infiere arquitectura por el nombre {snapshot.gpu.model}.</p>
+                <p><strong className="text-white font-sans text-base block mb-1">2. Topología y drivers:</strong> P-Cores={formatNullableMetric(snapshot.cpu.pCores)}, E-Cores={formatNullableMetric(snapshot.cpu.eCores)}, ISR/DPC={snapshot.kernel.provenance}. Sin esos datos no se fijan máscaras de afinidad ni se declara dxgkrnl.sys como culpable.</p>
+                <p><strong className="text-white font-sans text-base block mb-1">3. Protocolo mínimo de comprobación:</strong></p>
+                <pre className="p-5 rounded-2xl bg-slate-950 text-cyan-200 text-xs overflow-x-auto border border-slate-800 whitespace-pre-wrap">{`1. Congelar build, drivers, resolución, escena y duración.
+2. Capturar A y B con PresentMon (FPS avg + 1% low + frametimes).
+3. Capturar ETW si se investigan ISR/DPC; conservar huecos como UNKNOWN.
+4. Revertir cualquier cambio externo y verificar estado; no usar este ZIP como script.
+5. Reportar delta descriptivo de esa ejecución, nunca ganancia universal.`}</pre>
               </div>
             </div>
           </div>
@@ -1951,7 +1907,14 @@ powershell -Command "Get-Process valorant | ForEach-Object { $_.ProcessorAffinit
             {userModeTweaksActive ? <span className="font-mono">{t.restoreBtn}</span> : <span className="font-mono">{t.optimizeBtn}</span>}
           </button>
 
-          <div className="flex gap-4">
+          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+            <button
+              type="button"
+              onClick={handleDownloadJson}
+              className="px-6 py-5 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-mono text-xs transition-all duration-200 flex items-center justify-center shadow-md cursor-pointer"
+            >
+              DESCARGAR JSON (.JSON)
+            </button>
             <button
               type="button"
               onClick={handleDownloadRemediationZip}

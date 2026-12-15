@@ -180,28 +180,28 @@ export const Page04MetodoEvo: React.FC = () => {
             <div className="space-y-1.5 font-mono-tech text-[10px]">
               <div className="p-2 bg-black/60 border border-red-900/40 rounded flex items-center justify-between">
                 <span className="text-zinc-400">CANAL DE BUS:</span>
-                <span className="text-red-400 font-bold">Single Channel (1×16 GB o slots 1-2)</span>
+                <span className="text-red-400 font-bold">Single Channel (ej.: 1×16 GB)</span>
               </div>
               <div className="p-2 bg-black/60 border border-yellow-900/40 rounded flex items-center justify-between">
                 <span className="text-zinc-400">FRECUENCIA:</span>
                 <span className="text-yellow-400 font-bold">2133 MHz (XMP apagado)</span>
               </div>
               <div className="p-2 bg-black/60 border border-zinc-800 rounded flex items-center justify-between">
-                <span className="text-zinc-400">ANCHO DE BANDA:</span>
-                <span className="text-red-400 font-bold">17.0 GB/s (en vez de 51.2 GB/s)</span>
+                <span className="text-zinc-400">ANCHO DE BANDA (EJEMPLO):</span>
+                <span className="text-red-400 font-bold">≈17,1 GB/s teóricos por canal DDR4-2133</span>
               </div>
               <div className="p-2 bg-black/60 border border-zinc-800 rounded flex items-center justify-between">
-                <span className="text-zinc-400">RESERVADA HARDWARE:</span>
-                <span className="text-zinc-300">2.1 GB tomados por iGPU</span>
+                <span className="text-zinc-400">RESERVADA POR HARDWARE (EJEMPLO):</span>
+                <span className="text-zinc-300">2,1 GB asignados a hardware / iGPU (variable)</span>
               </div>
               <div className="p-2 bg-black/60 border border-emerald-900/40 rounded flex items-center justify-between">
-                <span className="text-zinc-400">DISPONIBLE REAL:</span>
+                <span className="text-zinc-400">DISPONIBLE REAL (EJEMPLO):</span>
                 <span className="text-emerald-400 font-bold">13.9 GB para el sistema</span>
               </div>
             </div>
 
             <p className="text-[10.5px] text-zinc-400 leading-snug bg-black/40 p-2 rounded border border-zinc-800/80">
-              <span className="text-yellow-400 font-semibold">El veredicto:</span> La máquina tiene 16 GB instalados, pero opera al <strong className="text-white">33% del ancho de banda</strong> que el CPU soporta, provocando micro-stuttering constante en juegos y demoras en render.
+              <span className="text-yellow-400 font-semibold">Lectura correcta:</span> DDR4-2133 transfiere hasta 17,1 GB/s por canal de 64 bits (valor teórico). Dos canales a DDR4-2133 rondan 34,1 GB/s; 51,2 GB/s corresponde a dos canales DDR4-3200. El ancho real depende de la plataforma y la carga: no atribuyas micro-stuttering a la RAM sin medirlo.
             </p>
           </div>
         </div>

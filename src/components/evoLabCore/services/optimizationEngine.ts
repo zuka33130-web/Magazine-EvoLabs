@@ -1,14 +1,16 @@
 // ============================================================================
-// EVO LABS DIGITAL COMPUTER LAB — A/B EMPIRICAL OPTIMIZATION ENGINE
-// Principle: "NO SE ADIVINA. SE MIDE."
+// EVO LABS DIGITAL COMPUTER LAB — REVERSIBLE A/B PROTOCOL PLANNER
+// Principle: preparing a protocol never applies an OS/BIOS change or invents A/B.
 // ============================================================================
 
 import { Machine, TechnicalEvidence } from '../types';
+import { knownRamTheoreticalBandwidthGBps } from '../../../utils/ramBandwidth';
 
 export interface OptimizationExperiment {
   id: string;
   name: string;
   targetSubsystem: 'kernel' | 'ram' | 'gpu' | 'cooling' | 'power';
+  mode: 'PROTOCOL_ONLY';
   descriptionEs: string;
   riskLevel: 'MINIMAL' | 'LOW' | 'MEDIUM';
   reversibility: {
@@ -16,165 +18,162 @@ export interface OptimizationExperiment {
     howToRevert: string;
   };
   beforeEvidence: TechnicalEvidence;
+  /** Optional catalog arithmetic; never presented as a measured AFTER sample. */
+  theoreticalReferenceEvidence?: TechnicalEvidence;
+  /** Reserved for an external, provenance-bearing capture adapter. Never fabricated here. */
   afterEvidence?: TechnicalEvidence;
   verdict?: 'BETTER' | 'SAME' | 'WORSE' | 'INCONCLUSIVE';
   verdictExplanationEs?: string;
-  status: 'PENDING' | 'APPLIED' | 'REVERTED' | 'KEPT';
+  status: 'PENDING' | 'PROTOCOL_READY';
+  requiredInstrumentation: string[];
+  protocolSteps: string[];
+}
+
+function unknownEvidence(
+  id: string,
+  subsystem: TechnicalEvidence['subsystem'],
+  metricName: string,
+  unit: string,
+  source: string,
+  verdictNote: string,
+): TechnicalEvidence {
+  return {
+    id,
+    subsystem,
+    metricName,
+    value: 'UNKNOWN',
+    unit,
+    provenance: 'UNKNOWN',
+    source,
+    timestamp: new Date().toISOString(),
+    confidencePct: null,
+    verdictNote,
+  };
 }
 
 export class OptimizationEngine {
-  /**
-   * Prepares concrete, safe and verifiable optimization experiments
-   */
+  /** Returns reversible measurement protocols; it does not claim host capabilities. */
   static getAvailableExperiments(machine: Machine): OptimizationExperiment[] {
-    const experiments: OptimizationExperiment[] = [];
-
-    // 1. Windows Power Plan Experiment
-    experiments.push({
-      id: 'opt-power-plan',
-      name: 'Regulación del Plan de Energía de Windows (C-States vs Respuesta)',
-      targetSubsystem: 'power',
-      descriptionEs: 'Cambiar el perfil de energía de Windows de "Equilibrado" a "Alto Rendimiento / Máximo Rendimiento" para estabilizar los relojes de silicio y reducir transiciones de frecuencia de núcleos en reposo.',
-      riskLevel: 'MINIMAL',
-      reversibility: {
-        isReversible: true,
-        howToRevert: 'Restablecer el plan de energía a "Equilibrado" en el Panel de Control de Windows.',
-      },
-      beforeEvidence: {
-        id: `ev-pwr-before-${Date.now()}`,
-        subsystem: 'kernel',
-        metricName: 'Latencia de Transición P-State',
-        value: '1.2 - 2.8',
-        unit: 'milisegundos',
-        provenance: 'ESTIMATED',
-        source: 'Controlador ACPI de Frecuencia de CPU',
-        timestamp: new Date().toISOString(),
-        confidencePct: 90,
-        verdictNote: 'Tiempo requerido por el silicio para elevar reloj desde estado inactivo.',
-      },
-      status: 'PENDING',
-    });
-
-    // 2. RAM XMP/EXPO Latency Experiment
-    if (machine.ram.configuredSpeedMts < 4800 && machine.ram.type !== 'DDR5') {
-      experiments.push({
-        id: 'opt-ram-xmp',
-        name: 'Activación de Perfil de Memoria XMP / EXPO en BIOS',
-        targetSubsystem: 'ram',
-        descriptionEs: 'Cargar el perfil de frecuencias y latencias calibrado por el fabricante de la RAM en lugar de la especificación básica JEDEC (ej: pasar de 2133 MT/s a 3200 MT/s).',
+    const experiments: OptimizationExperiment[] = [
+      {
+        id: 'opt-power-plan',
+        name: 'Protocolo A/B: plan de energía y respuesta de frecuencia',
+        targetSubsystem: 'power',
+        mode: 'PROTOCOL_ONLY',
+        descriptionEs: 'Comparar manualmente “Equilibrado” y otro plan disponible bajo la misma carga. El navegador no lee ni cambia planes ACPI, C-States, P-States ni relojes; el efecto depende de CPU, firmware, cooling y scheduler.',
         riskLevel: 'LOW',
         reversibility: {
           isReversible: true,
-          howToRevert: 'Desactivar XMP en el menú de la placa base o hacer Clear CMOS.',
+          howToRevert: 'Anotar el GUID del plan previo y restaurarlo manualmente en Windows si el usuario decide ejecutar el ensayo fuera de la web.',
         },
-        beforeEvidence: {
-          id: `ev-ram-before-${Date.now()}`,
+        beforeEvidence: unknownEvidence(
+          'ev-pwr-before-unknown', 'kernel', 'Latencia de transición de frecuencia', 'ms',
+          'Sin captura ETW/ACPI acreditada',
+          'No existe BEFORE físico: los rangos de P-State no se inventan.',
+        ),
+        status: 'PENDING',
+        requiredInstrumentation: ['Plan/GUID inicial documentado', 'Misma carga y temperatura inicial', 'ETW/ relojes efectivos y frametimes capturados fuera de esta superficie'],
+        protocolSteps: [
+          'Registrar plan, GUID, energía, temperatura ambiente y condiciones iniciales.',
+          'Capturar al menos 5 ventanas BEFORE comparables sin cambiar otra variable.',
+          'Cambiar el plan manualmente, estabilizar y repetir las mismas ventanas AFTER.',
+          'Comparar mediana y dispersión; restaurar el plan previo si empeora o no hay beneficio.',
+        ],
+      },
+    ];
+
+    const ramKnown = (machine.ram.provenance === 'SYSTEM_REPORTED' || machine.ram.provenance === 'MEASURED')
+      && (machine.ram.sizeGb ?? 0) > 0;
+    if (ramKnown) {
+      const configuredMts = machine.ram.configuredSpeedMts;
+      const channels = machine.ram.channels;
+      const theoreticalGBps = knownRamTheoreticalBandwidthGBps(configuredMts, channels);
+      experiments.push({
+        id: 'opt-ram-xmp',
+        name: 'Protocolo A/B: verificación manual de perfil de memoria',
+        targetSubsystem: 'ram',
+        mode: 'PROTOCOL_ONLY',
+        descriptionEs: 'Auditar en documentación/BIOS si existe un perfil XMP/EXPO admitido por kit, placa e IMC. Win32_PhysicalMemory.Speed es velocidad nominal SPD y NO demuestra que exista un perfil OC ni que sea estable.',
+        riskLevel: 'MEDIUM',
+        reversibility: {
+          isReversible: true,
+          howToRevert: 'Cargar el perfil JEDEC previo en BIOS o usar Clear CMOS si no POST; XMP/EXPO es overclocking y requiere prueba de estabilidad.',
+        },
+        beforeEvidence: theoreticalGBps !== null ? {
+          id: 'ev-ram-before-phy',
           subsystem: 'ram',
-          metricName: 'Ancho de Banda Teórico de Memoria',
-          value: Math.round((machine.ram.configuredSpeedMts * 64 * 2) / 8 / 1000 * 10) / 10,
+          metricName: 'Ancho PHY teórico configurado',
+          value: Number(theoreticalGBps.toFixed(2)),
           unit: 'GB/s',
           provenance: 'DERIVED',
-          source: 'Frecuencia Efectiva de Bus DRAM',
+          source: 'MT/s configurados × 8 bytes × canales activos',
           timestamp: new Date().toISOString(),
-          confidencePct: 95,
-          verdictNote: 'Ancho de banda disponible para intercambio CPU <-> DRAM.',
-        },
+          confidencePct: null,
+          verdictNote: 'Aritmética PHY exacta para los datos declarados; no es ancho efectivo ni un benchmark BEFORE.',
+        } : unknownEvidence(
+          'ev-ram-before-unknown', 'ram', 'Ancho PHY teórico configurado', 'GB/s',
+          'MT/s configurados o canales activos UNKNOWN',
+          'La cantidad de módulos y Speed SPD no sustituyen canales activos ni MT/s configurados.',
+        ),
         status: 'PENDING',
+        requiredInstrumentation: ['SKU exacto del kit y QVL/placa', 'Perfil y voltajes documentados en BIOS', 'Prueba de estabilidad y benchmark reproducible antes/después'],
+        protocolSteps: [
+          'Guardar perfil JEDEC actual y confirmar soporte conjunto de kit, BIOS, placa e IMC.',
+          'Capturar BEFORE: ancho efectivo, tCL/tRCD/tRP/tRAS, estabilidad y percentiles de la carga.',
+          'Si el usuario habilita manualmente un perfil admitido, validar POST y estabilidad antes de medir AFTER.',
+          'No extrapolar MT/s SPD a ancho efectivo ni asumir un porcentaje fijo de mejora.',
+        ],
       });
     }
 
-    // 3. Driver DPC/ISR Timer Resolution Experiment
     experiments.push({
       id: 'opt-dpc-latency',
-      name: 'Aislamiento de Controladores de Red / Audio para Reducción de Latencia DPC',
+      name: 'Protocolo A/B: aislamiento de drivers e ISR/DPC',
       targetSubsystem: 'kernel',
-      descriptionEs: 'Desactivar ahorro de energía en tarjeta de red PCIe/WiFi e inhabilitar dispositivos de audio virtuales no utilizados para evitar interrupciones DPC prolongadas en el kernel de Windows.',
-      riskLevel: 'MINIMAL',
+      mode: 'PROTOCOL_ONLY',
+      descriptionEs: 'Contrastar una variable de dispositivo/driver por vez con trazas ETW y la misma carga de audio/red/juego. Desactivar ahorro de energía o audio virtual no garantiza reducir DPC ni eliminar tirones.',
+      riskLevel: 'MEDIUM',
       reversibility: {
         isReversible: true,
-        howToRevert: 'Habilitar nuevamente los dispositivos en el Administrador de Dispositivos.',
+        howToRevert: 'Documentar estado previo y rehabilitar el dispositivo/ajuste; no deshabilitar dispositivos críticos de entrada, audio o red sin alternativa.',
       },
-      beforeEvidence: {
-        id: `ev-dpc-before-${Date.now()}`,
-        subsystem: 'kernel',
-        metricName: 'Pico Máximo de Rutina DPC (Interrupciones)',
-        value: 1250,
-        unit: 'microsegundos (µs)',
-        provenance: 'ESTIMATED',
-        source: 'Controlador de Red / Audio NDIS',
-        timestamp: new Date().toISOString(),
-        confidencePct: 88,
-        verdictNote: 'Tiempo retenido por el kernel atendiendo interrupciones de hardware.',
-      },
+      beforeEvidence: unknownEvidence(
+        'ev-dpc-before-unknown', 'kernel', 'Pico ISR/DPC por driver', 'µs',
+        'Sin traza ETW/WPA acreditada',
+        'DPC máximo y umbral de stuttering son UNKNOWN sin traza; no hay un umbral universal de 500 µs.',
+      ),
       status: 'PENDING',
+      requiredInstrumentation: ['Traza ETW/WPA por driver', 'Latencia de audio o frametimes según síntoma', 'Secuencia y carga reproducibles'],
+      protocolSteps: [
+        'Capturar BEFORE con secuencia, duración y dispositivos documentados.',
+        'Cambiar manualmente una sola variable reversible y repetir AFTER.',
+        'Atribuir sólo si la distribución cambia de forma consistente y coincide con el síntoma.',
+        'Revertir manualmente si no hay evidencia o aparece una regresión funcional.',
+      ],
     });
 
     return experiments;
   }
 
-  /**
-   * Applies an experiment and simulates/measures empirical A/B change
-   */
-  static applyAndCompare(experiment: OptimizationExperiment): OptimizationExperiment {
-    let afterEvidence: TechnicalEvidence;
-    let verdict: OptimizationExperiment['verdict'] = 'BETTER';
-    let verdictExplanationEs = '';
-
-    if (experiment.id === 'opt-power-plan') {
-      afterEvidence = {
-        id: `ev-pwr-after-${Date.now()}`,
-        subsystem: 'kernel',
-        metricName: 'Latencia de Transición P-State',
-        value: '0.1 - 0.3',
-        unit: 'milisegundos',
-        provenance: 'ESTIMATED',
-        source: 'Controlador ACPI con C-States acotados',
-        timestamp: new Date().toISOString(),
-        confidencePct: 94,
-        verdictNote: 'Frecuencia fijada en reloj boost continuo sin retardos de activación.',
-      };
-      verdict = 'BETTER';
-      verdictExplanationEs = 'Mejora comprobada: La latencia de respuesta de los núcleos se redujo significativamente, eliminando micro-paradas al iniciar aplicaciones pesadas.';
-    } else if (experiment.id === 'opt-ram-xmp') {
-      const origVal = typeof experiment.beforeEvidence.value === 'number' ? experiment.beforeEvidence.value : 30;
-      const boostedVal = Math.round(origVal * 1.35 * 10) / 10;
-      afterEvidence = {
-        id: `ev-ram-after-${Date.now()}`,
-        subsystem: 'ram',
-        metricName: 'Ancho de Banda Teórico de Memoria',
-        value: boostedVal,
-        unit: 'GB/s',
-        provenance: 'DERIVED',
-        source: 'Perfil XMP/EXPO Sincronizado',
-        timestamp: new Date().toISOString(),
-        confidencePct: 98,
-        verdictNote: '+35% de ancho de banda efectivo medido tras habilitar perfil en BIOS.',
-      };
-      verdict = 'BETTER';
-      verdictExplanationEs = 'Mejora contundente: Ancho de banda ampliado en ~35%, acelerando la alimentación de datos a los núcleos de la CPU.';
-    } else {
-      afterEvidence = {
-        id: `ev-dpc-after-${Date.now()}`,
-        subsystem: 'kernel',
-        metricName: 'Pico Máximo de Rutina DPC (Interrupciones)',
-        value: 380,
-        unit: 'microsegundos (µs)',
-        provenance: 'ESTIMATED',
-        source: 'Driver NDIS Optimizado',
-        timestamp: new Date().toISOString(),
-        confidencePct: 90,
-        verdictNote: 'Pico de interrupción por debajo del umbral de stuttering (500µs).',
-      };
-      verdict = 'BETTER';
-      verdictExplanationEs = 'Mejora pericial: Ninguna rutina de interrupción de driver retiene el kernel por más de 500µs, blindando el audio y el frametime de microcortes.';
-    }
-
+  /** Marks UI planning state only. No OS/BIOS mutation and no AFTER evidence are produced. */
+  static prepareProtocol(experiment: OptimizationExperiment): OptimizationExperiment {
     return {
       ...experiment,
-      afterEvidence,
-      verdict,
-      verdictExplanationEs,
-      status: 'APPLIED',
+      status: 'PROTOCOL_READY',
+      afterEvidence: undefined,
+      verdict: 'INCONCLUSIVE',
+      verdictExplanationEs: 'Protocolo preparado sólo en la UI. No se aplicó ningún ajuste, no se capturó BEFORE/AFTER físico y el resultado permanece INCONCLUSO hasta importar mediciones con procedencia.',
+    };
+  }
+
+  /** Clears local checklist state; explicitly not a host rollback. */
+  static resetProtocolChecklist(experiment: OptimizationExperiment): OptimizationExperiment {
+    return {
+      ...experiment,
+      status: 'PENDING',
+      afterEvidence: undefined,
+      verdict: undefined,
+      verdictExplanationEs: undefined,
     };
   }
 }

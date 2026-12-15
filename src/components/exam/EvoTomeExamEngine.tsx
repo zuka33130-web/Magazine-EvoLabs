@@ -37,6 +37,7 @@ import {
   SequenceStep,
 } from './types';
 import { getExamBankForTomo } from './data';
+import { createExamAttemptSeed, gradeExamQuestions, prepareExamAttempt } from '../../education/assessmentEngine';
 import { EvoExamVisualRenderer } from './EvoExamVisualRenderer';
 import {
   getExamHistory,
@@ -58,6 +59,9 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   onGoToChapter,
   onGoToModule,
   onContinueToLab,
+  continueLabel,
+  backToCoverLabel,
+  backToIndexLabel,
   onOpenCompletionScreen,
   onExamPassed,
 }) => {
@@ -75,6 +79,9 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   const [userAnswers, setUserAnswers] = useState<Record<string, UserExamAnswer>>({});
   const [attemptHistory, setAttemptHistory] = useState<ExamAttemptRecord[]>([]);
   const [lastAttemptRecord, setLastAttemptRecord] = useState<ExamAttemptRecord | null>(null);
+  const [attemptSeed, setAttemptSeed] = useState<string | null>(null);
+  // Seeded order renders an unsolved SEQUENCE, but only learner interaction marks it answered.
+  const [touchedSequenceIds, setTouchedSequenceIds] = useState<Record<string, true>>({});
 
   // Load history on mount or tomoId change
   useEffect(() => {
@@ -91,31 +98,16 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     }
   }, [bank]);
 
-  // Start Exam: select questions (e.g. 15 randomized from bank or all if < 15)
+  // Seeded selection is replayable from ExamAttemptRecord metadata.
   const handleStartExam = () => {
     if (!bank || bank.questions.length === 0) return;
-
-    // Shuffle and pick questionsPerAttempt
-    const shuffled = [...bank.questions].sort(() => Math.random() - 0.5);
-    const count = Math.min(bank.questionsPerAttempt || 15, shuffled.length);
-    const selected = shuffled.slice(0, count);
-
-    // Initialize sequence questions default order
-    const initialAnswers: Record<string, UserExamAnswer> = {};
-    selected.forEach((q) => {
-      if (q.type === 'SEQUENCE' && q.sequenceSteps) {
-        // Scramble steps slightly so user has to order them
-        const stepsShuffled = [...q.sequenceSteps].sort(() => Math.random() - 0.5);
-        initialAnswers[q.id] = {
-          questionId: q.id,
-          orderedStepIds: stepsShuffled.map((s) => s.id),
-        };
-      }
-    });
-
-    setActiveQuestions(selected);
+    const seed = createExamAttemptSeed(bank.tomoId);
+    const prepared = prepareExamAttempt(bank, seed);
+    setAttemptSeed(seed);
+    setActiveQuestions(prepared.questions);
     setCurrentQuestionIndex(0);
-    setUserAnswers(initialAnswers);
+    setUserAnswers(prepared.initialAnswers);
+    setTouchedSequenceIds({});
     setViewMode('taking');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -157,6 +149,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     stepId: string,
     direction: 'up' | 'down'
   ) => {
+    setTouchedSequenceIds(prev => prev[questionId] ? prev : { ...prev, [questionId]: true });
     setUserAnswers((prev) => {
       const currentOrder = prev[questionId]?.orderedStepIds || [];
       const index = currentOrder.indexOf(stepId);
@@ -185,7 +178,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     const ans = userAnswers[q.id];
     if (!ans) return false;
     if (q.type === 'SEQUENCE') {
-      return Boolean(ans.orderedStepIds && ans.orderedStepIds.length > 0);
+      return Boolean(touchedSequenceIds[q.id] && ans.orderedStepIds && ans.orderedStepIds.length > 0);
     }
     return Boolean(ans.selectedOptionIds && ans.selectedOptionIds.length > 0);
   };
@@ -193,100 +186,39 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   // Total answered questions count
   const answeredCount = useMemo(() => {
     return activeQuestions.filter((q) => isQuestionAnswered(q)).length;
-  }, [activeQuestions, userAnswers]);
+  }, [activeQuestions, userAnswers, touchedSequenceIds]);
 
-  // Submit and Grade the exam
+  // Submit through the shared EVO Assessment Engine.
   const handleSubmitExam = () => {
-    if (!bank) return;
-
-    let correctCount = 0;
-    const categoryStats: Record<string, { correct: number; total: number }> = {};
-    const incorrectIds: string[] = [];
-
-    activeQuestions.forEach((q) => {
-      if (!categoryStats[q.category]) {
-        categoryStats[q.category] = { correct: 0, total: 0 };
-      }
-      categoryStats[q.category].total += 1;
-
-      const ans = userAnswers[q.id];
-      let isCorrect = false;
-
-      if (q.type === 'SEQUENCE' && q.sequenceSteps) {
-        const userOrder = ans?.orderedStepIds || [];
-        const correctOrder = [...q.sequenceSteps]
-          .sort((a, b) => a.correctIndex - b.correctIndex)
-          .map((s) => s.id);
-        isCorrect =
-          userOrder.length === correctOrder.length &&
-          userOrder.every((id, idx) => id === correctOrder[idx]);
-      } else if (q.type === 'MULTIPLE_CHOICE' && q.options) {
-        const userSelected = ans?.selectedOptionIds || [];
-        const correctIds = q.options.filter((o) => o.isCorrect).map((o) => o.id);
-        const incorrectSelected = userSelected.some((id) => !correctIds.includes(id));
-        const allCorrectSelected = correctIds.every((id) => userSelected.includes(id));
-        isCorrect = !incorrectSelected && allCorrectSelected;
-      } else if (q.options) {
-        const selectedId = ans?.selectedOptionIds?.[0];
-        const chosenOption = q.options.find((o) => o.id === selectedId);
-        isCorrect = Boolean(chosenOption?.isCorrect);
-      }
-
-      if (isCorrect) {
-        correctCount += 1;
-        categoryStats[q.category].correct += 1;
-      } else {
-        incorrectIds.push(q.id);
-      }
-    });
-
-    const total = activeQuestions.length;
-    const percentage = total > 0 ? Math.round((correctCount / total) * 100) : 0;
-    const passed = percentage >= (bank.passingScorePercent || 70);
-
-    let tier: ExamResultTier = 'CRITICAL_REVIEW';
-    if (percentage >= 85) {
-      tier = 'SOLID_MASTERY';
-    } else if (percentage >= 70) {
-      tier = 'THEORY_VERIFIED';
-    } else if (percentage >= 50) {
-      tier = 'NEAR_PASS';
-    }
-
-    const categoryBreakdown: CategoryBreakdown[] = Object.entries(categoryStats).map(
-      ([category, stats]) => ({
-        category,
-        correct: stats.correct,
-        total: stats.total,
-        percentage: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
-      })
-    );
-
+    if (!bank || !attemptSeed || activeQuestions.length === 0) return;
+    const grading = gradeExamQuestions(bank, activeQuestions, userAnswers);
+    if (grading.percentage === null) return;
     const now = new Date();
     const record: ExamAttemptRecord = {
-      id: `attempt_${Date.now()}`,
+      id: `attempt_${now.getTime()}_${attemptSeed.slice(-8)}`,
       tomoId: bank.tomoId,
       tomoNumber: bank.tomoNumber,
       timestamp: now.toISOString(),
       formattedDate: `${now.toLocaleDateString()} ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
       attemptNumber: attemptHistory.length + 1,
-      score: correctCount,
-      totalQuestions: total,
-      percentage,
-      tier,
-      passed,
-      categoryBreakdown,
-      incorrectQuestionIds: incorrectIds,
+      score: grading.correctCount,
+      totalQuestions: grading.total,
+      percentage: grading.percentage,
+      tier: grading.tier,
+      passed: grading.passed,
+      categoryBreakdown: grading.categoryBreakdown,
+      incorrectQuestionIds: grading.incorrectQuestionIds,
+      attemptSeed,
+      bankVersion: bank.version || '1.0.0-legacy',
+      questionIds: activeQuestions.map(question => question.id),
+      userAnswers: activeQuestions.map(question => userAnswers[question.id] || { questionId: question.id }),
+      assessmentScope: 'COMPREHENSION_ONLY',
     };
 
     saveExamAttempt(record);
     setLastAttemptRecord(record);
     setAttemptHistory((prev) => [record, ...prev]);
-
-    if (passed && onExamPassed) {
-      onExamPassed(correctCount, total);
-    }
-
+    if (grading.passed && onExamPassed) onExamPassed(grading.correctCount, grading.total);
     setViewMode('results');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -298,7 +230,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   // ---------------------------------------------------------------------------
   if (viewMode === 'under_development' || !bank) {
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 flex flex-col items-center justify-center p-6 sm:p-12">
+      <div className="evo-exam-surface bg-[#07090e] text-zinc-100 flex flex-col items-center justify-center p-6 sm:p-12">
         <div className="max-w-xl w-full bg-[#0d1117] border border-zinc-800 rounded-3xl p-8 text-center shadow-2xl relative overflow-hidden">
           <div
             className="absolute -top-24 -right-24 w-60 h-60 rounded-full blur-3xl opacity-20 pointer-events-none"
@@ -339,7 +271,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="px-6 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-sm transition-all flex items-center justify-center gap-2"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Volver a la Ficha del Tomo</span>
+                <span>{backToCoverLabel || 'Volver a la Ficha del Tomo'}</span>
               </button>
             )}
             {onBackToIndex && (
@@ -361,9 +293,12 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   // ---------------------------------------------------------------------------
   if (viewMode === 'intro') {
     const bestAttempt = getBestAttempt(bank.tomoId);
+    const questionCount = Math.min(bank.questionsPerAttempt || 15, bank.questions.length);
+    const passingScore = bank.passingScorePercent;
+    const minimumCorrect = Math.ceil((passingScore / 100) * questionCount);
 
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 flex flex-col p-4 sm:p-8">
+      <div className="evo-exam-surface bg-[#07090e] text-zinc-100 flex flex-col p-4 sm:p-8">
         {/* Top bar navigation */}
         <div className="max-w-4xl w-full mx-auto flex items-center justify-between pb-6 border-b border-zinc-800 mb-8">
           <button
@@ -371,7 +306,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white text-xs font-mono transition-all border border-zinc-800"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>VOLVER AL TOMO {bank.tomoNumber}</span>
+            <span>{backToCoverLabel || `VOLVER AL TOMO ${bank.tomoNumber}`}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -412,9 +347,9 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 <FileText className="w-4 h-4" style={{ color: accentColor }} />
                 <span>CANTIDAD</span>
               </div>
-              <div className="text-2xl font-black text-white">15 Preguntas</div>
+              <div className="text-2xl font-black text-white">{questionCount} Preguntas</div>
               <div className="text-[11px] text-zinc-500 mt-1">
-                Seleccionadas al azar de un banco de {bank.questions.length} preguntas
+                Selección determinista por intento desde un banco de {bank.questions.length} preguntas
               </div>
             </div>
 
@@ -423,9 +358,9 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 <Shield className="w-4 h-4 text-emerald-400" />
                 <span>APROBACIÓN</span>
               </div>
-              <div className="text-2xl font-black text-emerald-400">70 % Mínimo</div>
+              <div className="text-2xl font-black text-emerald-400">{passingScore} % Mínimo</div>
               <div className="text-[11px] text-zinc-500 mt-1">
-                11 respuestas correctas para verificar teoría
+                {minimumCorrect} respuestas correctas para comprobar comprensión
               </div>
             </div>
 
@@ -450,7 +385,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
               <span>METODOLOGÍA DE EVALUACIÓN EVO LABS</span>
             </div>
             <p>
-              Este examen evalúa razonamiento deductivo, interpretación de evidencias, métricas de telemetría y diagnósticos de taller real. No es un cuestionario de memoria superficial: cada pregunta mide si comprendés los principios físicos y de software detrás del hardware.
+              Evaluá comprensión conceptual e interpretación de escenarios. El alcance del intento es COMPREHENSION_ONLY: aprobar no acredita por sí solo una reparación, una medición física ni competencia profesional.
             </p>
           </div>
 
@@ -534,7 +469,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     const isAnswered = isQuestionAnswered(currentQuestion);
 
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 flex flex-col">
+      <div className="evo-exam-surface bg-[#07090e] text-zinc-100 flex flex-col">
         {/* Top Examination Status Bar */}
         <header className="sticky top-0 z-40 bg-[#07090e]/95 backdrop-blur-md border-b border-zinc-800 px-4 sm:px-8 py-3">
           <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
@@ -608,7 +543,9 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                   <button
                     key={q.id}
                     onClick={() => setCurrentQuestionIndex(idx)}
-                    className={`h-5 min-w-[20px] rounded text-[10px] font-mono font-bold flex items-center justify-center transition-all cursor-pointer ${
+                    aria-label={`Ir a la pregunta ${idx + 1}${ans ? ', respondida' : ', sin responder'}`}
+                    aria-current={isCur ? 'step' : undefined}
+                    className={`h-9 w-9 shrink-0 sm:h-8 sm:w-8 rounded text-[10px] font-mono font-bold flex items-center justify-center transition-all cursor-pointer ${
                       isCur
                         ? 'bg-white text-black shadow-md'
                         : ans
@@ -625,8 +562,8 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
         </header>
 
         {/* Question Body */}
-        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col justify-between">
-          <div className="bg-[#0b0e17] border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-xl">
+        <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-8 flex flex-col">
+          <div className="bg-[#0b0e17] border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-xl" data-testid="exam-current-question" data-question-id={currentQuestion.id}>
             {/* Meta Tags */}
             <div className="flex flex-wrap items-center gap-2 mb-4">
               <span className="px-2.5 py-1 rounded-md bg-zinc-900 text-zinc-400 text-[10px] font-mono font-bold border border-zinc-800">
@@ -688,6 +625,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                     return (
                       <div
                         key={step.id}
+                        data-sequence-step-id={step.id}
                         className="flex items-center justify-between p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-all text-xs"
                       >
                         <div className="flex items-center gap-3">
@@ -707,7 +645,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                             onClick={() =>
                               handleMoveSequenceStep(currentQuestion.id, step.id, 'up')
                             }
-                            className={`p-1.5 rounded-lg border border-zinc-800 ${
+                            className={`h-10 w-10 inline-flex items-center justify-center rounded-lg border border-zinc-800 ${
                               index === 0
                                 ? 'opacity-30 cursor-not-allowed text-zinc-600'
                                 : 'hover:bg-zinc-800 text-zinc-300'
@@ -722,7 +660,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                             onClick={() =>
                               handleMoveSequenceStep(currentQuestion.id, step.id, 'down')
                             }
-                            className={`p-1.5 rounded-lg border border-zinc-800 ${
+                            className={`h-10 w-10 inline-flex items-center justify-center rounded-lg border border-zinc-800 ${
                               index === stepOrder.length - 1
                                 ? 'opacity-30 cursor-not-allowed text-zinc-600'
                                 : 'hover:bg-zinc-800 text-zinc-300'
@@ -754,6 +692,8 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      data-option-id={opt.id}
+                      aria-pressed={isSelected}
                       onClick={() => handleToggleMultipleOption(currentQuestion.id, opt.id)}
                       className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3.5 cursor-pointer ${
                         isSelected
@@ -790,6 +730,8 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                       <button
                         key={opt.id}
                         type="button"
+                        data-option-id={opt.id}
+                        aria-pressed={isSelected}
                         onClick={() => handleSelectSingleOption(currentQuestion.id, opt.id)}
                         className={`w-full text-left p-4 rounded-2xl border transition-all flex items-start gap-3.5 cursor-pointer ${
                           isSelected
@@ -877,7 +819,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   // ---------------------------------------------------------------------------
   if (viewMode === 'review_before_submit') {
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 p-4 sm:p-8 flex flex-col justify-between">
+      <div className="evo-exam-surface bg-[#07090e] text-zinc-100 p-4 sm:p-8 flex flex-col justify-between">
         <div className="max-w-4xl w-full mx-auto">
           {/* Header */}
           <div className="flex items-center justify-between pb-6 border-b border-zinc-800 mb-6">
@@ -1003,24 +945,25 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
   // ---------------------------------------------------------------------------
   if (viewMode === 'results' && lastAttemptRecord) {
     const record = lastAttemptRecord;
+    const passingScore = bank.passingScorePercent;
 
     const tierBadges: Record<
       ExamResultTier,
       { label: string; color: string; bg: string; border: string; desc: string }
     > = {
       SOLID_MASTERY: {
-        label: 'DOMINIO SÓLIDO DEL CONTENIDO EVALUADO',
+        label: 'COMPRENSIÓN AVANZADA DEL CONTENIDO EVALUADO',
         color: 'text-emerald-300',
         bg: 'bg-emerald-950/60',
         border: 'border-emerald-500/40',
-        desc: 'Demostraste un dominio integral de los fundamentos, diagnósticos y comprobaciones periciales de este Tomo.',
+        desc: 'Demostraste comprensión avanzada en este intento. El dominio de competencias requiere además práctica, diagnóstico y proyecto verificables.',
       },
       THEORY_VERIFIED: {
         label: 'TEORÍA COMPROBADA',
         color: 'text-cyan-300',
         bg: 'bg-cyan-950/60',
         border: 'border-cyan-500/40',
-        desc: 'Alcanzaste el estándar de aprobación de EVO LABS (70%+). Tu comprensión conceptual y pericial ha sido verificada.',
+        desc: `Alcanzaste el estándar de comprensión de este banco (${passingScore}%+). Continuá con práctica y evidencia para demostrar competencia.`,
       },
       NEAR_PASS: {
         label: 'CERCA DE COMPROBARLO',
@@ -1041,11 +984,11 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
     const currentTier = tierBadges[record.tier];
 
     // Smart Review: Categorize Strong vs Needs Review
-    const strongCategories = record.categoryBreakdown.filter((c) => c.percentage >= 70);
-    const reviewCategories = record.categoryBreakdown.filter((c) => c.percentage < 70);
+    const strongCategories = record.categoryBreakdown.filter((c) => c.percentage >= passingScore);
+    const reviewCategories = record.categoryBreakdown.filter((c) => c.percentage < passingScore);
 
     return (
-      <div className="min-h-screen bg-[#07090e] text-zinc-100 p-4 sm:p-8 flex flex-col">
+      <div className="evo-exam-surface bg-[#07090e] text-zinc-100 p-4 sm:p-8 flex flex-col">
         {/* Results Hero Card */}
         <div className="max-w-4xl w-full mx-auto bg-gradient-to-b from-[#0f1420] to-[#0a0d14] border border-zinc-800 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden mb-8">
           <div
@@ -1092,7 +1035,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                   color: record.passed ? '#10B981' : '#EF4444',
                 }}
               >
-                {record.passed ? 'Teoría Comprobada' : 'Mínimo Requerido: 70%'}
+                {record.passed ? `Comprensión ≥ ${passingScore}%` : `Mínimo requerido: ${passingScore}%`}
               </div>
             </div>
           </div>
@@ -1113,7 +1056,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="px-6 py-3 rounded-xl font-black text-xs text-black bg-yellow-400 hover:bg-yellow-300 transition-all flex items-center gap-2 shadow-lg shadow-yellow-400/20 cursor-pointer"
               >
                 <Award className="w-4 h-4 text-black" />
-                <span>Ver Acreditación Oficial</span>
+                <span>Ver Constancia de Comprensión</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
@@ -1124,7 +1067,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="px-6 py-3 rounded-xl font-bold text-xs text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-500/50 transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-emerald-500/10"
               >
                 <FlaskConical className="w-4 h-4 text-emerald-400" />
-                <span>Continuar al Laboratorio Asociado</span>
+                <span>{continueLabel || 'Continuar al Laboratorio Asociado'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
@@ -1134,7 +1077,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 onClick={onBackToTomoCover}
                 className="px-5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white font-bold text-xs transition-all border border-zinc-800"
               >
-                Volver a la Ficha del Tomo
+                {backToCoverLabel || 'Volver a la Ficha del Tomo'}
               </button>
             )}
           </div>
@@ -1161,7 +1104,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                   <div className="w-full bg-zinc-900 h-2 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        cat.percentage >= 70 ? 'bg-emerald-400' : 'bg-amber-500'
+                        cat.percentage >= passingScore ? 'bg-emerald-400' : 'bg-amber-500'
                       }`}
                       style={{ width: `${cat.percentage}%` }}
                     />
@@ -1224,7 +1167,7 @@ export const EvoTomeExamEngine: React.FC<EvoTomeExamEngineProps> = ({
                 className="mt-6 w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-300 font-bold text-xs border border-zinc-700 transition-all flex items-center justify-center gap-2"
               >
                 <BookOpen className="w-4 h-4" />
-                <span>Abrir Índice y Módulos de Estudio</span>
+                <span>{backToIndexLabel || 'Abrir Índice y Módulos de Estudio'}</span>
               </button>
             )}
           </div>

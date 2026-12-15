@@ -8,11 +8,16 @@ import {
   EOE_SCHEMA_VERSION,
   METRICS,
   averageTimerMs,
+  derivationMethodForMetric,
+  derivationMatchesSample,
+  metricProvenance,
+  type DerivationEvidence,
   type ObservabilityFrame,
 } from '../../../evo-agent/src/observabilityProtocol';
 import type {
   AgentLiveTelemetry,
   AgentServicesResponse,
+  AgentServiceExperimentLease,
 } from '../../components/evoLabCore/services/evoAgentClient';
 import type {
   DataCategory,
@@ -30,38 +35,35 @@ import type {
   ServicesCategorySnapshot,
 } from '../types/process.types';
 import type { HardwareCategorySnapshot } from '../types/hardware.types';
+import { validateFrameEnvelope } from './frameIntegrity';
 
 export interface TelemetryNormalizationContext {
   sessionId: string;
   sequence: number;
+  processSequence?: number;
+  networkSequence?: number;
   expectedIntervalMs?: number;
   nowMs?: number;
   hardwareSnapshot?: HardwareCategorySnapshot | null;
+  agentSequenceGap?: number | null;
+  frameWarnings?: string[];
 }
 
 const isValidUtcIso = (val: unknown): val is string =>
   typeof val === 'string' && /Z$/.test(val) && Number.isFinite(Date.parse(val));
 
-function inferMetricProvenance(metricId: string, rawSource: string): DataProvenance {
-  if (rawSource.startsWith('derived:') || metricId.includes('Latency')) {
-    return 'CALCULATED';
-  }
-  if (
-    metricId.startsWith('disk.') ||
-    metricId.startsWith('network.') ||
-    metricId === 'cpu.total' ||
-    metricId.startsWith('cpu.logical.') ||
-    metricId === 'agent.cpu' ||
-    metricId === 'collector.duration' ||
-    metricId === 'collector.cpuTime'
-  ) {
-    return 'MEASURED';
-  }
-  return 'SYSTEM_REPORTED';
+function inferMetricProvenance(metricId: string): { legacy: DataProvenance; declared: 'MEASURED' | 'AGENT_REPORTED' | 'DERIVED' } {
+  const provenance = metricProvenance(metricId);
+  return provenance === 'DERIVED'
+    ? { legacy: 'CALCULATED', declared: 'DERIVED' }
+    : provenance === 'SYSTEM_REPORTED'
+      ? { legacy: 'SYSTEM_REPORTED', declared: 'AGENT_REPORTED' }
+      : { legacy: 'MEASURED', declared: 'MEASURED' };
 }
 
 function mapSampleToField(
   sample: any,
+  frame: ObservabilityFrame,
   frameStampMs: number,
   receivedAtMs: number,
   expectedIntervalMs: number,
@@ -72,128 +74,99 @@ function mapSampleToField(
   const definition =
     (Object.hasOwn(METRICS, metricId) ? METRICS[metricId] : null) ||
     (/^cpu\.logical\.(0|[1-9]\d{0,2})$/.test(metricId)
-      ? {
-          label: `CPU lógico ${metricId.split('.').at(-1)}`,
-          unit: '%' as const,
-          source: 'node:os.cpus/windows-logical-times-delta',
-        }
+      ? { label: `CPU lógico ${metricId.split('.').at(-1)}`, unit: '%' as const, source: 'node:os.cpus/windows-logical-times-delta' }
       : null);
-
   const unit = definition?.unit || sample?.unit || '%';
-  const capturedAtUtc = isValidUtcIso(sample?.timestampUtc)
-    ? new Date(sample.timestampUtc).toISOString()
-    : new Date(frameStampMs).toISOString();
-
+  const sampleTimestampValid = isValidUtcIso(sample?.timestampUtc);
+  const sampleStampMs = sampleTimestampValid ? Date.parse(sample.timestampUtc) : Number.NaN;
+  const capturedAtUtc = sampleTimestampValid ? new Date(sampleStampMs).toISOString() : new Date(frameStampMs).toISOString();
   if (!definition) {
     return createUnknownField<number>(metricId, String(unit), 'UNREGISTERED_METRIC', {
-      source: 'UNKNOWN',
-      capturedAtUtc,
-      validity: 'ERROR',
-      category,
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
+      source: 'UNKNOWN', capturedAtUtc, validity: 'ERROR', category, sequence: category === 'network' ? (ctx.networkSequence ?? ctx.sequence) : ctx.sequence, sessionId: ctx.sessionId,
     });
   }
 
-  const stale = receivedAtMs - frameStampMs > Math.max(10000, expectedIntervalMs * 3);
-  let error: string | null =
-    typeof sample?.captureError === 'string' && sample.captureError.trim()
-      ? sample.captureError.slice(0, 240)
-      : null;
-
-  if (sample?.unit !== definition.unit) {
-    error = 'UNIT_MISMATCH';
-  } else if (sample?.source !== definition.source) {
-    error = 'UNVERIFIED_SOURCE';
+  const staleThreshold = Math.max(10000, expectedIntervalMs * 3);
+  const stale = receivedAtMs - (sampleTimestampValid ? sampleStampMs : frameStampMs) > staleThreshold;
+  let error: string | null = typeof sample?.captureError === 'string' && sample.captureError.trim()
+    ? sample.captureError.slice(0, 240) : null;
+  if (!sampleTimestampValid) error = 'INVALID_SAMPLE_TIMESTAMP';
+  else if (sampleStampMs - receivedAtMs > 120_000) error = 'INVALID_SAMPLE_TIMESTAMP_CLOCK_SKEW';
+  else if (Math.abs(sampleStampMs - frameStampMs) > staleThreshold) error = 'SAMPLE_FRAME_TIMESTAMP_MISMATCH';
+  if (sample?.sessionId !== frame.sessionId) error = 'SAMPLE_SESSION_MISMATCH';
+  else if (sample?.schemaVersion !== frame.schemaVersion || sample?.agentVersion !== frame.agentVersion) error = 'SAMPLE_ENVELOPE_MISMATCH';
+  if (typeof sample?.sampleIntervalMs !== 'number' || !Number.isFinite(sample.sampleIntervalMs) || sample.sampleIntervalMs <= 0) {
+    error = 'INVALID_SAMPLE_INTERVAL';
   }
+  if (sample?.unit !== definition.unit) error = 'UNIT_MISMATCH';
+  else if (sample?.source !== definition.source) error = 'UNVERIFIED_SOURCE';
 
-  const finite =
-    typeof sample?.value === 'number' &&
-    Number.isFinite(sample.value) &&
-    sample.value >= 0 &&
-    (definition.unit !== '%' || metricId === 'agent.cpu' || sample.value <= 100);
-
-  if (sample?.value !== null && sample?.value !== undefined && !finite) {
-    error = 'INVALID_METRIC_VALUE';
-  }
+  const finite = typeof sample?.value === 'number' && Number.isFinite(sample.value) && sample.value >= 0
+    && (definition.unit !== '%' || metricId === 'agent.cpu' || sample.value <= 100);
+  if (sample?.value !== null && sample?.value !== undefined && !finite) error = 'INVALID_METRIC_VALUE';
 
   let evidence = undefined;
-  if (['disk.readLatency', 'disk.writeLatency'].includes(metricId) && sample?.value !== null && finite) {
-    const e = sample?.counterEvidence;
-    if (
-      e &&
-      ['startTicks', 'endTicks', 'startBase', 'endBase', 'frequencyHz'].every(
-        (k) => typeof e[k] === 'string' && /^\d{1,24}$/.test(e[k])
-      )
-    ) {
-      const recomputed = averageTimerMs(
-        e.endTicks,
-        e.endBase,
-        e.startTicks,
-        e.startBase,
-        e.frequencyHz
-      );
-      if (
-        recomputed !== null &&
-        Math.abs(recomputed - sample.value) <= Math.max(1e-9, Math.abs(recomputed) * 1e-6)
-      ) {
-        evidence = {
-          startTicks: e.startTicks,
-          endTicks: e.endTicks,
-          startBase: e.startBase,
-          endBase: e.endBase,
-          frequencyHz: e.frequencyHz,
-        };
-      } else {
-        error = 'LATENCY_EVIDENCE_MISMATCH';
-      }
-    } else {
-      error = 'LATENCY_EVIDENCE_MISSING';
+  let derivationEvidence: DerivationEvidence | undefined;
+  const derivationMethod = derivationMethodForMetric(metricId);
+  const expectedProvenance = inferMetricProvenance(metricId);
+  if (sample?.value !== null && sample?.value !== undefined && finite && sample?.validity === 'VALID'
+    && sample?.provenance !== undefined && sample.provenance !== expectedProvenance.declared) {
+    error = 'PROVENANCE_MISMATCH';
+  }
+  if (derivationMethod && sample?.value !== null && finite) {
+    if (!sample?.derivationEvidence) error = 'DERIVATION_EVIDENCE_MISSING';
+    else {
+      const checked = derivationMatchesSample(sample);
+      if (!checked.valid) error = 'DERIVATION_EVIDENCE_MISMATCH';
+      else derivationEvidence = sample.derivationEvidence;
     }
   }
-
-  if (stale) {
-    error = 'STALE_CAPTURE';
+  if (['disk.readLatency', 'disk.writeLatency'].includes(metricId) && sample?.value !== null && finite) {
+    const e = sample?.counterEvidence;
+    if (e && ['startTicks', 'endTicks', 'startBase', 'endBase', 'frequencyHz'].every(k => typeof e[k] === 'string' && /^\d{1,24}$/.test(e[k]))) {
+      const recomputed = averageTimerMs(e.endTicks, e.endBase, e.startTicks, e.startBase, e.frequencyHz);
+      if (recomputed !== null && Math.abs(recomputed - sample.value) <= Math.max(1e-9, Math.abs(recomputed) * 1e-6)) {
+        evidence = { startTicks: e.startTicks, endTicks: e.endTicks, startBase: e.startBase, endBase: e.endBase, frequencyHz: e.frequencyHz };
+      } else error = 'LATENCY_EVIDENCE_MISMATCH';
+    } else error = 'LATENCY_EVIDENCE_MISSING';
   }
+  if (sample?.lost === true && !error) error = 'SAMPLE_LOST';
+  if (stale) error = 'STALE_CAPTURE';
 
-  const valid = sample?.validity === 'VALID' && finite && !error && sample?.lost !== true;
+  const valid = sample?.validity === 'VALID' && finite && !error;
   if (!valid) {
-    const validity: DataValidity = stale
-      ? 'STALE'
-      : sample?.validity === 'WARMUP'
-      ? 'WARMUP'
-      : error
-      ? 'ERROR'
-      : 'UNKNOWN';
-
-    return createUnknownField<number>(
-      metricId,
-      definition.unit,
-      error || 'COUNTER_UNAVAILABLE',
-      {
-        source: error === 'UNVERIFIED_SOURCE' ? 'UNKNOWN' : definition.source,
-        capturedAtUtc,
-        validity,
-        category,
-        sequence: ctx.sequence,
-        sessionId: ctx.sessionId,
-      }
-    );
+    const validity: DataValidity = stale ? 'STALE' : sample?.validity === 'WARMUP' && !error ? 'WARMUP' : error ? 'ERROR' : 'UNKNOWN';
+    return createUnknownField<number>(metricId, definition.unit, error || 'COUNTER_UNAVAILABLE', {
+      source: ['UNVERIFIED_SOURCE', 'SAMPLE_SESSION_MISMATCH', 'SAMPLE_ENVELOPE_MISMATCH', 'PROVENANCE_MISMATCH'].includes(String(error)) ? 'UNKNOWN' : definition.source,
+      capturedAtUtc, validity, category, sequence: category === 'network' ? (ctx.networkSequence ?? ctx.sequence) : ctx.sequence, sessionId: ctx.sessionId,
+    });
   }
-
+  const provenance = expectedProvenance.legacy;
+  const derived = expectedProvenance.declared === 'DERIVED';
+  const late = sample?.late === true;
   return createDataField<number>({
     id: metricId,
     value: sample.value,
     unit: definition.unit,
     source: definition.source,
-    provenance: inferMetricProvenance(metricId, definition.source),
+    provenance,
     capturedAtUtc,
     validity: 'VALID',
-    errorMessage: null,
+    errorMessage: late ? 'LATE_SAMPLE' : null,
+    timingStatus: stale ? 'STALE' : late ? 'LATE' : 'ON_TIME',
+    sampleIntervalMs: sample.sampleIntervalMs,
     category,
-    sequence: ctx.sequence,
+    sequence: category === 'network' ? (ctx.networkSequence ?? ctx.sequence) : ctx.sequence,
     sessionId: ctx.sessionId,
     counterEvidence: evidence,
+    derivationEvidence,
+    physicallyEligible: true,
+    expiresAtUtc: new Date(sampleStampMs + staleThreshold).toISOString(),
+    ...(derived ? {
+      derivedFrom: derivationEvidence ? derivationEvidence.inputs.map(input => `${metricId}.${input.id}`) : [`${metricId}.counterEvidence`],
+      derivationMethod: derivationMethod || 'PERF_AVERAGE_TIMER',
+      lineageProvenances: [derivationMethod === 'DISK_ACTIVITY_FROM_IDLE' || derivationMethod === 'NETWORK_INTERFACE_SUM' || !derivationMethod ? 'MEASURED' as const : 'AGENT_REPORTED' as const],
+    } : {}),
   });
 }
 
@@ -214,6 +187,9 @@ export function createUnavailableTelemetryBundle(
     sequence: ctx.sequence,
     sessionId: ctx.sessionId,
   };
+
+  const processOpts = { ...opts, sequence: ctx.processSequence ?? ctx.sequence };
+  const networkOpts = { ...opts, sequence: ctx.networkSequence ?? ctx.sequence };
 
   const cpu = {
     totalPercent: createUnknownField<number>('cpu.total', '%', error, { ...opts, category: 'telemetry' }),
@@ -261,6 +237,9 @@ export function createUnavailableTelemetryBundle(
     receivedAtUtc: capturedAtUtc,
     sessionId: ctx.sessionId,
     agentSessionId: 'UNKNOWN',
+    agentSequence: null,
+    agentSequenceGap: null,
+    warnings: [],
     sequence: ctx.sequence,
     isSamplingActive: false,
     error,
@@ -273,31 +252,38 @@ export function createUnavailableTelemetryBundle(
     fields: telemetryFields,
   };
 
-  const processesCount = createUnknownField<number>('processes.count', 'count', error, {
-    ...opts,
+  const processesCount = createUnknownField<number>('processes.selectedCount', 'count', error, {
+    ...processOpts,
+    category: 'processes',
+  });
+  const totalCountField = createUnknownField<number>('processes.totalCount', 'count', error, {
+    ...processOpts,
     category: 'processes',
   });
   const processes: ProcessCategorySnapshot = {
     category: 'processes',
     capturedAtUtc,
     sessionId: ctx.sessionId,
-    sequence: ctx.sequence,
+    sequence: ctx.processSequence ?? ctx.sequence,
     error,
     count: processesCount,
+    selectedCount: processesCount,
+    totalCount: totalCountField,
+    selection: 'TOP_CPU_RAM_UNION',
     items: [],
-    fields: { [processesCount.id]: processesCount },
+    fields: { [processesCount.id]: processesCount, [totalCountField.id]: totalCountField },
   };
 
   const recv = createUnknownField<number>('network.receive', 'bytes/s', error, {
-    ...opts,
+    ...networkOpts,
     category: 'network',
   });
   const send = createUnknownField<number>('network.send', 'bytes/s', error, {
-    ...opts,
+    ...networkOpts,
     category: 'network',
   });
   const adaptersCount = createUnknownField<number>('network.adaptersCount', 'count', error, {
-    ...opts,
+    ...networkOpts,
     category: 'network',
   });
 
@@ -305,7 +291,7 @@ export function createUnavailableTelemetryBundle(
     category: 'network',
     capturedAtUtc,
     sessionId: ctx.sessionId,
-    sequence: ctx.sequence,
+    sequence: ctx.networkSequence ?? ctx.sequence,
     error,
     receiveBytesPerSec: recv,
     sendBytesPerSec: send,
@@ -321,6 +307,20 @@ export function createUnavailableTelemetryBundle(
   return { telemetry, processes, network };
 }
 
+function collectNestedFields(...groups: unknown[]): Record<string, UniversalDataField> {
+  const fields: Record<string, UniversalDataField> = {};
+  const visit = (value: any) => {
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.id === 'string' && 'provenance' in value && 'value' in value) {
+      fields[value.id] = value as UniversalDataField;
+      return;
+    }
+    for (const nested of Object.values(value)) visit(nested);
+  };
+  groups.forEach(visit);
+  return fields;
+}
+
 export function normalizeTelemetryBundle(
   rawInput: AgentLiveTelemetry | any,
   ctx: TelemetryNormalizationContext
@@ -333,28 +333,10 @@ export function normalizeTelemetryBundle(
   const expectedIntervalMs = ctx.expectedIntervalMs ?? 2000;
   const frame: ObservabilityFrame | undefined = rawInput?.observability;
 
-  if (!frame || frame.schemaVersion !== EOE_SCHEMA_VERSION) {
-    return createUnavailableTelemetryBundle(
-      'AGENT_UPDATE_REQUIRED: esquema EOE 1.0 ausente o incompatible.',
-      ctx,
-      'ERROR'
-    );
-  }
-
-  if (frame.platform !== 'win32') {
-    return createUnavailableTelemetryBundle(
-      'PLATFORM_NOT_SUPPORTED: la captura del PC requiere Windows nativo.',
-      ctx,
-      'UNAVAILABLE'
-    );
-  }
-
-  if (!isValidUtcIso(frame.timestampUtc)) {
-    return createUnavailableTelemetryBundle(
-      'INVALID_FRAME_TIMESTAMP',
-      ctx,
-      'ERROR'
-    );
+  const envelopeError = validateFrameEnvelope(frame, nowMs);
+  if (envelopeError) {
+    const fatal = envelopeError.includes('PLATFORM_UNSUPPORTED') ? 'UNAVAILABLE' : 'ERROR';
+    return createUnavailableTelemetryBundle(envelopeError, ctx, fatal);
   }
 
   const stampMs = Date.parse(frame.timestampUtc);
@@ -368,7 +350,9 @@ export function normalizeTelemetryBundle(
 
   const capturedAtUtc = new Date(stampMs).toISOString();
   const receivedAtUtc = new Date(nowMs).toISOString();
-  const stale = nowMs - stampMs > Math.max(10000, expectedIntervalMs * 3);
+  const staleThreshold = Math.max(10000, expectedIntervalMs * 3);
+  const stale = nowMs - stampMs > staleThreshold;
+  const expiresAtUtc = new Date(stampMs + staleThreshold).toISOString();
 
   const sampleFields = new Map<string, UniversalDataField<number>>();
   const logicalCoresPercent: UniversalDataField<number>[] = [];
@@ -376,13 +360,56 @@ export function normalizeTelemetryBundle(
   if (Array.isArray(frame.samples)) {
     for (const s of frame.samples) {
       if (!s || typeof s.metricId !== 'string') continue;
-      if (sampleFields.has(s.metricId)) continue;
       const category: DataCategory = s.metricId.startsWith('network.') ? 'network' : 'telemetry';
-      const field = mapSampleToField(s, stampMs, nowMs, expectedIntervalMs, ctx, category);
-      sampleFields.set(s.metricId, field);
-      if (/^cpu\.logical\.(0|[1-9]\d{0,2})$/.test(s.metricId)) {
-        logicalCoresPercent.push(field);
+      if (sampleFields.has(s.metricId)) {
+        const duplicate = createUnknownField<number>(s.metricId, METRICS[s.metricId]?.unit || s.unit || '%', 'DUPLICATE_METRIC_SAMPLE', {
+          source: 'UNKNOWN', capturedAtUtc, validity: 'ERROR', category, sequence: ctx.sequence, sessionId: ctx.sessionId,
+        });
+        sampleFields.set(s.metricId, duplicate);
+        const logicalIndex = logicalCoresPercent.findIndex(field => field.id === s.metricId);
+        if (logicalIndex >= 0) logicalCoresPercent[logicalIndex] = duplicate;
+        continue;
       }
+      const field = mapSampleToField(s, frame, stampMs, nowMs, expectedIntervalMs, ctx, category);
+      sampleFields.set(s.metricId, field);
+      if (/^cpu\.logical\.(0|[1-9]\d{0,2})$/.test(s.metricId)) logicalCoresPercent.push(field);
+    }
+  }
+
+  const invalidateDerivedMetric = (metricId: string, reason: string) => {
+    const previous = sampleFields.get(metricId);
+    if (!previous || previous.validity !== 'VALID') return;
+    sampleFields.set(metricId, createUnknownField<number>(metricId, previous.unit, reason, {
+      source: previous.source, capturedAtUtc: previous.capturedAtUtc, expiresAtUtc: previous.expiresAtUtc,
+      validity: 'ERROR', category: 'telemetry', sequence: ctx.sequence, sessionId: ctx.sessionId,
+    }));
+  };
+  const validSampleValue = (metricId: string): number | null => {
+    const field = sampleFields.get(metricId);
+    return field?.validity === 'VALID' && typeof field.value === 'number' && Number.isFinite(field.value) ? field.value : null;
+  };
+  const evidenceInput = (metricId: string, inputId: string): number | undefined =>
+    sampleFields.get(metricId)?.derivationEvidence?.inputs.find(input => input.id === inputId)?.value;
+  if (sampleFields.get('memory.used')?.validity === 'VALID') {
+    const total = validSampleValue('memory.physical'), available = validSampleValue('memory.available');
+    if (total === null || available === null) invalidateDerivedMetric('memory.used', 'DERIVATION_FRAME_INPUT_UNAVAILABLE');
+    else if (evidenceInput('memory.used', 'totalBytes') !== total || evidenceInput('memory.used', 'availableBytes') !== available) invalidateDerivedMetric('memory.used', 'DERIVATION_FRAME_INPUT_MISMATCH');
+    else {
+      const field = sampleFields.get('memory.used')!;
+      field.derivedFrom = ['memory.physical', 'memory.available'];
+      field.derivationMethod = 'totalBytes-availableBytes';
+      field.lineageProvenances = ['AGENT_REPORTED'];
+    }
+  }
+  if (sampleFields.get('memory.pressure')?.validity === 'VALID') {
+    const total = validSampleValue('memory.physical'), used = validSampleValue('memory.used');
+    if (total === null || used === null) invalidateDerivedMetric('memory.pressure', 'DERIVATION_FRAME_INPUT_UNAVAILABLE');
+    else if (evidenceInput('memory.pressure', 'totalBytes') !== total || evidenceInput('memory.pressure', 'usedBytes') !== used) invalidateDerivedMetric('memory.pressure', 'DERIVATION_FRAME_INPUT_MISMATCH');
+    else {
+      const field = sampleFields.get('memory.pressure')!;
+      field.derivedFrom = ['memory.physical', 'memory.used'];
+      field.derivationMethod = 'usedBytes/totalBytes*100';
+      field.lineageProvenances = ['AGENT_REPORTED', 'DERIVED'];
     }
   }
 
@@ -402,7 +429,7 @@ export function normalizeTelemetryBundle(
         capturedAtUtc,
         validity: 'UNKNOWN',
         category,
-        sequence: ctx.sequence,
+        sequence: category === 'network' ? (ctx.networkSequence ?? ctx.sequence) : ctx.sequence,
         sessionId: ctx.sessionId,
       }
     );
@@ -418,6 +445,7 @@ export function normalizeTelemetryBundle(
           source: 'node:os.cpus',
           provenance: 'SYSTEM_REPORTED',
           capturedAtUtc,
+          expiresAtUtc,
           category: 'telemetry',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
@@ -425,6 +453,7 @@ export function normalizeTelemetryBundle(
       : createUnknownField<number>('cpu.clockSpeedMhz', 'MHz', stale ? 'STALE_CAPTURE' : 'CPU_CLOCK_UNAVAILABLE', {
           source: 'node:os.cpus',
           capturedAtUtc,
+          expiresAtUtc,
           validity: stale ? 'STALE' : 'UNKNOWN',
           category: 'telemetry',
           sequence: ctx.sequence,
@@ -498,6 +527,7 @@ export function normalizeTelemetryBundle(
             source: 'node:process.memoryUsage.heapUsed',
             provenance: 'SYSTEM_REPORTED',
             capturedAtUtc,
+            expiresAtUtc,
             category: 'telemetry',
             sequence: ctx.sequence,
             sessionId: ctx.sessionId,
@@ -505,6 +535,7 @@ export function normalizeTelemetryBundle(
         : createUnknownField<number>('agent.heapUsed', 'bytes', stale ? 'STALE_CAPTURE' : 'AGENT_HEAP_UNAVAILABLE', {
             source: 'node:process.memoryUsage',
             capturedAtUtc,
+            expiresAtUtc,
             validity: stale ? 'STALE' : 'UNKNOWN',
             category: 'telemetry',
             sequence: ctx.sequence,
@@ -519,6 +550,7 @@ export function normalizeTelemetryBundle(
             source: 'node:process.uptime',
             provenance: 'SYSTEM_REPORTED',
             capturedAtUtc,
+            expiresAtUtc,
             category: 'telemetry',
             sequence: ctx.sequence,
             sessionId: ctx.sessionId,
@@ -526,6 +558,7 @@ export function normalizeTelemetryBundle(
         : createUnknownField<number>('agent.uptimeSeconds', 's', stale ? 'STALE_CAPTURE' : 'AGENT_UPTIME_UNAVAILABLE', {
             source: 'node:process.uptime',
             capturedAtUtc,
+            expiresAtUtc,
             validity: stale ? 'STALE' : 'UNKNOWN',
             category: 'telemetry',
             sequence: ctx.sequence,
@@ -538,15 +571,24 @@ export function normalizeTelemetryBundle(
 
   const telemetryFields = buildTelemetryFieldsRecord(cpu, memory, disk, temperatures, agent);
 
+  const metricErrors = [...sampleFields.values()].filter(field => field.validity === 'ERROR')
+    .map(field => `${field.id}:${field.errorMessage}`);
+  const lateMetrics = [...sampleFields.values()].filter(field => field.timingStatus === 'LATE').map(field => field.id);
+  const warnings = [...(ctx.frameWarnings || [])];
+  if (lateMetrics.length) warnings.push(`LATE_SAMPLES: ${lateMetrics.join(', ')}`);
+  const telemetryError = [stale ? 'STALE_CAPTURE' : null, metricErrors.length ? `METRIC_CAPTURE_ERRORS (${metricErrors.length}): ${metricErrors.slice(0, 8).join(' · ')}` : null].filter(Boolean).join(' · ') || null;
   const telemetry: TelemetryCategorySnapshot = {
     category: 'telemetry',
     capturedAtUtc,
     receivedAtUtc,
     sessionId: ctx.sessionId,
-    agentSessionId: frame.sessionId || 'UNKNOWN',
+    agentSessionId: frame.sessionId,
+    agentSequence: frame.sequence,
+    agentSequenceGap: ctx.agentSequenceGap ?? null,
+    warnings,
     sequence: ctx.sequence,
     isSamplingActive: Boolean(rawInput?.isSamplingActive),
-    error: stale ? 'STALE_CAPTURE' : null,
+    error: telemetryError,
     cpu,
     memory,
     disk,
@@ -558,8 +600,15 @@ export function normalizeTelemetryBundle(
 
   // Processes
   const rawProcesses = !stale && Array.isArray(frame.processes) ? frame.processes : [];
+  const seenProcessIds = new Set<number>();
+  let duplicateProcessPid = false;
   const processItems: NormalizedProcessEntry[] = rawProcesses
-    .filter((p) => Number.isInteger(p?.pid) && p.pid > 0 && typeof p?.name === 'string')
+    .filter((p) => {
+      if (!Number.isInteger(p?.pid) || p.pid <= 0 || typeof p?.name !== 'string') return false;
+      if (seenProcessIds.has(p.pid)) { duplicateProcessPid = true; return false; }
+      seenProcessIds.add(p.pid);
+      return true;
+    })
     .map((p) => ({
       pid: p.pid,
       name: p.name.slice(0, 120),
@@ -572,15 +621,17 @@ export function normalizeTelemetryBundle(
               source: 'cim:Win32_PerfFormattedData_PerfProc_Process.PercentProcessorTime',
               provenance: 'MEASURED',
               capturedAtUtc,
+              expiresAtUtc,
               category: 'processes',
-              sequence: ctx.sequence,
+              sequence: ctx.processSequence ?? ctx.sequence,
               sessionId: ctx.sessionId,
             })
           : createUnknownField<number>(`processes.${p.pid}.cpuPercent`, '%', 'PROCESS_CPU_UNAVAILABLE', {
               source: 'cim:Win32_PerfFormattedData_PerfProc_Process',
               capturedAtUtc,
+              expiresAtUtc,
               category: 'processes',
-              sequence: ctx.sequence,
+              sequence: ctx.processSequence ?? ctx.sequence,
               sessionId: ctx.sessionId,
             }),
       workingSetBytes:
@@ -592,21 +643,24 @@ export function normalizeTelemetryBundle(
               source: 'cim:Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate',
               provenance: 'SYSTEM_REPORTED',
               capturedAtUtc,
+              expiresAtUtc,
               category: 'processes',
-              sequence: ctx.sequence,
+              sequence: ctx.processSequence ?? ctx.sequence,
               sessionId: ctx.sessionId,
             })
           : createUnknownField<number>(`processes.${p.pid}.workingSetBytes`, 'bytes', 'PROCESS_RAM_UNAVAILABLE', {
               source: 'cim:Win32_PerfFormattedData_PerfProc_Process',
               capturedAtUtc,
+              expiresAtUtc,
               category: 'processes',
-              sequence: ctx.sequence,
+              sequence: ctx.processSequence ?? ctx.sequence,
               sessionId: ctx.sessionId,
             }),
     }));
 
   const processError = stale
     ? 'STALE_CAPTURE'
+    : duplicateProcessPid ? 'DUPLICATE_PROCESS_PID'
     : typeof frame.processError === 'string' && frame.processError
     ? frame.processError.slice(0, 240)
     : processItems.length > 0
@@ -616,125 +670,87 @@ export function normalizeTelemetryBundle(
   const processCountField =
     processItems.length > 0 || !processError
       ? createDataField<number>({
-          id: 'processes.count',
+          id: 'processes.selectedCount',
           value: processItems.length,
           unit: 'count',
           source: 'cim:Win32_PerfFormattedData_PerfProc_Process',
           provenance: 'SYSTEM_REPORTED',
           capturedAtUtc,
+          expiresAtUtc,
           category: 'processes',
-          sequence: ctx.sequence,
+          sequence: ctx.processSequence ?? ctx.sequence,
           sessionId: ctx.sessionId,
         })
-      : createUnknownField<number>('processes.count', 'count', processError, {
+      : createUnknownField<number>('processes.selectedCount', 'count', processError, {
           source: 'cim:Win32_PerfFormattedData_PerfProc_Process',
           capturedAtUtc,
+          expiresAtUtc,
           validity: stale ? 'STALE' : 'UNKNOWN',
           category: 'processes',
-          sequence: ctx.sequence,
+          sequence: ctx.processSequence ?? ctx.sequence,
           sessionId: ctx.sessionId,
         });
+
+  const rawTotal = frame.processTotalCount;
+  const totalCountField = !processError && typeof rawTotal === 'number' && Number.isInteger(rawTotal) && rawTotal >= 0
+    ? createDataField<number>({
+        id: 'processes.totalCount', value: rawTotal, unit: 'count',
+        source: 'cim:Win32_PerfFormattedData_PerfOS_System.Processes',
+        provenance: 'SYSTEM_REPORTED', capturedAtUtc, expiresAtUtc, category: 'processes', sequence: ctx.processSequence ?? ctx.sequence, sessionId: ctx.sessionId,
+      })
+    : createUnknownField<number>('processes.totalCount', 'count', processError || 'PROCESS_TOTAL_COUNT_NOT_REPORTED', {
+        source: 'cim:Win32_PerfFormattedData_PerfOS_System.Processes', capturedAtUtc, expiresAtUtc, category: 'processes', sequence: ctx.processSequence ?? ctx.sequence, sessionId: ctx.sessionId,
+      });
 
   const processes: ProcessCategorySnapshot = {
     category: 'processes',
     capturedAtUtc,
     sessionId: ctx.sessionId,
-    sequence: ctx.sequence,
+    sequence: ctx.processSequence ?? ctx.sequence,
     error: processError,
     count: processCountField,
+    selectedCount: processCountField,
+    totalCount: totalCountField,
+    selection: 'TOP_CPU_RAM_UNION',
     items: processItems,
-    fields: { [processCountField.id]: processCountField },
+    fields: collectNestedFields(processCountField, totalCountField, processItems),
   };
 
-  // Network
+  // Network throughput + adapter inventory captured by HardwareCollector.
   const recvField = getOrUnknown('network.receive', 'bytes/s', 'network');
   const sendField = getOrUnknown('network.send', 'bytes/s', 'network');
-  const hwMachineNet = ctx.hardwareSnapshot?.canonicalMachine?.network;
-  const hwNetAdapters: any[] = [];
-  if (hwMachineNet?.ethernet) {
-    hwMachineNet.ethernet.forEach((name) => hwNetAdapters.push({ name, adapterType: 'Ethernet' }));
-  }
-  if (hwMachineNet?.wifi) {
-    hwNetAdapters.push({ name: hwMachineNet.wifi, adapterType: 'Wi-Fi' });
-  }
-
-  const adapters = hwNetAdapters.map((a, idx) => ({
-    name: createDataField<string>({
-      id: `network.adapters.${idx}.name`,
-      value: a.name,
-      unit: 'text',
-      source: 'cim:Win32_NetworkAdapter.Name',
-      provenance: 'SYSTEM_REPORTED',
-      capturedAtUtc,
+  const hardwareNetwork = ctx.hardwareSnapshot?.network;
+  const adapters: NetworkCategorySnapshot['adapters'] = (hardwareNetwork?.adapters ?? []).map((adapter, idx) => {
+    const rehome = <T,>(field: UniversalDataField<T>, suffix: string): UniversalDataField<T> => ({
+      ...field,
+      id: `network.adapters.${idx}.${suffix}`,
       category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-    adapterType: createDataField<string>({
-      id: `network.adapters.${idx}.adapterType`,
-      value: a.adapterType,
-      unit: 'text',
-      source: 'cim:Win32_NetworkAdapter.AdapterType',
-      provenance: 'SYSTEM_REPORTED',
-      capturedAtUtc,
-      category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-    connectionId: createUnknownField<string>(`network.adapters.${idx}.connectionId`, 'text', 'CONNECTION_ID_NOT_CACHED', {
-      source: 'cim:Win32_NetworkAdapter',
-      capturedAtUtc,
-      category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-    linkSpeedBps: createUnknownField<number>(`network.adapters.${idx}.linkSpeedBps`, 'bps', 'LINK_SPEED_NOT_CACHED', {
-      source: 'cim:Win32_NetworkAdapter',
-      capturedAtUtc,
-      category: 'network',
-      sequence: ctx.sequence,
-      sessionId: ctx.sessionId,
-    }),
-  }));
-
-  const adaptersCount =
-    adapters.length > 0
-      ? createDataField<number>({
-          id: 'network.adaptersCount',
-          value: adapters.length,
-          unit: 'count',
-          source: 'cim:Win32_NetworkAdapter',
-          provenance: 'SYSTEM_REPORTED',
-          capturedAtUtc,
-          category: 'network',
-          sequence: ctx.sequence,
-          sessionId: ctx.sessionId,
-        })
-      : createUnknownField<number>('network.adaptersCount', 'count', 'NETWORK_ADAPTER_INVENTORY_NOT_LOADED', {
-          source: 'cim:Win32_NetworkAdapter',
-          capturedAtUtc,
-          category: 'network',
-          sequence: ctx.sequence,
-          sessionId: ctx.sessionId,
-        });
+      sourceFieldId: field.id,
+    });
+    return {
+      name: rehome(adapter.name, 'name'),
+      adapterType: rehome(adapter.adapterType, 'adapterType'),
+      connectionId: rehome(adapter.connectionId, 'connectionId'),
+      linkSpeedBps: rehome(adapter.linkSpeedBps, 'linkSpeedBps'),
+    };
+  });
+  const adaptersCount: UniversalDataField<number> = hardwareNetwork
+    ? {
+        ...hardwareNetwork.adaptersCount,
+        id: 'network.adaptersCount',
+        category: 'network',
+        sourceFieldId: hardwareNetwork.adaptersCount.id,
+      }
+    : createUnknownField<number>('network.adaptersCount', 'count', 'NETWORK_ADAPTER_INVENTORY_NOT_LOADED', {
+        source: 'cim:Win32_NetworkAdapter', capturedAtUtc, expiresAtUtc, category: 'network', sequence: ctx.networkSequence ?? ctx.sequence, sessionId: ctx.sessionId,
+      });
 
   const networkError = recvField.errorMessage || sendField.errorMessage || null;
-
   const network: NetworkCategorySnapshot = {
-    category: 'network',
-    capturedAtUtc,
-    sessionId: ctx.sessionId,
-    sequence: ctx.sequence,
-    error: networkError,
-    receiveBytesPerSec: recvField,
-    sendBytesPerSec: sendField,
-    adaptersCount,
-    adapters,
-    fields: {
-      [recvField.id]: recvField,
-      [sendField.id]: sendField,
-      [adaptersCount.id]: adaptersCount,
-    },
+    category: 'network', capturedAtUtc, sessionId: ctx.sessionId, sequence: ctx.networkSequence ?? ctx.sequence,
+    error: networkError, receiveBytesPerSec: recvField, sendBytesPerSec: sendField,
+    adaptersCount, adapters,
+    fields: collectNestedFields(recvField, sendField, adaptersCount, adapters),
   };
 
   return { telemetry, processes, network };
@@ -762,8 +778,49 @@ export function createUnavailableServicesSnapshot(
     error,
     count,
     experimentAllowlist: [],
+    activeExperiment: null,
+    experimentJournal: [],
+    serviceJournal: null,
+    serviceJournalError: null,
     items: [],
     fields: { [count.id]: count },
+  };
+}
+
+function normalizeServiceLease(value: any): AgentServiceExperimentLease | null {
+  if (!value || typeof value.experimentId !== 'string' || typeof value.serviceName !== 'string') return null;
+  if (value.restoreAction !== 'STOP' && value.restoreAction !== 'START') return null;
+  if (value.action !== 'STOP' && value.action !== 'START') return null;
+  if (!['PREPARED', 'ACTIVE', 'ROLLBACK_REQUESTED', 'RESTORED', 'UNVERIFIED'].includes(value.journalPhase)) return null;
+  if (typeof value.autoRollbackAtUtc !== 'string' || !isValidUtcIso(value.autoRollbackAtUtc)) return null;
+  const action = value.action;
+  return {
+    experimentId: value.experimentId,
+    clientTransactionId: typeof value.clientTransactionId === 'string' ? value.clientTransactionId : null,
+    serviceName: value.serviceName,
+    action,
+    restoreAction: value.restoreAction,
+    initialState: typeof value.initialState === 'string' ? value.initialState : 'UNKNOWN',
+    initialStartMode: typeof value.initialStartMode === 'string' ? value.initialStartMode : 'UNKNOWN',
+    journalPhase: value.journalPhase,
+    autoRollbackAtUtc: value.autoRollbackAtUtc,
+    changeTimestamp: typeof value.changeTimestamp === 'string' && isValidUtcIso(value.changeTimestamp) ? value.changeTimestamp : null,
+    rollbackResult: value.rollbackResult && typeof value.rollbackResult === 'object' ? value.rollbackResult : null,
+    ...(value.requestedState === 'Running' || value.requestedState === 'Stopped' ? { requestedState: value.requestedState } : {}),
+    ...(typeof value.requestedStartMode === 'string' ? { requestedStartMode: value.requestedStartMode } : {}),
+    ...(typeof value.observedState === 'string' || value.observedState === null ? { observedState: value.observedState } : {}),
+    ...(typeof value.observedStartMode === 'string' || value.observedStartMode === null ? { observedStartMode: value.observedStartMode } : {}),
+    ...(typeof value.restoredState === 'string' || value.restoredState === null ? { restoredState: value.restoredState } : {}),
+    ...(typeof value.restoredStartMode === 'string' || value.restoredStartMode === null ? { restoredStartMode: value.restoredStartMode } : {}),
+    ...Object.fromEntries(['requestedAtUtc', 'preparedAtUtc', 'appliedAtUtc', 'verifiedAtUtc', 'restoreRequestedAtUtc', 'restoredAtUtc', 'rollbackVerifiedAtUtc', 'completedAtUtc']
+      .filter(key => value[key] === null || isValidUtcIso(value[key])).map(key => [key, value[key]])),
+    ...(value.originalSnapshot !== undefined ? { originalSnapshot: value.originalSnapshot } : {}),
+    ...(value.appliedSnapshot !== undefined ? { appliedSnapshot: value.appliedSnapshot } : {}),
+    ...(value.restoredSnapshot !== undefined ? { restoredSnapshot: value.restoredSnapshot } : {}),
+    ...(Number.isSafeInteger(value.changeAttempts) ? { changeAttempts: value.changeAttempts } : {}),
+    ...(Number.isSafeInteger(value.rollbackAttempts) ? { rollbackAttempts: value.rollbackAttempts } : {}),
+    ...(typeof value.lastError === 'string' || value.lastError === null ? { lastError: value.lastError } : {}),
+    ...(Array.isArray(value.history) ? { history: value.history } : {}),
   };
 }
 
@@ -775,9 +832,25 @@ export function normalizeServicesPayload(
     return createUnavailableServicesSnapshot('SERVICES_UNAVAILABLE', ctx, 'UNAVAILABLE');
   }
 
-  const capturedAtUtc = isValidUtcIso(raw.timestamp)
-    ? new Date(raw.timestamp).toISOString()
-    : new Date(ctx.nowMs ?? Date.now()).toISOString();
+  const nowMs = ctx.nowMs ?? Date.now();
+  if (!['AGENT_REPORTED', 'SYSTEM_REPORTED'].includes(String(raw.provenance))) {
+    return createUnavailableServicesSnapshot('SERVICES_PROVENANCE_UNKNOWN: inventario CIM no acreditado por el agente.', ctx, 'ERROR');
+  }
+  if (!isValidUtcIso(raw.timestamp)) {
+    return createUnavailableServicesSnapshot('INVALID_SERVICES_TIMESTAMP: no se sustituye por la hora de recepción.', ctx, 'ERROR');
+  }
+  const capturedMs = Date.parse(raw.timestamp);
+  if (capturedMs - nowMs > 120_000) {
+    return createUnavailableServicesSnapshot('INVALID_SERVICES_TIMESTAMP_CLOCK_SKEW', ctx, 'ERROR');
+  }
+  if (nowMs - capturedMs > 60_000) {
+    return createUnavailableServicesSnapshot('STALE_CAPTURE', ctx, 'STALE');
+  }
+  const serviceNames = raw.services.map(service => typeof service?.name === 'string' ? service.name.trim().toLowerCase() : '');
+  if (serviceNames.some(name => !name) || new Set(serviceNames).size !== serviceNames.length) {
+    return createUnavailableServicesSnapshot('DUPLICATE_OR_INVALID_SERVICE_NAME', ctx, 'ERROR');
+  }
+  const capturedAtUtc = new Date(capturedMs).toISOString();
 
   const items: NormalizedWindowsService[] = raw.services.map((svc) => ({
     name: svc.name,
@@ -790,6 +863,7 @@ export function normalizeServicesPayload(
           source: 'cim:Win32_Service.State',
           provenance: 'SYSTEM_REPORTED',
           capturedAtUtc,
+          expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
           category: 'services',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
@@ -797,6 +871,7 @@ export function normalizeServicesPayload(
       : createUnknownField<string>(`services.${svc.name}.state`, 'text', 'SERVICE_STATE_UNKNOWN', {
           source: 'cim:Win32_Service',
           capturedAtUtc,
+          expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
           category: 'services',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
@@ -809,6 +884,7 @@ export function normalizeServicesPayload(
           source: 'cim:Win32_Service.StartMode',
           provenance: 'SYSTEM_REPORTED',
           capturedAtUtc,
+          expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
           category: 'services',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
@@ -816,12 +892,13 @@ export function normalizeServicesPayload(
       : createUnknownField<string>(`services.${svc.name}.startMode`, 'text', 'SERVICE_START_MODE_UNKNOWN', {
           source: 'cim:Win32_Service',
           capturedAtUtc,
+          expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
           category: 'services',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
         }),
     processId:
-      typeof svc.processId === 'number' && Number.isFinite(svc.processId) && svc.processId >= 0
+      typeof svc.processId === 'number' && Number.isSafeInteger(svc.processId) && svc.processId > 0
         ? createDataField<number>({
             id: `services.${svc.name}.processId`,
             value: svc.processId,
@@ -829,13 +906,15 @@ export function normalizeServicesPayload(
             source: 'cim:Win32_Service.ProcessId',
             provenance: 'SYSTEM_REPORTED',
             capturedAtUtc,
+            expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
             category: 'services',
             sequence: ctx.sequence,
             sessionId: ctx.sessionId,
           })
-        : createUnknownField<number>(`services.${svc.name}.processId`, 'pid', 'SERVICE_PID_UNKNOWN', {
+        : createUnknownField<number>(`services.${svc.name}.processId`, 'pid', svc.state === 'Stopped' ? 'SERVICE_HAS_NO_ACTIVE_PROCESS' : 'SERVICE_PID_UNKNOWN', {
             source: 'cim:Win32_Service',
             capturedAtUtc,
+            expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
             category: 'services',
             sequence: ctx.sequence,
             sessionId: ctx.sessionId,
@@ -848,6 +927,7 @@ export function normalizeServicesPayload(
           source: 'cim:Win32_Service.StartName',
           provenance: 'SYSTEM_REPORTED',
           capturedAtUtc,
+          expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
           category: 'services',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
@@ -855,6 +935,7 @@ export function normalizeServicesPayload(
       : createUnknownField<string>(`services.${svc.name}.startName`, 'text', 'SERVICE_ACCOUNT_UNKNOWN', {
           source: 'cim:Win32_Service',
           capturedAtUtc,
+          expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
           category: 'services',
           sequence: ctx.sequence,
           sessionId: ctx.sessionId,
@@ -865,16 +946,21 @@ export function normalizeServicesPayload(
             id: `services.${svc.name}.workingSetMb`,
             value: svc.workingSetMb,
             unit: 'MB',
-            source: 'cim:Win32_Process.WorkingSetSize',
-            provenance: 'MEASURED',
+            source: 'derived:Get-Process.WorkingSet64/2^20',
+            provenance: 'CALCULATED',
+            derivedFrom: [`services.${svc.name}.processId`, 'Get-Process.WorkingSet64'],
+            derivationMethod: 'round(WorkingSet64/2^20,1)',
+            lineageProvenances: ['AGENT_REPORTED'],
             capturedAtUtc,
+            expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
             category: 'services',
             sequence: ctx.sequence,
             sessionId: ctx.sessionId,
           })
-        : createUnknownField<number>(`services.${svc.name}.workingSetMb`, 'MB', 'SERVICE_WORKING_SET_UNKNOWN', {
+        : createUnknownField<number>(`services.${svc.name}.workingSetMb`, 'MB', svc.state === 'Stopped' ? 'SERVICE_WORKING_SET_NOT_APPLICABLE_STOPPED' : 'SERVICE_WORKING_SET_UNKNOWN', {
             source: 'cim:Win32_Process',
             capturedAtUtc,
+            expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
             category: 'services',
             sequence: ctx.sequence,
             sessionId: ctx.sessionId,
@@ -889,21 +975,33 @@ export function normalizeServicesPayload(
     source: 'cim:Win32_Service',
     provenance: 'SYSTEM_REPORTED',
     capturedAtUtc,
+    expiresAtUtc: new Date(capturedMs + 60_000).toISOString(),
     category: 'services',
     sequence: ctx.sequence,
     sessionId: ctx.sessionId,
   });
+
+  const activeExperiment = normalizeServiceLease(raw.activeExperiment);
+  const rawJournal = Array.isArray(raw.experimentJournal) ? raw.experimentJournal : [];
+  const experimentJournal = rawJournal.map(normalizeServiceLease).filter((item): item is AgentServiceExperimentLease => Boolean(item));
+  const droppedLeases = rawJournal.length - experimentJournal.length + (raw.activeExperiment && !activeExperiment ? 1 : 0);
+  const validProtocol = raw.serviceJournal === 'EVO_AGENT_SERVICE_JOURNAL_V1' || raw.serviceJournal === 'EVO_AGENT_SERVICE_JOURNAL_V2';
+  const serviceJournalError = [typeof raw.serviceJournalError === 'string' ? raw.serviceJournalError : null, droppedLeases ? `SERVICE_JOURNAL_RECORD_DROPPED: ${droppedLeases} registro(s) malformados; reconciliación bloqueada.` : null].filter(Boolean).join(' · ') || null;
 
   return {
     category: 'services',
     capturedAtUtc,
     sessionId: ctx.sessionId,
     sequence: ctx.sequence,
-    error: null,
+    error: serviceJournalError,
     count,
     experimentAllowlist: Array.isArray(raw.experimentAllowlist) ? [...raw.experimentAllowlist] : [],
+    activeExperiment,
+    experimentJournal,
+    serviceJournal: droppedLeases ? 'UNVERIFIED' : validProtocol || raw.serviceJournal === 'UNVERIFIED' ? raw.serviceJournal! : null,
+    serviceJournalError,
     items,
-    fields: { [count.id]: count },
+    fields: collectNestedFields(count, items),
   };
 }
 

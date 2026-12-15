@@ -28,6 +28,10 @@ export interface RawEntitlementDoc {
   targetId?: string;
   planId?: string;
   productId?: string;
+  source?: string;
+  orderId?: string;
+  paymentId?: string;
+  purchaseSchemaVersion?: number;
   status?: string;
   expiresAt?: string | { toDate?: () => Date } | null;
 }
@@ -105,45 +109,52 @@ export function computeUserEntitlements(params: {
   const ownedTomesSet = new Set<string>();
   let bestPlan: EvoPlanId = isOwner ? 'OWNER' : 'FREE';
   let bestPlanExpiresAt: string | null = null;
+  let bestTimedExpiryMs = -1;
+  let hasLifetime = false;
   const nowMs = now.getTime();
 
   for (const doc of docs) {
+    // Sólo una revocación explícita invalida; los documentos históricos sin status
+    // conservan su comportamiento activo.
     const status = String(doc.status || 'active').toLowerCase();
     if (status !== 'active') continue;
 
     const expiryIso = normalizeExpiryIso(doc.expiresAt);
-    if (expiryIso !== null && Date.parse(expiryIso) <= nowMs) {
-      continue;
-    }
+    const expiryMs = expiryIso === null ? null : Date.parse(expiryIso);
+    if (expiryMs !== null && expiryMs <= nowMs) continue;
 
     const type = String(doc.type || '').toUpperCase();
     if (type === 'TOMO' && doc.targetId) {
       const normalized = String(doc.targetId).replace(/^tomo-?/i, '').padStart(2, '0');
-      if (/^\d{2}$/.test(normalized)) {
-        ownedTomesSet.add(normalized);
-      }
+      if (/^\d{2}$/.test(normalized)) ownedTomesSet.add(normalized);
       continue;
     }
 
     const docPlan = resolvePlanFromDoc(doc);
-    if (docPlan && !isOwner) {
-      if (PLAN_PRIORITY[docPlan] > PLAN_PRIORITY[bestPlan]) {
-        bestPlan = docPlan;
-        bestPlanExpiresAt = docPlan === 'LIFETIME' ? null : expiryIso;
-      } else if (
-        PLAN_PRIORITY[docPlan] === PLAN_PRIORITY[bestPlan] &&
-        docPlan !== 'LIFETIME'
-      ) {
-        if (!expiryIso) {
-          bestPlanExpiresAt = null;
-        } else if (
-          bestPlanExpiresAt !== null &&
-          Date.parse(expiryIso) > Date.parse(bestPlanExpiresAt)
-        ) {
-          bestPlanExpiresAt = expiryIso;
-        }
-      }
+    if (!docPlan || isOwner) continue;
+    if (docPlan === 'LIFETIME') {
+      hasLifetime = true;
+      continue;
     }
+
+    // Un plan temporal sin vencimiento válido no se convierte en acceso perpetuo.
+    if (expiryMs === null) continue;
+
+    // Cada compra es una fuente independiente. Se conserva la que realmente otorga
+    // acceso hasta más tarde; la prioridad del producto sólo desempata fechas.
+    if (
+      expiryMs > bestTimedExpiryMs ||
+      (expiryMs === bestTimedExpiryMs && PLAN_PRIORITY[docPlan] > PLAN_PRIORITY[bestPlan])
+    ) {
+      bestTimedExpiryMs = expiryMs;
+      bestPlan = docPlan;
+      bestPlanExpiresAt = expiryIso;
+    }
+  }
+
+  if (!isOwner && hasLifetime) {
+    bestPlan = 'LIFETIME';
+    bestPlanExpiresAt = null;
   }
 
   const hasCompleteAccess = isOwner || bestPlan !== 'FREE';

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { X, Cpu, Zap, Edit3, CheckCircle2, ShieldCheck, Sparkles, Activity, Terminal, Globe } from 'lucide-react';
 import { Machine } from '../types';
 import { MachineAdapter } from '../services/machineAdapter';
-import { EvoCaseRepository } from '../services/caseRepository';
 import { HardwareComponent } from '../services/hardwareCatalog';
 import { EvoAutoDetectPcModal } from '../../common/EvoAutoDetectPcModal';
 import { EvoHardwareDiscoveryModal } from './EvoHardwareDiscoveryModal';
@@ -27,18 +26,17 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
 
   // Manual custom machine form
   const [customAlias, setCustomAlias] = useState('Mi PC Personalizada');
-  const [customCpu, setCustomCpu] = useState('AMD Ryzen 5 5600');
-  const [customGpu, setCustomGpu] = useState('NVIDIA GeForce RTX 3060 12GB');
-  const [customRamGb, setCustomRamGb] = useState<number>(16);
-  const [customRamSpeed, setCustomRamSpeed] = useState<number>(3200);
-  const [customStorageGb, setCustomStorageGb] = useState<number>(1000);
-  const [customPsuW, setCustomPsuW] = useState<number>(600);
+  const [customCpu, setCustomCpu] = useState('');
+  const [customGpu, setCustomGpu] = useState('');
+  const [customRamGb, setCustomRamGb] = useState<number | null>(null);
+  const [customRamSpeed, setCustomRamSpeed] = useState<number | null>(null);
+  const [customStorageGb, setCustomStorageGb] = useState<number | null>(null);
+  const [customPsuW, setCustomPsuW] = useState<number | null>(null);
 
   if (!isOpen) return null;
 
   const handleChooseReference = () => {
     const ref = MachineAdapter.createReferenceBenchmarkMachine();
-    EvoCaseRepository.setActiveMachine(ref);
     onSelectMachine(ref);
     onClose();
   };
@@ -46,7 +44,6 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
   const handleChooseDetected = () => {
     const detected = MachineAdapter.loadExistingMachine();
     if (detected.isDetected) {
-      EvoCaseRepository.setActiveMachine(detected);
       onSelectMachine(detected);
       onClose();
     } else {
@@ -56,7 +53,6 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
 
   const handleHardwareDetected = (passport: UserHardwarePassport) => {
     const machine = MachineAdapter.fromDetectedHardware(passport);
-    EvoCaseRepository.setActiveMachine(machine);
     onSelectMachine(machine);
     setShowLiveScanner(false);
     onClose();
@@ -70,34 +66,33 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
       ...blank,
       cpu: {
         ...blank.cpu,
-        model: customCpu || 'CPU Manual',
-        provenance: 'ESTIMATED',
+        model: customCpu.trim() || 'UNKNOWN',
+        provenance: customCpu.trim() ? 'USER_ENTERED' : 'UNKNOWN',
       },
       gpu: {
         ...blank.gpu,
-        model: customGpu || 'GPU Manual',
-        isDedicated: !customGpu.toLowerCase().includes('integrada'),
-        provenance: 'ESTIMATED',
+        model: customGpu.trim() || 'UNKNOWN',
+        isDedicated: null,
+        provenance: customGpu.trim() ? 'USER_ENTERED' : 'UNKNOWN',
       },
       ram: {
         ...blank.ram,
-        sizeGb: customRamGb || 16,
-        configuredSpeedMts: customRamSpeed || 3200,
-        provenance: 'ESTIMATED',
+        sizeGb: customRamGb !== null && customRamGb > 0 ? customRamGb : null,
+        configuredSpeedMts: customRamSpeed !== null && customRamSpeed > 0 ? customRamSpeed : null,
+        provenance: customRamGb !== null && customRamGb > 0 ? 'USER_ENTERED' : 'UNKNOWN',
       },
       storage: {
         ...blank.storage,
-        capacityGb: customStorageGb || 1000,
-        provenance: 'ESTIMATED',
+        capacityGb: customStorageGb !== null && customStorageGb > 0 ? customStorageGb : null,
+        provenance: customStorageGb !== null && customStorageGb > 0 ? 'USER_ENTERED' : 'UNKNOWN',
       },
       psu: {
         ...blank.psu,
-        wattageW: customPsuW || 600,
-        provenance: 'ESTIMATED',
+        wattageW: customPsuW !== null && customPsuW > 0 ? customPsuW : null,
+        provenance: customPsuW !== null && customPsuW > 0 ? 'USER_ENTERED' : 'UNKNOWN',
       },
     };
 
-    EvoCaseRepository.setActiveMachine(manualMachine);
     onSelectMachine(manualMachine);
     onClose();
   };
@@ -154,7 +149,7 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
                       </span>
                     </div>
                     <h3 className="font-display font-bold text-white text-sm sm:text-base">
-                      DETECTAR ESTA PC (SIN INSTALAR NADA)
+                      DETECTAR ESTA PC CON EVO LOCAL AGENT
                     </h3>
                     <p className="text-xs text-zinc-300 font-sans-editorial leading-relaxed mt-0.5">
                       Lee CPU, GPU, memoria RAM efectiva/SPD y discos mediante consulta local WMI de solo lectura.
@@ -181,10 +176,10 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
                       MÉTODO 2 // BANCO DE REFERENCIA
                     </span>
                     <h3 className="font-display font-bold text-white text-sm sm:text-base">
-                      USAR PC DE LABORATORIO CALIBRADA
+                      USAR PERFIL VIRTUAL DE REFERENCIA
                     </h3>
                     <p className="text-xs text-zinc-400 font-sans-editorial leading-relaxed mt-0.5">
-                      Carga el modelo de referencia medido empíricamente (Intel Core i3-1220P // 16GB DDR5 5600 MT/s).
+                      Carga un escenario de escritorio AM5 completamente SIMULATED (Ryzen 7 7700X · 32GB DDR5-6000 · RTX 4060); sus campos son entradas didácticas, no mediciones de este host.
                     </p>
                   </div>
                 </div>
@@ -305,8 +300,8 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
                   <label className="text-[10px] text-zinc-400 font-bold uppercase">Memoria RAM (GB):</label>
                   <input
                     type="number"
-                    value={customRamGb}
-                    onChange={(e) => setCustomRamGb(parseInt(e.target.value, 10) || 16)}
+                    value={customRamGb ?? ''}
+                    onChange={(e) => setCustomRamGb(e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10) || 0))}
                     className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-white outline-none"
                   />
                 </div>
@@ -315,8 +310,20 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
                   <label className="text-[10px] text-zinc-400 font-bold uppercase">Velocidad RAM (MT/s):</label>
                   <input
                     type="number"
-                    value={customRamSpeed}
-                    onChange={(e) => setCustomRamSpeed(parseInt(e.target.value, 10) || 3200)}
+                    value={customRamSpeed ?? ''}
+                    onChange={(e) => setCustomRamSpeed(e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10) || 0))}
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-white outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] text-zinc-400 font-bold uppercase">Almacenamiento principal (GB):</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={customStorageGb ?? ''}
+                    onChange={(e) => setCustomStorageGb(e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10) || 0))}
+                    placeholder="UNKNOWN si se omite"
                     className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-white outline-none"
                   />
                 </div>
@@ -325,8 +332,8 @@ export const EvoMachineSelectorModal: React.FC<EvoMachineSelectorModalProps> = (
                   <label className="text-[10px] text-zinc-400 font-bold uppercase">Fuente de Poder (Watts):</label>
                   <input
                     type="number"
-                    value={customPsuW}
-                    onChange={(e) => setCustomPsuW(parseInt(e.target.value, 10) || 600)}
+                    value={customPsuW ?? ''}
+                    onChange={(e) => setCustomPsuW(e.target.value === '' ? null : Math.max(0, parseInt(e.target.value, 10) || 0))}
                     className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2 text-white outline-none"
                   />
                 </div>

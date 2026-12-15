@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1050" role="img" aria-label="Arquitectura de acelerador y tensores para sistemas de inteligencia artificial">
+<defs>
+ <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#070910"/><stop offset=".55" stop-color="#130b22"/><stop offset="1" stop-color="#05070c"/></linearGradient>
+ <linearGradient id="chip" x2="0" y2="1"><stop stop-color="#2b2140"/><stop offset="1" stop-color="#0c1019"/></linearGradient>
+ <linearGradient id="edge"><stop stop-color="#c084fc"/><stop offset="1" stop-color="#2997ff"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#8b5cf6" stop-opacity=".42"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#bfa7ef" stroke-opacity=".07"/></pattern>
+ <filter id="glow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="840" height="1050" fill="url(#bg)"/><rect width="840" height="1050" fill="url(#grid)"/><ellipse cx="430" cy="470" rx="380" ry="390" fill="url(#halo)"/>
+<g transform="translate(420 610)">
+ <path d="M-270-30 0-180 270-30 0 125Z" fill="#111827" stroke="#7c5bb5" stroke-opacity=".55" stroke-width="2"/>
+ <path d="M-270-30v48L0 175l270-153v-52L0 125Z" fill="#090d15" stroke="#493569" stroke-width="2"/>
+ <path d="M-182-30 0-132 182-30 0 72Z" fill="url(#chip)" stroke="url(#edge)" stroke-width="3"/>
+ <path d="M-115-30 0-88 115-30 0 28Z" fill="#090b14" stroke="#c084fc" stroke-width="2"/>
+ <path d="M-62-30 0-62 62-30 0 2Z" fill="#c084fc" fill-opacity=".24" stroke="#e1c8ff" stroke-width="2" filter="url(#glow)"/>
+ <g stroke="#2997ff" stroke-width="3" opacity=".8"><path d="M-230-30h-58m578 0h-58M-180 20l-55 32M180 20l55 32M-110 62l-48 28M110 62l48 28M-120-82l-48-28M120-82l48-28"/></g>
+</g>
+<g fill="none" stroke="url(#edge)" stroke-width="2" opacity=".75">
+ <path d="M190 250 330 345 510 260 650 370M165 390 330 345 420 470 600 450M330 345 420 470 510 260M420 470 650 370M240 525 420 470 600 450"/>
+</g>
+<g fill="#0c1220" stroke="#b688ff" stroke-width="3" filter="url(#glow)">
+ <circle cx="190" cy="250" r="15"/><circle cx="330" cy="345" r="20"/><circle cx="510" cy="260" r="14"/><circle cx="650" cy="370" r="19"/><circle cx="165" cy="390" r="12"/><circle cx="420" cy="470" r="22"/><circle cx="600" cy="450" r="13"/><circle cx="240" cy="525" r="11"/>
+</g>
+<g fill="#ffc82e"><circle cx="330" cy="345" r="5"/><circle cx="420" cy="470" r="6"/></g>
+<path d="M100 870h640" stroke="#c084fc" stroke-opacity=".25"/><path d="M100 870h230" stroke="url(#edge)" stroke-width="3"/>
+<g fill="#a3b4ca" opacity=".55"><circle cx="118" cy="916" r="4"/><rect x="136" y="912" width="180" height="7" rx="3"/><rect x="136" y="932" width="110" height="5" rx="2" opacity=".5"/></g>
+</svg>

@@ -1,3 +1,4 @@
+export const EVO_EXAM_ATTEMPT_SAVED_EVENT = 'evo_exam_attempt_saved';
 import { ExamAttemptRecord } from '../types';
 
 const STORAGE_KEY_EXAM_HISTORY_PREFIX = 'evo_labs_exam_history_';
@@ -8,7 +9,9 @@ export function getExamHistory(tomoId: string): ExamAttemptRecord[] {
   try {
     const raw = localStorage.getItem(`${STORAGE_KEY_EXAM_HISTORY_PREFIX}${tomoId}`);
     if (!raw) return [];
-    return JSON.parse(raw) as ExamAttemptRecord[];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is ExamAttemptRecord => Boolean(item && typeof item === 'object' && typeof (item as ExamAttemptRecord).id === 'string' && typeof (item as ExamAttemptRecord).tomoId === 'string'));
   } catch (err) {
     console.error(`Error loading exam history for ${tomoId}:`, err);
     return [];
@@ -39,6 +42,9 @@ export function saveExamAttempt(attempt: ExamAttemptRecord): void {
     if (!previousBest || attempt.score >= previousBest.score) {
       globalRecords[attempt.tomoId] = attempt;
       localStorage.setItem(STORAGE_KEY_GLOBAL_RECORDS, JSON.stringify(globalRecords));
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(EVO_EXAM_ATTEMPT_SAVED_EVENT, { detail: { tomoId: attempt.tomoId, attemptId: attempt.id } }));
     }
   } catch (err) {
     console.error('Error saving exam attempt:', err);

@@ -1,8 +1,12 @@
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { AgentTelemetryMetrics } from './types.js';
-import { EOE_AGENT_VERSION, EOE_SCHEMA_VERSION, METRICS, safeInterval, type TelemetrySample, type ObservabilityFrame } from './observabilityProtocol.js';
+import { EOE_AGENT_VERSION, EOE_SCHEMA_VERSION, METRICS, safeInterval, metricProvenance, type TelemetrySample, type ObservabilityFrame, type DerivationEvidence, type DerivationInputUnit, type DerivationMethod } from './observabilityProtocol.js';
 import { readWindowsCounters, averageTimerMs, type WindowsCounterResult } from './windowsTelemetry.js';
+
+const derivation = (method: DerivationMethod, inputs: Array<[string, number, DerivationInputUnit]>): DerivationEvidence => ({
+  method, inputs: inputs.map(([id, value, unit]) => ({ id, value, unit })),
+});
 
 export class AgentTelemetryManager {
   private isSamplingActive = false;
@@ -37,26 +41,42 @@ export class AgentTelemetryManager {
     const ownCpu = process.cpuUsage();
     const native = process.platform === 'win32';
     const latencyEvidence = new Map<string, NonNullable<TelemetrySample['counterEvidence']>>();
-    const values = new Map<string, { value: number | null; error: string | null; timestamp: string; interval: number }>();
+    const values = new Map<string, { value: number | null; error: string | null; timestamp: string; interval: number; evidence?: DerivationEvidence }>();
     const number = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
-    const put = (id: string, value: unknown, error: string | null = null, stamp = timestamp) => values.set(id, { value: number(value), error, timestamp: stamp, interval: sampleIntervalMs });
-    const utilization = (previous: typeof cpus[number]['times'] | undefined, current: typeof cpus[number]['times']): number | null => {
-      if (!previous) return null;
-      const total = Object.values(current).reduce((a, b) => a + b, 0) - Object.values(previous).reduce((a, b) => a + b, 0);
+    const put = (id: string, value: unknown, error: string | null = null, stamp = timestamp, evidence?: DerivationEvidence) => values.set(id, { value: number(value), error, timestamp: stamp, interval: sampleIntervalMs, ...(evidence ? { evidence } : {}) });
+    const utilization = (previous: typeof cpus[number]['times'] | undefined, current: typeof cpus[number]['times']): { value: number | null; evidence?: DerivationEvidence } => {
+      if (!previous) return { value: null };
+      const previousTotal = Object.values(previous).reduce((a, b) => a + b, 0);
+      const currentTotal = Object.values(current).reduce((a, b) => a + b, 0);
+      const total = currentTotal - previousTotal;
       const idle = current.idle - previous.idle;
-      return total > 0 && idle >= 0 && idle <= total ? (total - idle) / total * 100 : null;
+      if (!(total > 0 && idle >= 0 && idle <= total)) return { value: null };
+      return {
+        value: (total - idle) / total * 100,
+        evidence: derivation('CPU_TIMES_DELTA', [
+          ['startTotalMs', previousTotal, 'ms'], ['endTotalMs', currentTotal, 'ms'],
+          ['startIdleMs', previous.idle, 'ms'], ['endIdleMs', current.idle, 'ms'],
+        ]),
+      };
     };
     const sum = (data: typeof cpus) => data.reduce((a, c) => ({ user: a.user + c.times.user, nice: a.nice + c.times.nice, sys: a.sys + c.times.sys, idle: a.idle + c.times.idle, irq: a.irq + c.times.irq }), { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 });
-    const totalCpu = cpus.length && (!this.lastCpus || cpus.length === this.lastCpus.length) ? utilization(this.lastCpus ? sum(this.lastCpus) : undefined, sum(cpus)) : null;
-    put('cpu.total', totalCpu, totalCpu === null ? 'CPU_DELTA_WARMUP_OR_COUNTER_RESET' : null);
+    const totalCpuReading = cpus.length && (!this.lastCpus || cpus.length === this.lastCpus.length) ? utilization(this.lastCpus ? sum(this.lastCpus) : undefined, sum(cpus)) : { value: null };
+    const totalCpu = totalCpuReading.value;
+    put('cpu.total', totalCpu, totalCpu === null ? 'CPU_DELTA_WARMUP_OR_COUNTER_RESET' : null, timestamp, totalCpuReading.evidence);
     cpus.slice(0, 256).forEach((cpu, i) => {
-      const value = utilization(this.lastCpus?.[i]?.times, cpu.times);
-      put(`cpu.logical.${i}`, value, value === null ? 'CPU_DELTA_WARMUP_OR_COUNTER_RESET' : null);
+      const reading = utilization(this.lastCpus?.[i]?.times, cpu.times);
+      put(`cpu.logical.${i}`, reading.value, reading.value === null ? 'CPU_DELTA_WARMUP_OR_COUNTER_RESET' : null, timestamp, reading.evidence);
     });
     const total = os.totalmem(), free = os.freemem(), used = total - free;
-    put('memory.physical', total); put('memory.available', free); put('memory.used', used);
-    put('memory.pressure', total > 0 && used >= 0 ? used / total * 100 : null);
-    put('agent.cpu', this.lastProcessCpu && this.lastAt !== null && sampleIntervalMs > 0 ? ((ownCpu.user - this.lastProcessCpu.user) + (ownCpu.system - this.lastProcessCpu.system)) / (sampleIntervalMs * 1000) * 100 : null, this.lastProcessCpu ? null : 'CPU_DELTA_WARMUP');
+    put('memory.physical', total); put('memory.available', free);
+    put('memory.used', used, null, timestamp, total > 0 && free >= 0 && free <= total ? derivation('MEMORY_USED', [['totalBytes', total, 'bytes'], ['availableBytes', free, 'bytes']]) : undefined);
+    put('memory.pressure', total > 0 && used >= 0 && used <= total ? used / total * 100 : null, null, timestamp, total > 0 && used >= 0 && used <= total ? derivation('MEMORY_PRESSURE', [['totalBytes', total, 'bytes'], ['usedBytes', used, 'bytes']]) : undefined);
+    const agentCpuValid = Boolean(this.lastProcessCpu && this.lastAt !== null && sampleIntervalMs > 0);
+    put('agent.cpu', agentCpuValid ? ((ownCpu.user - this.lastProcessCpu!.user) + (ownCpu.system - this.lastProcessCpu!.system)) / (sampleIntervalMs * 1000) * 100 : null, this.lastProcessCpu ? null : 'CPU_DELTA_WARMUP', timestamp,
+      agentCpuValid ? derivation('PROCESS_CPU_DELTA', [
+        ['startUserUs', this.lastProcessCpu!.user, 'us'], ['startSystemUs', this.lastProcessCpu!.system, 'us'],
+        ['endUserUs', ownCpu.user, 'us'], ['endSystemUs', ownCpu.system, 'us'], ['elapsedMs', sampleIntervalMs, 'ms'],
+      ]) : undefined);
     put('agent.rss', process.memoryUsage().rss);
     this.lastAt = at; this.lastCpus = cpus; this.lastProcessCpu = ownCpu;
 
@@ -64,11 +84,11 @@ export class AgentTelemetryManager {
     const windows = await readWindowsCounters();
     const counterEnd = new Date().toISOString();
     const counterTimestamp = windows.timestampUtc && Number.isFinite(Date.parse(windows.timestampUtc)) ? new Date(windows.timestampUtc).toISOString() : counterEnd;
-    const captured = (id: string, value: unknown, error?: string) => put(id, value, windows.error || error || (number(value) === null ? 'COUNTER_UNAVAILABLE' : null), counterTimestamp);
+    const captured = (id: string, value: unknown, error?: string, evidence?: DerivationEvidence) => put(id, value, windows.error || error || (number(value) === null ? 'COUNTER_UNAVAILABLE' : null), counterTimestamp, evidence);
     captured('memory.committed', windows.memory?.committed, windows.memoryError);
     captured('memory.commitLimit', windows.memory?.limit, windows.memoryError);
     const idle = number(windows.disk?.idle);
-    captured('disk.activity', idle !== null && idle <= 100 ? 100 - idle : null, windows.diskError);
+    captured('disk.activity', idle !== null && idle <= 100 ? 100 - idle : null, windows.diskError, idle !== null && idle <= 100 ? derivation('DISK_ACTIVITY_FROM_IDLE', [['idlePercent', idle, '%']]) : undefined);
     captured('disk.read', windows.disk?.read, windows.diskError);
     captured('disk.write', windows.disk?.write, windows.diskError);
     for (const direction of ['read', 'write'] as const) {
@@ -82,7 +102,8 @@ export class AgentTelemetryManager {
       const interfaces = windows.network;
       const rates = interfaces?.map(n => number(n[field]));
       const valid = !windows.networkError && rates && rates.length > 0 && rates.every(v => v !== null);
-      captured(`network.${direction}`, valid ? rates.reduce((sum, v) => sum + v!, 0) : null, windows.networkError || (!valid ? 'NO_VALID_NETWORK_INTERFACES' : undefined));
+      captured(`network.${direction}`, valid ? rates.reduce((sum, v) => sum + v!, 0) : null, windows.networkError || (!valid ? 'NO_VALID_NETWORK_INTERFACES' : undefined),
+        valid ? derivation('NETWORK_INTERFACE_SUM', rates!.map((rate, index) => [`interface.${index}`, rate!, 'bytes/s'])) : undefined);
     }
     put('collector.duration', performance.now() - counterStart, null, counterEnd);
     captured('collector.cpuTime', windows.collector?.cpuTimeMs);
@@ -92,17 +113,21 @@ export class AgentTelemetryManager {
       const definition = METRICS[metricId] || { unit: '%' as const, source: 'node:os.cpus/windows-logical-times-delta' };
       const unavailable = !native ? 'PLATFORM_NOT_SUPPORTED: se requiere Windows nativo' : reading.error;
       const value = unavailable ? null : reading.value;
-      return { ...(value !== null && latencyEvidence.has(metricId) ? { counterEvidence: latencyEvidence.get(metricId) } : {}), sessionId: this.sessionId, metricId, timestampUtc: reading.timestamp, value, unit: definition.unit, source: definition.source, sampleIntervalMs: reading.interval, validity: value !== null ? 'VALID' : unavailable?.includes('WARMUP') ? 'WARMUP' : 'UNKNOWN', captureError: unavailable || (value === null ? 'COUNTER_UNAVAILABLE' : null), lost: false, late: this.isSamplingActive && sampleIntervalMs > this.intervalMs * 1.5, agentVersion: EOE_AGENT_VERSION, schemaVersion: EOE_SCHEMA_VERSION };
+      const rawProvenance = metricProvenance(metricId);
+      const provenance: NonNullable<TelemetrySample['provenance']> = value === null ? 'UNKNOWN' : rawProvenance === 'SYSTEM_REPORTED' ? 'AGENT_REPORTED' : rawProvenance;
+      return { ...(value !== null && latencyEvidence.has(metricId) ? { counterEvidence: latencyEvidence.get(metricId) } : {}), ...(value !== null && reading.evidence ? { derivationEvidence: reading.evidence } : {}), sessionId: this.sessionId, metricId, timestampUtc: reading.timestamp, value, unit: definition.unit, source: definition.source, sampleIntervalMs: reading.interval, validity: value !== null ? 'VALID' : unavailable?.includes('WARMUP') ? 'WARMUP' : 'UNKNOWN', provenance, captureError: unavailable || (value === null ? 'COUNTER_UNAVAILABLE' : null), lost: false, late: this.isSamplingActive && sampleIntervalMs > this.intervalMs * 1.5, agentVersion: EOE_AGENT_VERSION, schemaVersion: EOE_SCHEMA_VERSION };
     });
     const observability: ObservabilityFrame = {
       schemaVersion: EOE_SCHEMA_VERSION, agentVersion: EOE_AGENT_VERSION, sessionId: this.sessionId, sequence: ++this.sequence,
       timestampUtc: counterEnd, platform: process.platform, samples,
       processes: native ? (windows.processes || []).slice(0, 10).filter(p => Number.isInteger(p.pid) && p.pid > 0 && typeof p.name === 'string').map(p => ({ pid: p.pid, name: p.name.slice(0, 120), cpuPercent: number(p.cpuPercent), workingSetBytes: number(p.workingSetBytes) })) : [],
+      processTotalCount: native && Number.isInteger(windows.processTotalCount) && windows.processTotalCount! >= 0 ? windows.processTotalCount! : null,
+      processSelection: 'TOP_CPU_RAM_UNION',
       processError: windows.error || windows.processError || (!windows.processes?.length ? 'PROCESS_COUNTER_UNAVAILABLE' : null),
     };
     return {
       timestamp, cpu: { utilizationPercent: totalCpu, clockSpeedMhz: cpus[0]?.speed || undefined, provenance: totalCpu === null ? 'UNKNOWN' : 'DERIVED' },
-      memory: { totalBytes: total, usedBytes: used, freeBytes: free, utilizationPercent: total > 0 ? used / total * 100 : 0, provenance: 'SYSTEM_REPORTED' },
+      memory: { totalBytes: total, usedBytes: used, freeBytes: free, utilizationPercent: total > 0 && used >= 0 && used <= total ? used / total * 100 : null, provenance: 'SYSTEM_REPORTED' },
       process: { agentRssBytes: process.memoryUsage().rss, agentHeapUsedBytes: process.memoryUsage().heapUsed, agentUptimeSeconds: Math.floor(process.uptime()) },
       isSamplingActive: this.isSamplingActive, observability,
     };

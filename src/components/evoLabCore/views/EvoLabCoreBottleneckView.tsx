@@ -4,7 +4,7 @@
 // ============================================================================
 
 import React, { useState } from 'react';
-import { ArrowLeft, Target, AlertTriangle, ShieldCheck, CheckCircle2, ChevronRight, BookOpen, Layers } from 'lucide-react';
+import { ArrowLeft, Target, AlertTriangle, ShieldCheck, CheckCircle2, ChevronRight, BookOpen, Layers, HelpCircle } from 'lucide-react';
 import { Machine } from '../types';
 import { BottleneckEngine, WorkloadProfile, BottleneckFinding } from '../services/bottleneckEngine';
 import { EvoMachinePreparedCard } from '../components/EvoMachinePreparedCard';
@@ -161,6 +161,8 @@ export const EvoLabCoreBottleneckView: React.FC<EvoLabCoreBottleneckViewProps> =
                 ? 'border-red-500/50 bg-red-950/15'
                 : f.severity === 'MODERATE'
                 ? 'border-amber-500/50 bg-amber-950/15'
+                : f.severity === 'UNKNOWN'
+                ? 'border-zinc-700 bg-zinc-900/40'
                 : 'border-emerald-500/50 bg-emerald-950/15'
             }`}
           >
@@ -170,6 +172,8 @@ export const EvoLabCoreBottleneckView: React.FC<EvoLabCoreBottleneckViewProps> =
                   <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" />
                 ) : f.severity === 'MODERATE' ? (
                   <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                ) : f.severity === 'UNKNOWN' ? (
+                  <HelpCircle className="w-5 h-5 text-zinc-400 shrink-0" />
                 ) : (
                   <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
                 )}
@@ -186,6 +190,8 @@ export const EvoLabCoreBottleneckView: React.FC<EvoLabCoreBottleneckViewProps> =
                     ? 'bg-red-500/20 text-red-400 border border-red-500/40'
                     : f.severity === 'MODERATE'
                     ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                    : f.severity === 'UNKNOWN'
+                    ? 'bg-zinc-800 text-zinc-300 border border-zinc-700'
                     : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
                 }`}>
                   {f.severity}

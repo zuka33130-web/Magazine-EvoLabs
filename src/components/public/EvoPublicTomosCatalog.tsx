@@ -50,10 +50,10 @@ export const EvoPublicTomosCatalog: React.FC<EvoPublicTomosCatalogProps> = ({
   });
 
   return (
-    <div className="max-w-[1240px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-10 font-mono-tech select-none">
+    <div className="mx-auto w-full py-6 sm:py-9 space-y-8">
       
       {/* HEADER EDITORIAL DEL CATÁLOGO */}
-      <div className="space-y-3 text-center sm:text-left border-b border-zinc-800 pb-6">
+      <div className="evo-public-catalog-hero space-y-3 text-center sm:text-left">
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
           <BookOpen className="w-5 h-5 text-amber-400" />
           <span className="text-xs font-mono-tech tracking-widest text-amber-400 uppercase font-black">
@@ -73,7 +73,7 @@ export const EvoPublicTomosCatalog: React.FC<EvoPublicTomosCatalogProps> = ({
       </div>
 
       {/* BARRA DE BÚSQUEDA Y FILTROS */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+      <div className="evo-filter-panel flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 p-4">
         {/* Buscador */}
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -95,8 +95,8 @@ export const EvoPublicTomosCatalog: React.FC<EvoPublicTomosCatalogProps> = ({
               onClick={() => setSelectedFilter(cat)}
               className={`px-3 py-1.5 rounded-lg font-bold uppercase transition-all whitespace-nowrap cursor-pointer ${
                 selectedFilter === cat
-                  ? 'bg-amber-400 text-black shadow-md'
-                  : 'bg-zinc-950 text-zinc-400 hover:text-white border border-zinc-800'
+                  ? 'bg-[#ffc82e] text-[#080b10] border border-[#ffc82e] shadow-md'
+                  : 'bg-[#0b1119] text-zinc-300 hover:text-white border border-[#344254]'
               }`}
             >
               {cat === 'ALL' ? 'TODOS (12)' : cat}

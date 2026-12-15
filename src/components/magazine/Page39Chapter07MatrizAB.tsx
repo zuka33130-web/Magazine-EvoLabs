@@ -68,11 +68,11 @@ export const Page39Chapter07MatrizAB: React.FC = () => {
                 Descarte del "Run Frío"
               </h4>
               <p className="text-xs font-sans-editorial text-zinc-300 leading-relaxed">
-                La primera corrida tras encender la máquina siempre da un resultado artificialmente alto porque el cobre del disipador está a temperatura ambiente. Calentá el sistema 5 minutos antes de medir, ejecutá al menos 3 pasadas continuas y descartá los extremos. El promedio de las tres es tu dato real.
+                No existe un calentamiento universal de cinco minutos ni una cantidad mágica de pasadas. Esperá a que el sistema alcance un estado comparable y registrá temperatura, clocks, potencia y actividad de fondo. Repetí varias corridas; informá mediana, rango o dispersión y conservá también los resultados individuales. Si una corrida difiere mucho, investigá la causa en vez de descartarla automáticamente.
               </p>
             </div>
             <div className="mt-3 pt-2 border-t border-zinc-800 text-[10px] font-mono-tech text-cyan-300">
-              REGLA: TEMPERATURA DE EQUILIBRIO TÉRMICO.
+              REGLA: ESTADO COMPARABLE + VARIABILIDAD REGISTRADA.
             </div>
           </div>
 

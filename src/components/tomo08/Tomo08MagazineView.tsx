@@ -1,3 +1,4 @@
+import { resolveEditorialModulePage } from '../../education/editorialNavigation';
 import React, { useState, useEffect } from 'react';
 import {
   ChevronLeft,
@@ -37,6 +38,7 @@ interface Tomo08MagazineViewProps {
   onNavigateTomo?: (tomo: '01' | '02' | '03' | '04' | '08') => void;
   onOpenLab?: () => void;
   initialPage?: number;
+  initialChapterId?: string;
 }
 
 type ViewMode = 'continuous' | 'single';
@@ -46,8 +48,10 @@ export const Tomo08MagazineView: React.FC<Tomo08MagazineViewProps> = ({
   onNavigateTomo,
   onOpenLab,
   initialPage = 1,
+  initialChapterId,
 }) => {
-  const [currentPage, setCurrentPage] = useState<number>(initialPage);
+  const [initialModulePage] = useState(() => resolveEditorialModulePage(TOMO_08_MODULES, initialChapterId, 4));
+  const [currentPage, setCurrentPage] = useState<number>(initialModulePage ?? initialPage);
   const [viewMode, setViewMode] = useState<ViewMode>('continuous');
   const [isPreparingPrint, setIsPreparingPrint] = useState<boolean>(false);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
@@ -59,6 +63,11 @@ export const Tomo08MagazineView: React.FC<Tomo08MagazineViewProps> = ({
   const [labTargetStep, setLabTargetStep] = useState<number | undefined>(undefined);
 
   const totalPages = TOMO_08_META.totalPages;
+
+  useEffect(() => {
+    if (initialModulePage === null) return;
+    document.getElementById(`t08-page-${initialModulePage}`)?.scrollIntoView({ block: 'start', behavior: 'auto' });
+  }, [initialModulePage]);
 
   const isInIframe = (() => {
     try {
@@ -219,7 +228,7 @@ export const Tomo08MagazineView: React.FC<Tomo08MagazineViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#060806] text-zinc-100 flex flex-col font-sans-editorial selection:bg-emerald-500 selection:text-black">
+    <div data-testid="tomo08-magazine" data-current-page={currentPage} data-view-mode={viewMode} className="min-h-screen bg-[#060806] text-zinc-100 flex flex-col font-sans-editorial selection:bg-emerald-500 selection:text-black">
       {/* Top Floating App Bar */}
       <header className="no-print sticky top-0 z-40 bg-[#080d0a]/95 backdrop-blur-md border-b border-emerald-950/80 px-4 py-2.5 sm:px-6 shadow-xl">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">

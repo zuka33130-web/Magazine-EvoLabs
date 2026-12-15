@@ -479,15 +479,15 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-4 font-mono-tech select-none">
+    <div className="evo-boot-lab w-full max-w-7xl mx-auto space-y-4 font-mono-tech">
       {/* Top Header / Mode Switcher Tabs */}
-      <div className="bg-[#0a0d14] border border-zinc-800 rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.3)]">
+      <div className="evo-boot-header bg-[#0a0d14] border border-zinc-800 rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+        <div className="evo-boot-header__brand flex items-center gap-3">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.3)]">
             <Power className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest flex items-center gap-1.5">
+          <div className="min-w-0">
+            <div className="evo-boot-header__eyebrow text-[10px] text-emerald-400 font-bold uppercase tracking-widest flex items-center gap-1.5">
               <span>EVO LABS</span>
               <span className="text-zinc-600">•</span>
               <span className="text-zinc-400 font-normal">RECURSO INTERACTIVO DEL TOMO 08</span>
@@ -503,10 +503,11 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
 
         <div className="flex items-center gap-2 flex-wrap">
           {/* 4 Mode Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-zinc-950/80 p-1 rounded-xl border border-zinc-800/80 text-xs">
+          <div className="evo-boot-modes flex flex-wrap items-center gap-1.5 bg-zinc-950/80 p-1 rounded-xl border border-zinc-800/80 text-xs">
             <button
               type="button"
               onClick={() => setActiveMode('APRENDER')}
+              aria-pressed={activeMode === 'APRENDER'}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
                 activeMode === 'APRENDER'
                   ? 'bg-cyan-500 text-black shadow-[0_0_12px_rgba(6,182,212,0.4)]'
@@ -518,6 +519,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
             <button
               type="button"
               onClick={() => setActiveMode('FALLA_SIMULADA')}
+              aria-pressed={activeMode === 'FALLA_SIMULADA'}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
                 activeMode === 'FALLA_SIMULADA'
                   ? 'bg-amber-500 text-black shadow-[0_0_12px_rgba(245,158,11,0.4)]'
@@ -529,6 +531,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
             <button
               type="button"
               onClick={() => setActiveMode('CASO_EVO')}
+              aria-pressed={activeMode === 'CASO_EVO'}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
                 activeMode === 'CASO_EVO'
                   ? 'bg-indigo-500 text-white shadow-[0_0_12px_rgba(99,102,241,0.4)]'
@@ -540,6 +543,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
             <button
               type="button"
               onClick={() => setActiveMode('PC_MISTERIOSA')}
+              aria-pressed={activeMode === 'PC_MISTERIOSA'}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
                 activeMode === 'PC_MISTERIOSA'
                   ? 'bg-purple-500 text-white shadow-[0_0_12px_rgba(168,85,247,0.4)]'
@@ -556,7 +560,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
               type="button"
               onClick={onOpenTomo08}
               className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-xs font-mono-tech font-bold text-emerald-400 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
-              title="Ir a la edición editorial A4 de Tomo 08"
+              title="Ir a la edición editorial A4 de Tomo 08" aria-label="Abrir revista A4 del Tomo 08"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">REVISTA TOMO 08</span>
@@ -567,8 +571,8 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-white transition-all cursor-pointer"
-              title="Cerrar laboratorio"
+              className="evo-boot-close p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-white transition-all cursor-pointer"
+              title="Cerrar laboratorio" aria-label="Cerrar laboratorio"
             >
               <X className="w-4 h-4" />
             </button>
@@ -601,7 +605,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
             </div>
 
             {/* Grilla compacta de 7 Fases */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 pt-0.5">
+            <div className="evo-boot-phases grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 pt-0.5">
               {BOOT_PHASES.map((phase) => {
                 const isCurrentPhase = currentPhase.id === phase.id;
                 const isPassedPhase = activeVisualStepIndex > phase.endStep;
@@ -611,7 +615,9 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
                     key={phase.id}
                     type="button"
                     onClick={() => handleJumpToStep(phase.startStep)}
-                    className={`p-2 rounded-xl text-left transition-all border cursor-pointer relative overflow-hidden flex flex-col justify-between select-none ${
+                    aria-current={isCurrentPhase ? 'step' : undefined}
+                    aria-label={`Fase ${phase.phaseNumber}: ${phase.title}, pasos ${phase.startStep} a ${phase.endStep}`}
+                    className={`evo-boot-phase p-2 rounded-xl text-left transition-all border cursor-pointer relative overflow-hidden flex flex-col justify-between select-none ${
                       isCurrentPhase
                         ? 'bg-zinc-900 border-amber-400/90 shadow-[0_0_15px_rgba(245,158,11,0.3)] ring-1 ring-amber-400/50'
                         : isPassedPhase
@@ -661,7 +667,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
           </div>
 
           {/* 2. BARRA STICKY DE NAVEGACIÓN Y CONTROLES (ANTERIOR & SIGUIENTE SIEMPRE VISIBLES) */}
-          <div className="sticky top-2 z-30 bg-[#090d16]/95 backdrop-blur-md border border-zinc-800/90 rounded-2xl p-3 shadow-2xl flex flex-wrap items-center justify-between gap-3">
+          <div className="evo-boot-controls sticky top-20 z-30 bg-[#090d16]/95 backdrop-blur-md border border-zinc-800/90 rounded-2xl p-3 shadow-2xl flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 sm:gap-3">
               {!isPoweredOn ? (
                 <button
@@ -737,7 +743,6 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
             {/* Selector directo de paso y contador */}
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2 bg-zinc-950 px-3 py-1.5 rounded-xl border border-zinc-800 text-xs">
-                <span className="text-[10px] text-zinc-400 font-bold uppercase">PASO:</span>
                 <select
                   aria-label="Seleccionar paso directo del arranque"
                   value={currentStepIndex}
@@ -752,12 +757,6 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
                 </select>
               </div>
 
-              <div className="text-right hidden sm:block">
-                <div className="text-[9px] text-zinc-500 font-bold uppercase">ETAPA</div>
-                <div className="text-xs font-bold text-amber-400 font-mono">
-                  PASO {String(currentStep.stepNumber).padStart(2, '0')} / {totalSteps}
-                </div>
-              </div>
             </div>
           </div>
 
@@ -1074,7 +1073,7 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin">
+            <div className="evo-boot-timeline flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-thin">
               {BOOT_SEQUENCE_STEPS.map((step, idx) => {
                 const isCurrent = currentStepIndex === idx;
                 const isUnlocked = idx <= maxUnlockedStep;
@@ -1089,7 +1088,9 @@ export const EvoBootLab: React.FC<EvoBootLabProps> = ({
                     type="button"
                     onClick={() => handleJumpToStep(idx)}
                     disabled={!isUnlocked || isFailureLocked}
-                    className={`min-w-[38px] h-9 rounded-lg border text-xs font-bold transition-all flex flex-col items-center justify-center relative ${
+                    aria-label={`Paso ${String(idx).padStart(2, '0')}: ${SIMPLE_STEP_TITLES[idx] || step.name}${!isUnlocked || isFailureLocked ? ', bloqueado' : ''}`}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    className={`min-w-[38px] w-[38px] shrink-0 h-9 rounded-lg border text-xs font-bold transition-all flex flex-col items-center justify-center relative ${
                       isCurrent
                         ? 'bg-cyan-500 text-black border-cyan-400 shadow-[0_0_12px_rgba(6,182,212,0.6)] scale-105 z-10'
                         : isUnlocked && !isFailureLocked

@@ -3,7 +3,7 @@
 // Queries EVO Local Agent inventory (/v1/machine) exclusively via EvoAgentClient
 // ============================================================================
 
-import { EvoAgentClient, type AgentHealth } from '../../components/evoLabCore/services/evoAgentClient';
+import { EvoAgentClient, type AgentHealth, type AgentConnectionDiagnostic } from '../../components/evoLabCore/services/evoAgentClient';
 import {
   createUnavailableHardwareSnapshot,
   normalizeHardwarePayload,
@@ -12,11 +12,13 @@ import type { HardwareCategorySnapshot } from '../types/hardware.types';
 
 export interface AgentCollectorTransport {
   pingAgent: (timeoutMs?: number) => Promise<AgentHealth | null>;
+  getConnectionDiagnostic?: () => AgentConnectionDiagnostic | null;
   fetchMachineRaw: (timeoutMs?: number) => Promise<any>;
 }
 
 export const defaultHardwareTransport: AgentCollectorTransport = {
   pingAgent: (timeoutMs) => EvoAgentClient.pingAgent(timeoutMs),
+  getConnectionDiagnostic: () => EvoAgentClient.getLastConnectionDiagnostic(),
   fetchMachineRaw: (timeoutMs) => EvoAgentClient.fetchMachineRaw(timeoutMs),
 };
 
@@ -47,7 +49,7 @@ export class HardwareCollector {
     }
 
     if (!health || health.status !== 'OK') {
-      const err = 'AGENT_NOT_CONNECTED: EVO Local Agent no responde en 127.0.0.1:43921.';
+      const err = this.transport.getConnectionDiagnostic?.()?.message || `AGENT_NOT_CONNECTED: EVO Local Agent no responde en ${EvoAgentClient.getAgentEndpoint()}.`;
       return {
         snapshot: createUnavailableHardwareSnapshot(err, { ...params, nowMs }, 'UNAVAILABLE'),
         health,
@@ -56,7 +58,7 @@ export class HardwareCollector {
     }
 
     if (!health.isWindows) {
-      const err = `PLATFORM_NOT_SUPPORTED: plataforma ${health.platform} no soporta inventario CIM/WMI de Windows.`;
+      const err = `PLATFORM_UNSUPPORTED (PLATFORM_NOT_SUPPORTED): plataforma ${health.platform} no soporta inventario CIM/WMI de Windows.`;
       return {
         snapshot: createUnavailableHardwareSnapshot(err, { ...params, nowMs }, 'UNAVAILABLE'),
         health,

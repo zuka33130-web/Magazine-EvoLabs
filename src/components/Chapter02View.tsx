@@ -16,6 +16,8 @@ import {
   Lab02ExperimentData,
 } from '../types';
 import { InheritedPassportBanner } from './chapter02/InheritedPassportBanner';
+import { loadUnifiedChapterSpecs, passportV2ToLegacyEvidenceMap } from '../services/passportCompatibility';
+import { EVO_TECHNICAL_PASSPORT_V2_EVENT, loadTechnicalPassportV2 } from '../services/technicalPassportV2';
 import { Station01Journey } from './chapter02/Station01Journey';
 import { Station02Memory } from './chapter02/Station02Memory';
 import { Station03Graphics } from './chapter02/Station03Graphics';
@@ -101,27 +103,12 @@ export const Chapter02View: React.FC<Chapter02ViewProps> = ({
   };
 
   // Load inherited specs from Chapter 01
-  const [specs, setSpecs] = useState<UserPcSpec>(() => {
-    try {
-      const saved =
-        localStorage.getItem('evo_c01_specs') ||
-        localStorage.getItem('evo_user_pc_specs');
-      if (saved) {
-        return sanitizeSpecs(JSON.parse(saved));
-      }
-    } catch {
-      // fallback
-    }
-    return defaultSpecs;
-  });
+  const [specs, setSpecs] = useState<UserPcSpec>(() => loadUnifiedChapterSpecs());
 
   const [evidenceMap, setEvidenceMap] = useState<UserPcEvidenceMap | undefined>(() => {
-    try {
-      const saved = localStorage.getItem('evo_c01_evidence');
-      return saved ? JSON.parse(saved) : undefined;
-    } catch {
-      return undefined;
-    }
+    let legacy: UserPcEvidenceMap | undefined;
+    try { const saved = localStorage.getItem('evo_c01_evidence'); if (saved) legacy = JSON.parse(saved); } catch {}
+    return passportV2ToLegacyEvidenceMap(loadTechnicalPassportV2(), legacy);
   });
 
   // Active Station state
@@ -174,19 +161,18 @@ export const Chapter02View: React.FC<Chapter02ViewProps> = ({
   useEffect(() => {
     const handleStorage = () => {
       try {
-        const savedSpecs =
-          localStorage.getItem('evo_c01_specs') ||
-          localStorage.getItem('evo_user_pc_specs');
-        if (savedSpecs) setSpecs(sanitizeSpecs(JSON.parse(savedSpecs)));
-
+        setSpecs(loadUnifiedChapterSpecs());
+        let legacy: UserPcEvidenceMap | undefined;
         const savedEvidence = localStorage.getItem('evo_c01_evidence');
-        if (savedEvidence) setEvidenceMap(JSON.parse(savedEvidence));
+        if (savedEvidence) legacy = JSON.parse(savedEvidence);
+        setEvidenceMap(passportV2ToLegacyEvidenceMap(loadTechnicalPassportV2(), legacy));
       } catch (e) {
         console.error(e);
       }
     };
     window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    window.addEventListener(EVO_TECHNICAL_PASSPORT_V2_EVENT, handleStorage);
+    return () => { window.removeEventListener('storage', handleStorage); window.removeEventListener(EVO_TECHNICAL_PASSPORT_V2_EVENT, handleStorage); };
   }, []);
 
   // Handle initialStation prop change

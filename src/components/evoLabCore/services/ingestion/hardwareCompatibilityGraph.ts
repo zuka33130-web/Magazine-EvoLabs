@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { SubsystemType, BuildComponentItem } from '../../types';
+import { evaluateNominalCatalogPowerBudget } from '../../../../utils/nominalPowerBudget';
 
 export type GraphRelationStatus =
   | 'COMPATIBLE'
@@ -30,10 +31,11 @@ export interface CompatibilityGraphEvaluation {
   overallStatus: GraphRelationStatus;
   edges: CompatibilityEdge[];
   powerBudget: {
-    estimatedTotalDrawW: number;
-    psuRatedWattageW: number;
-    headroomMarginW: number;
-    psuStatus: 'OPTIMAL' | 'SUFFICIENT' | 'INSUFFICIENT' | 'UNKNOWN';
+    estimatedTotalDrawW: number | null;
+    psuRatedWattageW: number | null;
+    headroomMarginW: number | null;
+    psuStatus: 'NOMINAL_ABOVE_RATING' | 'NOMINAL_WITHIN_RATING' | 'UNKNOWN';
+    noteEs: string;
   };
   physicalClearances: {
     gpuLengthOk: boolean | 'UNKNOWN';
@@ -42,7 +44,7 @@ export interface CompatibilityGraphEvaluation {
     formFactorOk: boolean | 'UNKNOWN';
   };
   firmwareRequirements: {
-    biosUpdateRequired: boolean;
+    biosUpdateRequired: boolean | 'UNKNOWN';
     minimumBiosVersion?: string;
     targetCpu: string;
     targetMotherboard: string;
@@ -75,7 +77,7 @@ export class HardwareCompatibilityGraph {
     const chassis = components.case;
 
     const firmwareReqs: {
-      biosUpdateRequired: boolean;
+      biosUpdateRequired: boolean | 'UNKNOWN';
       minimumBiosVersion?: string;
       targetCpu: string;
       targetMotherboard: string;
@@ -85,84 +87,32 @@ export class HardwareCompatibilityGraph {
     // 1. CPU ↔ MOTHERBOARD & BIOS (CPU Support List check)
     // ------------------------------------------------------------------------
     if (cpu && mb) {
-      const cpuSocket = this.extractSocket(cpu.specsSummary) || cpu.specifications?.socket || 'UNKNOWN';
-      const mbSocket = this.extractSocket(mb.specsSummary) || mb.specifications?.socket || 'UNKNOWN';
-
-      if (cpuSocket !== 'UNKNOWN' && mbSocket !== 'UNKNOWN' && cpuSocket.toUpperCase() !== mbSocket.toUpperCase()) {
+      const cpuSocket = this.extractSocket(cpu.specsSummary) || cpu.specifications?.socket || null;
+      const mbSocket = this.extractSocket(mb.specsSummary) || mb.specifications?.socket || null;
+      const socketMismatch = cpuSocket && mbSocket && cpuSocket.toUpperCase() !== mbSocket.toUpperCase();
+      edges.push({
+        id: 'edge-cpu-mb-socket', sourceSubsystem: 'cpu', targetSubsystem: 'motherboard',
+        sourceModel: cpu.model, targetModel: mb.model,
+        status: socketMismatch ? 'INCOMPATIBLE' : cpuSocket && mbSocket ? 'COMPATIBLE' : 'UNKNOWN',
+        reason: socketMismatch
+          ? `Socket físico incompatible: CPU ${cpuSocket} vs placa ${mbSocket}.`
+          : cpuSocket && mbSocket ? `Socket mecánico coincidente (${cpuSocket}); BIOS/CSL se evalúa aparte.` : 'Socket CPU/placa UNKNOWN.',
+        evidence: `CPU=${cpuSocket || 'UNKNOWN'}; placa=${mbSocket || 'UNKNOWN'}.`,
+        source: 'Declared CPU & motherboard socket fields', rulesApplied: ['PHYSICAL_SOCKET_PINOUT_RULE'],
+      });
+      if (!socketMismatch) {
+        const crossGeneration = /9800x3d|9950x|9900x|9700x|9600x/i.test(cpu.model) && /b650|x670|a620/i.test(mb.model)
+          || /14900|14700|14600|14400/i.test(cpu.model) && /z690|b660|h670|h610/i.test(mb.model);
         edges.push({
-          id: 'edge-cpu-mb-socket',
-          sourceSubsystem: 'cpu',
-          targetSubsystem: 'motherboard',
-          sourceModel: cpu.model,
-          targetModel: mb.model,
-          status: 'INCOMPATIBLE',
-          reason: `Socket físico incompatible: CPU requiere ${cpuSocket} pero la placa base posee ${mbSocket}.`,
-          evidence: `Especificación oficial de socket: ${cpu.model} (${cpuSocket}) vs ${mb.model} (${mbSocket}).`,
-          source: 'CPU & Motherboard Official Datasheets',
-          rulesApplied: ['PHYSICAL_SOCKET_PINOUT_RULE'],
+          id: 'edge-cpu-mb-bios', sourceSubsystem: 'cpu', targetSubsystem: 'motherboard',
+          sourceModel: cpu.model, targetModel: mb.model, status: 'UNKNOWN',
+          reason: crossGeneration
+            ? 'Posible actualización BIOS según revisión/lote; no toda unidad requiere flasheo. Verificar CSL, BIOS mínima y Flashback.'
+            : 'Socket coincidente no certifica soporte del SKU/stepping ni BIOS instalada; verificar CPU Support List.',
+          evidence: 'No se consultó ni acreditó la CPU Support List/versión instalada para esta unidad.',
+          source: 'Verification required: manufacturer CPU Support List', rulesApplied: ['CPU_SUPPORT_LIST_UNKNOWN_RULE'],
         });
-      } else {
-        // Socket matches, check BIOS generation
-        const isRyzen9000 = /9800x3d|9950x|9900x|9700x|9600x/i.test(cpu.model);
-        const isB650_X670 = /b650|x670/i.test(mb.model);
-
-        const isCore14th = /14900|14700|14600|14400/i.test(cpu.model);
-        const isZ690_B660 = /z690|b660|h670|h610/i.test(mb.model);
-
-        if (isRyzen9000 && isB650_X670) {
-          edges.push({
-            id: 'edge-cpu-mb-bios-am5',
-            sourceSubsystem: 'cpu',
-            targetSubsystem: 'motherboard',
-            sourceModel: cpu.model,
-            targetModel: mb.model,
-            status: 'COMPATIBLE_AFTER_BIOS_UPDATE',
-            reason: `Requiere actualización de BIOS (AGESA ComboAM5PI 1.2.0.2 o posterior) para reconocer arquitectura Zen 5 Granite Ridge.`,
-            evidence: `CPU Support List oficial del fabricante (ASUS, MSI, GIGABYTE, ASRock).`,
-            source: 'Manufacturer CPU Support List',
-            minimumBiosVersion: 'AGESA 1.2.0.2+',
-            rulesApplied: ['CPU_SUPPORT_LIST_BIOS_STEPPING_RULE'],
-          });
-          firmwareReqs.push({
-            biosUpdateRequired: true,
-            minimumBiosVersion: 'AGESA 1.2.0.2+',
-            targetCpu: cpu.model,
-            targetMotherboard: mb.model,
-          });
-        } else if (isCore14th && isZ690_B660) {
-          edges.push({
-            id: 'edge-cpu-mb-bios-lga1700',
-            sourceSubsystem: 'cpu',
-            targetSubsystem: 'motherboard',
-            sourceModel: cpu.model,
-            targetModel: mb.model,
-            status: 'COMPATIBLE_AFTER_BIOS_UPDATE',
-            reason: `Requiere actualización de BIOS para reconocer microcódigo de 14va Generación Intel Core.`,
-            evidence: `Intel 600-Series Chipset CPU Support Matrix.`,
-            source: 'Motherboard Manufacturer BIOS Release Notes',
-            minimumBiosVersion: '14th Gen Microcode Update',
-            rulesApplied: ['CPU_SUPPORT_LIST_BIOS_STEPPING_RULE'],
-          });
-          firmwareReqs.push({
-            biosUpdateRequired: true,
-            minimumBiosVersion: '14th Gen Microcode BIOS',
-            targetCpu: cpu.model,
-            targetMotherboard: mb.model,
-          });
-        } else {
-          edges.push({
-            id: 'edge-cpu-mb-ok',
-            sourceSubsystem: 'cpu',
-            targetSubsystem: 'motherboard',
-            sourceModel: cpu.model,
-            targetModel: mb.model,
-            status: 'COMPATIBLE',
-            reason: `Socket nativo y chipset coinciden plenamente.`,
-            evidence: `Socket ${cpuSocket} verificado en CPU Support List oficial.`,
-            source: 'Manufacturer CPU Support List',
-            rulesApplied: ['PHYSICAL_SOCKET_PINOUT_RULE', 'CHIPSET_GENERATION_RULE'],
-          });
-        }
+        firmwareReqs.push({ biosUpdateRequired: 'UNKNOWN', targetCpu: cpu.model, targetMotherboard: mb.model });
       }
     }
 
@@ -172,8 +122,8 @@ export class HardwareCompatibilityGraph {
     if (mb && ram) {
       const mbIsDdr5 = mb.specsSummary.includes('DDR5') || mb.specifications?.ramType === 'DDR5';
       const mbIsDdr4 = mb.specsSummary.includes('DDR4') || mb.specifications?.ramType === 'DDR4';
-      const ramIsDdr5 = ram.specsSummary.includes('DDR5') || ram.specifications?.ddrGeneration === 'DDR5';
-      const ramIsDdr4 = ram.specsSummary.includes('DDR4') || ram.specifications?.ddrGeneration === 'DDR4';
+      const ramIsDdr5 = ram.specsSummary.includes('DDR5') || (ram.specifications?.ddrGeneration || ram.specifications?.generation || ram.specifications?.ramType) === 'DDR5';
+      const ramIsDdr4 = ram.specsSummary.includes('DDR4') || (ram.specifications?.ddrGeneration || ram.specifications?.generation || ram.specifications?.ramType) === 'DDR4';
 
       if (mbIsDdr5 && ramIsDdr4) {
         edges.push({
@@ -201,7 +151,7 @@ export class HardwareCompatibilityGraph {
           source: 'JEDEC Standard Specification',
           rulesApplied: ['RAM_JEDEC_GENERATION_RULE'],
         });
-      } else {
+      } else if ((mbIsDdr5 && ramIsDdr5) || (mbIsDdr4 && ramIsDdr4)) {
         edges.push({
           id: 'edge-mb-ram-ok',
           sourceSubsystem: 'motherboard',
@@ -209,10 +159,18 @@ export class HardwareCompatibilityGraph {
           sourceModel: mb.model,
           targetModel: ram.model,
           status: 'COMPATIBLE',
-          reason: `Generación DDR coincidente. Soportado por especificación oficial y perfiles de frecuencia JEDEC/XMP/EXPO.`,
+          reason: `Generación DDR y ranura coinciden; QVL, población DIMM, frecuencias y perfiles XMP/EXPO no quedan certificados por esta regla.`,
           evidence: `Ranuras DIMM coincidentes con el estándar de memoria.`,
           source: 'Motherboard Specification Page & Memory Datasheet',
           rulesApplied: ['RAM_JEDEC_GENERATION_RULE', 'MEMORY_BUS_TOPOLOGY_RULE'],
+        });
+      } else {
+        edges.push({
+          id: 'edge-mb-ram-unknown', sourceSubsystem: 'motherboard', targetSubsystem: 'ram',
+          sourceModel: mb.model, targetModel: ram.model, status: 'UNKNOWN',
+          reason: 'Generación DDR ausente o ambigua en una de las fichas; no se presume compatibilidad DIMM.',
+          evidence: 'Se requiere DDR3/DDR4/DDR5 explícito en motherboard y módulo.',
+          source: 'Declared memory generation required', rulesApplied: ['RAM_JEDEC_GENERATION_RULE'],
         });
       }
     }
@@ -221,51 +179,46 @@ export class HardwareCompatibilityGraph {
     // 3. CPU ↔ COOLER (Socket Mounting & TDP Dissipation)
     // ------------------------------------------------------------------------
     if (cpu && cooling) {
-      const cpuSocket = this.extractSocket(cpu.specsSummary) || cpu.specifications?.socket || '';
-      const coolingSockets: string[] = cooling.specifications?.socketCompatibility || [];
-      const cpuTdp = cpu.specifications?.tdpW || 120;
-      const coolerTdp = cooling.specifications?.tdpCapacityW || 180;
+      const cpuSocket = this.extractSocket(cpu.specsSummary) || cpu.specifications?.socket || null;
+      const coolingSockets: string[] = cooling.specifications?.socketSupport || cooling.specifications?.socketCompatibility || [];
+      const hasMountEvidence = Boolean(cpuSocket) && Array.isArray(coolingSockets) && coolingSockets.length > 0;
+      const mountMatches = hasMountEvidence && coolingSockets.some(value => String(value).toUpperCase() === String(cpuSocket).toUpperCase());
+      edges.push({
+        id: 'edge-cpu-cooling-bracket', sourceSubsystem: 'cpu', targetSubsystem: 'cooling',
+        sourceModel: cpu.model, targetModel: cooling.model,
+        status: !hasMountEvidence ? 'UNKNOWN' : mountMatches ? 'COMPATIBLE' : 'INCOMPATIBLE',
+        reason: !hasMountEvidence ? 'Socket/lista de anclajes UNKNOWN.' : mountMatches ? `Anclaje declarado para ${cpuSocket}.` : `El cooler no declara anclaje para ${cpuSocket}.`,
+        evidence: hasMountEvidence ? `Sockets cooler: ${coolingSockets.join(', ')}; CPU: ${cpuSocket}.` : 'Faltan campos explícitos de montaje.',
+        source: 'Declared cooler mounting specification', rulesApplied: ['COOLER_MECHANICAL_MOUNTING_RULE'],
+      });
+      const cpuTdp = cpu.specifications?.maximumTurboPowerW || cpu.specifications?.maxTurboPowerW || cpu.specifications?.tdpW || null;
+      const coolerTdp = cooling.specifications?.tdpCapacityW || null;
+      edges.push({
+        id: 'edge-cpu-cooling-thermal', sourceSubsystem: 'cpu', targetSubsystem: 'cooling',
+        sourceModel: cpu.model, targetModel: cooling.model, status: 'UNKNOWN',
+        reason: cpuTdp && coolerTdp
+          ? `Referencia nominal ${coolerTdp}W cooler vs ${cpuTdp}W CPU${coolerTdp < cpuTdp ? ': advertencia de capacidad ajustada' : ''}. Escalas W no normalizadas; temperatura/throttling UNKNOWN sin ensayo.`
+          : 'Ratings térmicos incompletos; desempeño UNKNOWN.',
+        evidence: `CPU=${cpuTdp ?? 'UNKNOWN'}W; cooler=${coolerTdp ?? 'UNKNOWN'}W. No se infiere margen térmico.`,
+        source: 'Catalog ratings only; not a thermal measurement', rulesApplied: ['COOLER_NOMINAL_REFERENCE_NOT_CERTIFICATION'],
+      });
+    }
 
-      if (cpuSocket && coolingSockets.length > 0 && !coolingSockets.some((s) => s.toUpperCase() === cpuSocket.toUpperCase())) {
-        edges.push({
-          id: 'edge-cpu-cooling-bracket',
-          sourceSubsystem: 'cpu',
-          targetSubsystem: 'cooling',
-          sourceModel: cpu.model,
-          targetModel: cooling.model,
-          status: 'INCOMPATIBLE',
-          reason: `El sistema de montaje del disipador no incluye anclaje para socket ${cpuSocket}.`,
-          evidence: `Sockets soportados oficialmente por ${cooling.model}: ${coolingSockets.join(', ')}.`,
-          source: 'Cooler Manufacturer Hardware Mounting Specification',
-          rulesApplied: ['COOLER_MECHANICAL_MOUNTING_RULE'],
-        });
-      } else if (coolerTdp < cpuTdp) {
-        edges.push({
-          id: 'edge-cpu-cooling-thermal',
-          sourceSubsystem: 'cpu',
-          targetSubsystem: 'cooling',
-          sourceModel: cpu.model,
-          targetModel: cooling.model,
-          status: 'INCOMPATIBLE',
-          reason: `Capacidad térmica insuficiente: Disipador (${coolerTdp}W TDP) < Consumo base sostenido del procesador (${cpuTdp}W TDP). Riesgo inminente de Thermal Throttling severo.`,
-          evidence: `TDP CPU ${cpuTdp}W vs Capacidad nominal ${coolerTdp}W.`,
-          source: 'Cooler Thermal Dissipation Rating',
-          rulesApplied: ['COOLER_THERMAL_HEADROOM_RULE'],
-        });
-      } else {
-        edges.push({
-          id: 'edge-cpu-cooling-ok',
-          sourceSubsystem: 'cpu',
-          targetSubsystem: 'cooling',
-          sourceModel: cpu.model,
-          targetModel: cooling.model,
-          status: 'COMPATIBLE',
-          reason: `Anclaje de socket verificado y margen de disipación térmica adecuado (${coolerTdp}W disipación ≥ ${cpuTdp}W TDP).`,
-          evidence: `Montaje SecuFirm/anclaje nativo y margen térmico +${coolerTdp - cpuTdp}W.`,
-          source: 'Manufacturer Mechanical & Thermal Datasheet',
-          rulesApplied: ['COOLER_MECHANICAL_MOUNTING_RULE', 'COOLER_THERMAL_HEADROOM_RULE'],
-        });
-      }
+    // GPU ↔ Motherboard physical x16 interface; negotiated lanes/generation are separate.
+    if (gpu && mb) {
+      const gpuPcie = String(gpu.specifications?.pcieGen || gpu.specifications?.interface || gpu.specsSummary.match(/PCIe\s*\d(?:\.\d)?\s*x16/i)?.[0] || '');
+      const mbHasX16 = Number(mb.specifications?.pcieX16Slots) > 0 || /PCIe\s*\d(?:\.\d)?[^•]*x16/i.test(mb.specsSummary) || /x16/i.test(String(mb.specifications?.PCIeSlots || ''));
+      const gpuDeclaresX16 = /PCIe/i.test(gpuPcie) && /x16/i.test(gpuPcie);
+      edges.push({
+        id: 'edge-gpu-mb-pcie-x16', sourceSubsystem: 'gpu', targetSubsystem: 'motherboard',
+        sourceModel: gpu.model, targetModel: mb.model,
+        status: gpuDeclaresX16 && mbHasX16 ? 'COMPATIBLE' : 'UNKNOWN',
+        reason: gpuDeclaresX16 && mbHasX16
+          ? 'Interfaz física PCIe x16 declarada en ambas fichas. Generación negociada, carriles eléctricos reales, bifurcación y lane sharing quedan sujetos al manual/medición.'
+          : 'Interfaz GPU o slot PCIe x16 de la placa UNKNOWN; no se presume slot/el enlace por chipset.',
+        evidence: `GPU=${gpuPcie || 'UNKNOWN'}; motherboard x16=${mbHasX16 ? 'DECLARED' : 'UNKNOWN'}.`,
+        source: 'Declared GPU/motherboard slot specifications', rulesApplied: ['PCIE_PHYSICAL_X16_INTERFACE_RULE'],
+      });
     }
 
     // ------------------------------------------------------------------------
@@ -274,7 +227,7 @@ export class HardwareCompatibilityGraph {
     let gpuLengthOk: boolean | 'UNKNOWN' = 'UNKNOWN';
     if (gpu && chassis) {
       const gpuLengthMm = gpu.specifications?.lengthMm || this.extractNumber(gpu.specsSummary, /Largo\s*:\s*(\d+)\s*mm/i);
-      const caseGpuMaxMm = chassis.specifications?.gpuMaxLengthMm || this.extractNumber(chassis.specsSummary, /Max\s*GPU\s*:\s*(\d+)\s*mm/i);
+      const caseGpuMaxMm = chassis.specifications?.gpuClearanceMm || chassis.specifications?.gpuMaxLengthMm || this.extractNumber(chassis.specsSummary, /Max\s*GPU\s*:\s*(\d+)\s*mm/i);
 
       if (gpuLengthMm && caseGpuMaxMm) {
         if (gpuLengthMm > caseGpuMaxMm) {
@@ -306,6 +259,8 @@ export class HardwareCompatibilityGraph {
             rulesApplied: ['CHASSIS_GPU_CLEARANCE_RULE'],
           });
         }
+      } else {
+        edges.push({ id: 'edge-gpu-case-unknown', sourceSubsystem: 'gpu', targetSubsystem: 'case', sourceModel: gpu.model, targetModel: chassis.model, status: 'UNKNOWN', reason: 'Largo GPU o clearance longitudinal del gabinete UNKNOWN.', evidence: 'Se requieren ambas cotas explícitas.', source: 'Physical dimensions required', rulesApplied: ['CHASSIS_GPU_CLEARANCE_RULE'] });
       }
     }
 
@@ -314,8 +269,8 @@ export class HardwareCompatibilityGraph {
     // ------------------------------------------------------------------------
     let coolerHeightOk: boolean | 'UNKNOWN' = 'UNKNOWN';
     if (cooling && chassis) {
-      const coolerHeightMm = cooling.specifications?.heightWithFansMm || this.extractNumber(cooling.specsSummary, /Altura\s*:\s*(\d+)\s*mm/i);
-      const caseCoolerMaxMm = chassis.specifications?.cpuCoolerMaxHeightMm || this.extractNumber(chassis.specsSummary, /Max\s*Cooler\s*:\s*(\d+)\s*mm/i);
+      const coolerHeightMm = cooling.specifications?.heightMm || cooling.specifications?.heightWithFansMm || this.extractNumber(cooling.specsSummary, /Altura\s*:\s*(\d+)\s*mm/i);
+      const caseCoolerMaxMm = chassis.specifications?.coolerClearanceMm || chassis.specifications?.cpuCoolerMaxHeightMm || this.extractNumber(chassis.specsSummary, /Max\s*Cooler(?:\s*CPU)?\s*:\s*(\d+)\s*mm/i);
 
       if (coolerHeightMm && caseCoolerMaxMm) {
         if (coolerHeightMm > caseCoolerMaxMm) {
@@ -347,6 +302,8 @@ export class HardwareCompatibilityGraph {
             rulesApplied: ['CHASSIS_CPU_COOLER_HEIGHT_RULE'],
           });
         }
+      } else {
+        edges.push({ id: 'edge-cooler-case-unknown', sourceSubsystem: 'cooling', targetSubsystem: 'case', sourceModel: cooling.model, targetModel: chassis.model, status: 'UNKNOWN', reason: 'Altura cooler/radiador o clearance del gabinete UNKNOWN.', evidence: 'Se requieren cotas explícitas; AIO además exige montaje de radiador.', source: 'Physical dimensions required', rulesApplied: ['CHASSIS_CPU_COOLER_HEIGHT_RULE'] });
       }
     }
 
@@ -356,7 +313,13 @@ export class HardwareCompatibilityGraph {
     let formFactorOk: boolean | 'UNKNOWN' = 'UNKNOWN';
     if (mb && chassis) {
       const mbForm = mb.specifications?.formFactor || this.extractFormFactor(mb.specsSummary);
-      const caseForms: string[] = chassis.specifications?.formFactors || [];
+      const supportText = chassis.specsSummary.match(/Soporta\s+([^•]+)/i)?.[1] || '';
+      const parsedForms = ['E-ATX', 'Micro-ATX', 'Mini-ITX', 'ATX'].filter(form =>
+        form === 'ATX'
+          ? /(?:^|[\/\s])ATX(?:$|[\/\s])/i.test(supportText.replace(/E-ATX|Micro-ATX|M-ATX/gi, ' '))
+          : form === 'Micro-ATX' ? /Micro-ATX|M-ATX/i.test(supportText) : supportText.includes(form)
+      );
+      const caseForms: string[] = chassis.specifications?.supportedFormFactors || chassis.specifications?.formFactors || parsedForms;
 
       if (mbForm && caseForms.length > 0) {
         const isSupported = caseForms.some((f) => f.toUpperCase().includes(mbForm.toUpperCase()));
@@ -384,76 +347,48 @@ export class HardwareCompatibilityGraph {
             targetModel: chassis.model,
             status: 'COMPATIBLE',
             reason: `Factor de forma ${mbForm} admitido por los postes de fijación del gabinete.`,
-            evidence: `Soporte nativo ATX/Micro-ATX/Mini-ITX.`,
+            evidence: `Formatos declarados por el gabinete: ${caseForms.join(', ')}.`,
             source: 'Chassis Standoff & Layout Specification',
             rulesApplied: ['CHASSIS_MOTHERBOARD_FORM_FACTOR_RULE'],
           });
         }
-      }
-    }
-
-    // ------------------------------------------------------------------------
-    // 7. POWER BUDGET & GPU ↔ PSU (Wattage + Connectors)
-    // ------------------------------------------------------------------------
-    const cpuWatts = cpu?.specifications?.maximumTurboPowerW || cpu?.specifications?.tdpW || 65;
-    const gpuWatts = gpu?.specifications?.powerW || 150;
-    const baseSystemWatts = 60; // Motherboard, RAM, SSD, Fans
-    const estimatedTotalDrawW = cpuWatts + gpuWatts + baseSystemWatts;
-    const psuRatedWattageW = psu?.specifications?.wattageW || this.extractNumber(psu?.specsSummary || '', /(\d+)\s*W/i) || 0;
-    const headroomMarginW = psuRatedWattageW - estimatedTotalDrawW;
-
-    let psuStatus: 'OPTIMAL' | 'SUFFICIENT' | 'INSUFFICIENT' | 'UNKNOWN' = 'UNKNOWN';
-    if (psuRatedWattageW > 0) {
-      if (headroomMarginW < 0) {
-        psuStatus = 'INSUFFICIENT';
-        edges.push({
-          id: 'edge-psu-wattage-deficit',
-          sourceSubsystem: 'psu',
-          targetSubsystem: 'gpu',
-          sourceModel: psu?.model || 'Fuente',
-          targetModel: gpu?.model || 'GPU',
-          status: 'INCOMPATIBLE',
-          reason: `Capacidad de fuente insuficiente: Consumo pico estimado (~${estimatedTotalDrawW}W) excede la potencia continua nominal de la fuente (${psuRatedWattageW}W). Riesgo de disparo de protecciones OCP/OPP y apagados bajo carga.`,
-          evidence: `Consumo CPU (${cpuWatts}W) + GPU (${gpuWatts}W) + Sistema (${baseSystemWatts}W) = ${estimatedTotalDrawW}W > ${psuRatedWattageW}W.`,
-          source: 'Component Power Draw Analysis & PSU Continuous Output Rating',
-          rulesApplied: ['PSU_POWER_BUDGET_HEADROOM_RULE'],
-        });
-      } else if (headroomMarginW < 100) {
-        psuStatus = 'SUFFICIENT';
-        edges.push({
-          id: 'edge-psu-wattage-tight',
-          sourceSubsystem: 'psu',
-          targetSubsystem: 'gpu',
-          sourceModel: psu?.model || 'Fuente',
-          targetModel: gpu?.model || 'GPU',
-          status: 'COMPATIBLE',
-          reason: `Potencia suficiente pero con margen ajustado (~${headroomMarginW}W de margen libre). Se recomienda operar dentro del rango de máxima eficiencia (50-70% de carga).`,
-          evidence: `Potencia continua ${psuRatedWattageW}W cubre la demanda pico ${estimatedTotalDrawW}W.`,
-          source: 'PSU Efficiency & Transient Load Curve',
-          rulesApplied: ['PSU_POWER_BUDGET_HEADROOM_RULE'],
-        });
       } else {
-        psuStatus = 'OPTIMAL';
-        edges.push({
-          id: 'edge-psu-wattage-optimal',
-          sourceSubsystem: 'psu',
-          targetSubsystem: 'gpu',
-          sourceModel: psu?.model || 'Fuente',
-          targetModel: gpu?.model || 'GPU',
-          status: 'COMPATIBLE',
-          reason: `Margen de potencia óptimo (+${headroomMarginW}W de reserva frente a transitorios de potencia ATX 3.0).`,
-          evidence: `Carga pico estimada en ${Math.round((estimatedTotalDrawW / psuRatedWattageW) * 100)}% de la capacidad nominal.`,
-          source: 'Official PSU Rating & Load Topology',
-          rulesApplied: ['PSU_POWER_BUDGET_HEADROOM_RULE'],
-        });
+        edges.push({ id: 'edge-mb-case-formfactor-unknown', sourceSubsystem: 'motherboard', targetSubsystem: 'case', sourceModel: mb.model, targetModel: chassis.model, status: 'UNKNOWN', reason: 'Formato de placa o lista estructurada de formatos soportados por el gabinete UNKNOWN. “Mid-Tower ATX” no prueba Micro-ATX/Mini-ITX.', evidence: 'Se requiere lista de standoffs/formatos del fabricante.', source: 'Chassis standoff specification required', rulesApplied: ['CHASSIS_MOTHERBOARD_FORM_FACTOR_RULE'] });
       }
     }
 
-    // Determine overall graph status
-    const hasIncompatible = edges.some((e) => e.status === 'INCOMPATIBLE');
-    const hasBiosUpdate = edges.some((e) => e.status === 'COMPATIBLE_AFTER_BIOS_UPDATE');
+    // ------------------------------------------------------------------------
+    // 7. Nominal catalog arithmetic only; PSU sufficiency/transients remain UNKNOWN.
+    const budget = evaluateNominalCatalogPowerBudget({ cpu, gpu, psu });
+    const cpuWatts = budget.cpuReferenceW;
+    const gpuWatts = budget.gpuReferenceW;
+    const estimatedTotalDrawW = budget.nominalSumW;
+    const psuRatedWattageW = budget.psuRatingW;
+    const headroomMarginW = budget.nominalDifferenceW;
+    const noteEs = budget.noteEs;
+    const psuStatus = budget.status;
+    if (psu) {
+      edges.push({
+        id: 'edge-psu-nominal-reference', sourceSubsystem: 'psu', targetSubsystem: gpu ? 'gpu' : 'cpu',
+        sourceModel: psu.model, targetModel: (gpu || cpu)?.model || 'Sistema', status: 'UNKNOWN',
+        reason: headroomMarginW === null
+          ? `Presupuesto nominal incompleto; suficiencia PSU UNKNOWN. ${noteEs}`
+          : headroomMarginW < 0
+            ? `ADVERTENCIA NOMINAL: suma ${estimatedTotalDrawW}W > rating ${psuRatedWattageW}W (${headroomMarginW}W). No afirma apagado/protecciones. ${noteEs}`
+            : `Diferencia aritmética nominal ${headroomMarginW}W; NO headroom certificado ni estado OPTIMAL. ${noteEs}`,
+        evidence: `CPU=${cpuWatts ?? 'UNKNOWN'}W; GPU=${gpu ? (gpuWatts ?? 'UNKNOWN') : 0}W; rating PSU=${psuRatedWattageW ?? 'UNKNOWN'}W.`,
+        source: 'Declared catalog ratings; electrical validation still required',
+        rulesApplied: ['PSU_NOMINAL_REFERENCE_NOT_CERTIFICATION'],
+      });
+    }
+
+    const hasIncompatible = edges.some(e => e.status === 'INCOMPATIBLE');
+    const hasUnknown = edges.length === 0 || edges.some(e => e.status === 'UNKNOWN');
+    const hasBiosUpdate = edges.some(e => e.status === 'COMPATIBLE_AFTER_BIOS_UPDATE');
     const overallStatus: GraphRelationStatus = hasIncompatible
       ? 'INCOMPATIBLE'
+      : hasUnknown
+      ? 'UNKNOWN'
       : hasBiosUpdate
       ? 'COMPATIBLE_AFTER_BIOS_UPDATE'
       : 'COMPATIBLE';
@@ -466,6 +401,7 @@ export class HardwareCompatibilityGraph {
         psuRatedWattageW,
         headroomMarginW,
         psuStatus,
+        noteEs,
       },
       physicalClearances: {
         gpuLengthOk,
@@ -482,11 +418,12 @@ export class HardwareCompatibilityGraph {
     return match ? match[1] : null;
   }
 
-  private static extractFormFactor(str: string): string {
+  private static extractFormFactor(str: string): string | null {
     if (/E-ATX/i.test(str)) return 'E-ATX';
-    if (/Micro-ATX/i.test(str)) return 'Micro-ATX';
+    if (/Micro-ATX|M-ATX/i.test(str)) return 'Micro-ATX';
     if (/Mini-ITX/i.test(str)) return 'Mini-ITX';
-    return 'ATX';
+    if (/\bATX\b/i.test(str)) return 'ATX';
+    return null;
   }
 
   private static extractNumber(str: string, regex: RegExp): number | null {

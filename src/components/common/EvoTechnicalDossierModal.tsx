@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 import {
   X,
   ShieldCheck,
@@ -27,6 +28,7 @@ import {
   EpistemicProvenance,
 } from '../../services/evoTechnicalIdentityEngine';
 import { EvoWhyThisModal } from './EvoWhyThisModal';
+import { useOptionalEvoLearning } from '../../education/EvoLearningContext';
 
 interface EvoTechnicalDossierModalProps {
   isOpen: boolean;
@@ -34,27 +36,31 @@ interface EvoTechnicalDossierModalProps {
 }
 
 export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> = ({ isOpen, onClose }) => {
-  const [profile, setProfile] = useState<EvoTechnicalIdentityProfile>(() =>
-    EvoTechnicalIdentityEngine.getTechnicalIdentity()
-  );
+  const learning = useOptionalEvoLearning();
+  const profile = useMemo<EvoTechnicalIdentityProfile>(() =>
+    EvoTechnicalIdentityEngine.getTechnicalIdentity(learning || undefined),
+  [learning, isOpen]);
   const [activeTab, setActiveTab] = useState<
     'RESUMEN' | 'CAPACIDADES' | 'EVIDENCIAS' | 'CASOS' | 'LABS' | 'EXAMENES' | 'DIAGNOSTICOS' | 'INFORMES' | 'ACREDITACIONES'
   >('RESUMEN');
   const [inspectingClaim, setInspectingClaim] = useState<VerifiedClaim | null>(null);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isOpen && !inspectingClaim, onClose, dialogRef, closeButtonRef);
   const [sharePayload, setSharePayload] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const handleInspectClaim = (claimId: string) => {
-    const claim = EvoTechnicalIdentityEngine.getTraceabilityExplanation(claimId);
+    const claim = EvoTechnicalIdentityEngine.getTraceabilityExplanation(claimId, learning || undefined);
     if (claim) {
       setInspectingClaim(claim);
     }
   };
 
   const handleDownloadJson = () => {
-    const jsonStr = EvoTechnicalIdentityEngine.generateDossierJson();
+    const jsonStr = EvoTechnicalIdentityEngine.generateDossierJson(learning || undefined);
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -71,7 +77,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
   };
 
   const handleGenerateShareLink = () => {
-    const payload = EvoTechnicalIdentityEngine.generateShareablePayload();
+    const payload = EvoTechnicalIdentityEngine.generateShareablePayload(learning || undefined);
     setSharePayload(payload);
     navigator.clipboard?.writeText(payload);
     setCopiedLink(true);
@@ -86,16 +92,18 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
             MEASURED
           </span>
         );
+      case 'AGENT_REPORTED':
       case 'SYSTEM_REPORTED':
         return (
           <span className="px-2 py-0.5 text-[9px] font-mono font-bold rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-            SYSTEM_REPORTED
+            {provenance}
           </span>
         );
+      case 'DERIVED':
       case 'CALCULATED':
         return (
           <span className="px-2 py-0.5 text-[9px] font-mono font-bold rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-            CALCULATED
+            {provenance}
           </span>
         );
       case 'SIMULATED':
@@ -104,6 +112,11 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
             SIMULATED
           </span>
         );
+      case 'IMPORTED_RECORD':
+      case 'USER_ENTERED':
+      case 'USER_REPORTED':
+      case 'BROWSER_REPORTED':
+        return <span className="px-2 py-0.5 text-[9px] font-mono font-bold rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">{provenance}</span>;
       default:
         return (
           <span className="px-2 py-0.5 text-[9px] font-mono font-bold rounded bg-zinc-800 text-zinc-400">
@@ -115,8 +128,8 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static print:z-auto">
-        <div className="relative w-full max-w-6xl bg-[#090c13] border border-amber-500/30 rounded-2xl shadow-2xl text-zinc-100 overflow-hidden my-4 print:border-none print:shadow-none print:bg-white print:text-black">
+      <div role="dialog" aria-modal="true" aria-label="Expediente técnico EVO" data-testid="technical-dossier-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static print:z-auto">
+        <div ref={dialogRef} className="relative w-full max-w-6xl bg-[#090c13] border border-amber-500/30 rounded-2xl shadow-2xl text-zinc-100 overflow-hidden my-4 print:border-none print:shadow-none print:bg-white print:text-black">
           {/* Header Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between px-6 py-4 bg-gradient-to-r from-amber-950/40 via-zinc-900 to-zinc-950 border-b border-zinc-800 print:bg-transparent print:border-black gap-3">
             <div className="flex items-center gap-3">
@@ -126,7 +139,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
               <div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 print:border-black print:text-black">
-                    FASE 06 // EXPEDIENTE TÉCNICO VERIFICADO
+                    TOMO 01 V2 // EXPEDIENTE LOCAL RECOMPUTADO
                   </span>
                   <span className="text-xs font-mono text-zinc-400">{profile.identityId}</span>
                 </div>
@@ -149,7 +162,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
               <button
                 onClick={handleDownloadJson}
                 className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold font-mono transition-colors flex items-center gap-1.5"
-                title="Descargar archivo JSON verificable"
+                title="Descargar proyección local con hash de integridad; no es credencial de servidor"
               >
                 <Download className="w-3.5 h-3.5" /> JSON
               </button>
@@ -157,13 +170,15 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
               <button
                 onClick={handleGenerateShareLink}
                 className="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 text-xs font-bold font-mono transition-colors flex items-center gap-1.5"
-                title="Generar payload verificable para compartir"
+                title="Copiar snapshot local autofirmado por hash; no verifica identidad"
               >
                 <Share2 className="w-3.5 h-3.5" /> Compartir
               </button>
 
               <button
+                ref={closeButtonRef}
                 onClick={onClose}
+                aria-label="Cerrar expediente técnico"
                 className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white transition-colors ml-2"
               >
                 <X className="w-5 h-5" />
@@ -281,7 +296,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                     <div className="text-white font-bold">{profile.examenes.filter(e => e.isPassed).length} aprobados</div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1">
-                    <div className="text-zinc-500 uppercase text-[10px]">6. Diagnósticos WMI</div>
+                    <div className="text-zinc-500 uppercase text-[10px]">6. Pasaportes V2</div>
                     <div className="text-white font-bold">{profile.diagnosticos.length} capturados</div>
                   </div>
                   <div className="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1">
@@ -290,7 +305,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                   </div>
                   <div className="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1">
                     <div className="text-zinc-500 uppercase text-[10px]">8. Acreditaciones</div>
-                    <div className="text-white font-bold">{profile.acreditaciones.filter(a => a.status === 'EMITIDA').length} oficiales</div>
+                    <div className="text-white font-bold">{profile.acreditaciones.filter(a => a.status === 'EMITIDA').length} locales</div>
                   </div>
                 </div>
 
@@ -300,9 +315,8 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                     <ShieldCheck className="w-4 h-4" /> PRINCIPIO DE IDENTIDAD TÉCNICA VERIFICABLE
                   </div>
                   <p className="leading-relaxed font-sans text-xs">
-                    Este documento no es un currículum tradicional ni un perfil social. Es una recopilación estricta y auditable
-                    de intervenciones técnicas reales, mediciones empíricas de laboratorio, pruebas de estrés y diagnósticos de hardware.
-                    Cada afirmación contiene su nivel de procedencia y justificación en el botón "¿Por qué EVO dice esto?".
+                    Este documento recomputa evidencias V2 válidas y conserva su alcance. Un lab SIMULATED demuestra razonamiento sobre un escenario; no es una intervención física.
+                    El examen acredita COMPREHENSION_ONLY. El JSON local no es una certificación oficial ni una identidad verificada por servidor.
                   </p>
                 </div>
               </div>
@@ -448,7 +462,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                           : 'bg-zinc-800 text-zinc-500'
                       }`}
                     >
-                      {lab.isCompleted ? 'COMPLETADO' : 'PENDIENTE'}
+                      {lab.isCompleted ? `PASSED · ${lab.scope}` : 'PENDIENTE'}
                     </span>
                   </div>
                 ))}
@@ -469,7 +483,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                         <h4 className="text-base font-bold text-white">{ex.title}</h4>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-lg font-bold text-amber-400">{ex.scorePct}%</span>
+                        <span className="text-lg font-bold text-amber-400">{ex.scorePct === null ? 'UNKNOWN' : `${ex.scorePct}%`}</span>
                         <span
                           className={`px-2.5 py-0.5 text-xs font-bold rounded ${
                             ex.isPassed
@@ -477,7 +491,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                               : 'bg-zinc-800 text-zinc-500'
                           }`}
                         >
-                          {ex.isPassed ? 'APROBADO' : 'PENDIENTE'}
+                          {ex.isPassed ? 'PASSED · COMPREHENSION_ONLY' : 'PENDIENTE'}
                         </span>
                       </div>
                     </div>
@@ -520,13 +534,13 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                         Equipo auditado: <strong className="text-amber-300">{diag.deviceAudited}</strong>
                       </div>
                       <div className="text-[11px] text-zinc-500">
-                        {diag.telemetryPointsCount} puntos de telemetría capturados • {diag.capturedAt}
+                        {diag.observedFieldsCount} campos con evidencia · {diag.provenanceDetail.join(' + ')} · {diag.capturedAt}
                       </div>
                     </div>
                   ))
                 ) : (
                   <div className="p-8 text-center text-zinc-500 font-mono text-xs">
-                    Sin diagnósticos WMI o pasaportes de hardware capturados en esta sesión local.
+                    Sin campos observados en Pasaporte V2. UNKNOWN se conserva; nunca se completa con valores por defecto.
                   </div>
                 )}
               </div>
@@ -586,7 +600,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
                     <p className="text-xs text-zinc-300 font-sans leading-relaxed">{ac.description}</p>
 
                     <div className="space-y-1 text-xs pt-2 border-t border-zinc-800">
-                      <span className="text-[10px] text-zinc-400 uppercase font-bold">Requisitos Satisfechos:</span>
+                      <span className="text-[10px] text-zinc-400 uppercase font-bold">Estado de requisitos · alcance {ac.outcomeScope || 'PENDIENTE'}:</span>
                       <ul className="list-disc pl-4 text-zinc-300 font-sans space-y-0.5">
                         {ac.requirementsSatisfied.map((req, i) => (
                           <li key={i}>{req}</li>
@@ -602,7 +616,7 @@ export const EvoTechnicalDossierModal: React.FC<EvoTechnicalDossierModalProps> =
           {/* Footer Bar */}
           <div className="px-6 py-4 bg-[#080b10] border-t border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs print:hidden">
             <span className="text-zinc-500 font-mono">
-              EVO LABS SPEC V1.0 // NO ARBITRARY GAMIFICATION // BACKED BY EMPIRICAL PROOF
+              EVO TECHNICAL IDENTITY V2 // REPLAY + PROCEDENCIA + ALCANCE // LOCAL_USER_CONTROLLED
             </span>
 
             <button

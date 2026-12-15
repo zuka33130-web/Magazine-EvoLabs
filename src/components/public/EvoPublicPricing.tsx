@@ -10,15 +10,17 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { EVO_PRICING, EvoPriceItem } from '../../data/evoPricing';
+import { EvoStatusPill, EvoTaskStrip } from '../system/EvoPrimitives';
 
 interface EvoPublicPricingProps {
   onSelectPlan: (planId: string) => void;
   onSelectTomoOption: () => void;
+  contextLabel?: string;
 }
 
 export const EvoPublicPricing: React.FC<EvoPublicPricingProps> = ({
   onSelectPlan,
-  onSelectTomoOption,
+  onSelectTomoOption, contextLabel = 'Portal público',
 }) => {
   const {
     singleTomo,
@@ -32,10 +34,12 @@ export const EvoPublicPricing: React.FC<EvoPublicPricingProps> = ({
   } = EVO_PRICING;
 
   return (
-    <div className="max-w-[1240px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-12 font-mono-tech select-none">
+    <div className="max-w-[1240px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-12 font-mono-tech">
       
+      <EvoTaskStrip location={`${contextLabel} / Planes`} objective="Compará acceso permanente contra suscripción completa." next="Elegí modalidad y revisá el resumen antes de continuar." status={<EvoStatusPill tone="yellow">Tomo 01 gratis</EvoStatusPill>} />
+
       {/* HEADER DE PRECIOS */}
-      <div className="space-y-3 text-center sm:text-left border-b border-zinc-800 pb-6">
+      <div className="evo-public-catalog-hero space-y-3 text-center sm:text-left">
         <div className="flex items-center justify-center sm:justify-start gap-2">
           <CreditCard className="w-5 h-5 text-amber-400" />
           <span className="text-xs tracking-widest text-amber-400 uppercase font-black">
@@ -64,7 +68,7 @@ export const EvoPublicPricing: React.FC<EvoPublicPricingProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs">
           
           {/* 1. Tomo Individual */}
-          <div className="p-6 rounded-2xl bg-zinc-950 border border-zinc-800 hover:border-zinc-700 transition-all flex flex-col justify-between space-y-6 shadow-lg group">
+          <div className="evo-catalog-card p-6 flex flex-col justify-between space-y-6 shadow-lg group">
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">
@@ -112,7 +116,7 @@ export const EvoPublicPricing: React.FC<EvoPublicPricingProps> = ({
           </div>
 
           {/* 2. Pack 3 Tomos */}
-          <div className="p-6 rounded-2xl bg-zinc-950 border border-amber-400/50 hover:border-amber-400 transition-all flex flex-col justify-between space-y-6 shadow-xl relative group">
+          <div className="evo-catalog-card !border-amber-400/50 hover:!border-amber-400 p-6 flex flex-col justify-between space-y-6 shadow-xl relative group">
             <div className="absolute -top-3 right-4 px-3 py-1 rounded-full bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider shadow-md">
               ELEGÍ 3 TOMOS
             </div>
@@ -163,7 +167,7 @@ export const EvoPublicPricing: React.FC<EvoPublicPricingProps> = ({
           </div>
 
           {/* 3. Pack 5 Tomos */}
-          <div className="p-6 rounded-2xl bg-zinc-950 border border-zinc-800 hover:border-zinc-700 transition-all flex flex-col justify-between space-y-6 shadow-lg group">
+          <div className="evo-catalog-card p-6 flex flex-col justify-between space-y-6 shadow-lg group">
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">
@@ -231,7 +235,7 @@ export const EvoPublicPricing: React.FC<EvoPublicPricingProps> = ({
             return (
               <div
                 key={plan.id}
-                className={`p-5 rounded-2xl bg-zinc-950 transition-all flex flex-col justify-between space-y-5 shadow-lg relative group ${
+                className={`evo-catalog-card p-5 flex flex-col justify-between space-y-5 shadow-lg relative group ${
                   isPop
                     ? 'border border-amber-400/60 shadow-[0_0_25px_rgba(245,158,11,0.15)] bg-gradient-to-b from-zinc-950 to-zinc-900/40'
                     : 'border border-zinc-800 hover:border-zinc-700'

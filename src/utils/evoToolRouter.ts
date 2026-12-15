@@ -18,15 +18,33 @@ export interface EvoToolRouterContext {
   openDossierModal?: (tomoId: string) => void;
   openLatencyCalculator?: () => void;
   openBuildArchitect?: () => void;
+  openFrametimeAnalyzer?: () => void;
+}
+
+/** Historical intent-card IDs remain accepted at deep links, but resolve to one canonical tool. */
+export const EVO_LEGACY_TOOL_ID_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  'hw-01': 'diag-autodetect-pc',
+  'hw-02': 'rep-hotswap-bench',
+  'hw-03': 'inv-cache-imc-flow',
+  'hw-04': 'med-latency-calc',
+  'hw-05': 'med-sensors-telemetry',
+  'hw-06': 'inv-pcb-schematic',
+});
+
+export function resolveCanonicalToolId(toolId: string | undefined | null): string | null {
+  if (!toolId || typeof toolId !== 'string') return null;
+  const trimmed = toolId.trim();
+  return EVO_LEGACY_TOOL_ID_ALIASES[trimmed] || trimmed;
 }
 
 /**
  * CANONICAL ROUTER FOR ALL 34 TOOLS BY TOOL.ID
  * Ensures Public Website and Mundo EVO route identically to exact tool destinations.
  */
-export function executeToolById(toolId: string | undefined | null, ctx: EvoToolRouterContext): boolean {
-  if (!toolId || typeof toolId !== 'string') return false;
-  
+export function executeToolById(rawToolId: string | undefined | null, ctx: EvoToolRouterContext): boolean {
+  const toolId = resolveCanonicalToolId(rawToolId);
+  if (!toolId) return false;
+
   // Resolve canonical owner metadata for navigation decision
   const ownership = getToolOwnershipEntry(toolId);
   const ownerSection = ownership.owner;
@@ -99,15 +117,14 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
     case 'med-latency-calc':
       if (ctx.openLatencyCalculator) {
         ctx.openLatencyCalculator();
-      } else {
-        if (ctx.setActiveLabPanel) ctx.setActiveLabPanel('hardware');
-        ctx.setCurrentView('hotswap-lab');
-      }
+      } else if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('evo_open_latency_calc'));
+      } else return false;
       return true;
 
     case 'med-frametime-analyzer':
-      if (ctx.setActiveLabPanel) ctx.setActiveLabPanel('telemetry');
-      ctx.setCurrentView('hotswap-lab');
+      if (ctx.openFrametimeAnalyzer) ctx.openFrametimeAnalyzer();
+      else ctx.setCurrentView('frametime-analyzer-view');
       return true;
 
     case 'med-sensors-telemetry':
@@ -150,15 +167,9 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
       return true;
 
     case 'inv-digital-twin':
-      if (ctx.openDigitalTwin) {
-        ctx.openDigitalTwin();
-      } else {
-        ctx.setCurrentView('world-map');
-        if (ctx.setCampusSection) ctx.setCampusSection('diagnosticar');
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('evo_open_digital_twin'));
-        }, 120);
-      }
+      if (ctx.openDigitalTwin) ctx.openDigitalTwin();
+      else if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('evo_open_digital_twin'));
+      else return false;
       return true;
 
     case 'inv-workstations-sectors':
@@ -300,15 +311,15 @@ export function executeToolById(toolId: string | undefined | null, ctx: EvoToolR
 }
 
 /**
- * CANONICAL ROUTER FOR THE 10 TOMOS BY ID
- * Strictly opens readers only for Tomos with FULL_READER status (01, 02, 03, 04, 08).
- * Never falls back to Tomo 01 for invalid or unreadable tomos.
+ * CANONICAL ROUTER FOR THE 12 TOMOS BY ID.
+ * Opens each registered Tomo surface and never falls back to Tomo 01 for an invalid ID.
  */
 export function executeTomoById(
   tomeId: string | undefined | null,
   ctx: {
     setCurrentView: (view: any) => void;
     openDossierModal?: (tomoId: string) => void;
+    openTomo02?: () => void;
   }
 ): boolean {
   if (!tomeId || typeof tomeId !== 'string') return false;
@@ -321,6 +332,7 @@ export function executeTomoById(
       return true;
 
     case '02':
+      if (ctx.openTomo02) { ctx.openTomo02(); return true; }
       ctx.setCurrentView('tomo-02');
       try { window.scrollTo(0, 0); } catch {}
       return true;

@@ -1,19 +1,20 @@
 import React from 'react';
+import type { PublicSection } from './PublicNavbar';
 
-export const PublicFooter: React.FC = () => {
-  return (
-    <footer className="w-full bg-[#05070a] border-t border-zinc-900/90 text-zinc-400 font-mono-tech select-none py-10 sm:py-14">
-      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-8 text-center sm:text-left space-y-1">
-        <p className="text-zinc-300 font-bold text-xs">
-          © 2026 EVO LABS — ZUDOKA PROGRAMING SYSTEM CORPORATION
-        </p>
-        <p className="text-zinc-400 text-xs">
-          Todos los derechos reservados.
-        </p>
-        <p className="text-[11px] text-zinc-500 pt-0.5">
-          Creado y dirigido por ZuKA · Denis Galperin
-        </p>
+export const PublicFooter: React.FC<{ onNavigate?: (section: PublicSection) => void }> = ({ onNavigate }) => (
+  <footer className="evo-public-footer">
+    <div className="evo-public-footer__inner">
+      <div className="evo-public-footer__brand">
+        <strong>EVO LABS · ZUDOKA PROGRAMING SYSTEM CORPORATION</strong>
+        <span>© 2026 · Todos los derechos reservados. Creado y dirigido por ZuKA · Denis Galperin.</span>
+        <span>Plataforma educativa de ingeniería. Las lecturas físicas requieren Windows y EVO Local Agent; los escenarios simulados se identifican explícitamente.</span>
       </div>
-    </footer>
-  );
-};
+      <div className="grid justify-items-start gap-4 sm:justify-items-end">
+        <span className="evo-public-footer__principle">No lo creas. Comprobalo.</span>
+        {onNavigate && <nav aria-label="Navegación de pie de página" className="flex flex-wrap gap-x-4 gap-y-2 text-[10px] font-mono-tech text-zinc-400">
+          {([['catalogo', 'TOMOS'], ['laboratorios', 'LABORATORIOS'], ['herramientas', 'HERRAMIENTAS'], ['planes', 'PLANES']] as Array<[PublicSection, string]>).map(([id, label]) => <button key={id} type="button" onClick={() => onNavigate(id)} className="py-1.5 hover:text-amber-300">{label}</button>)}
+        </nav>}
+      </div>
+    </div>
+  </footer>
+);

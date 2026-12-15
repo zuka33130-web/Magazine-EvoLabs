@@ -38,6 +38,8 @@ import { AVAILABLE_METRICS } from './chapter07/abExperimentKnowledge';
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
 import { TutorChapterBanner } from './tutor/TutorChapterBanner';
+import { loadUnifiedChapterSpecs, passportV2ToLegacyEvidenceMap } from '../services/passportCompatibility';
+import { loadTechnicalPassportV2 } from '../services/technicalPassportV2';
 
 interface Chapter07ViewProps {
   onBackToIndex: () => void;
@@ -54,19 +56,8 @@ const computeInheritedProgress = () => {
   let hwEvLevel = 'NO DISPONIBLE';
   let hasPassport = false;
 
-  // 1. Load specs from primary and fallback storage keys
-  try {
-    const rawSpecs =
-      localStorage.getItem('evo_c01_specs') ||
-      localStorage.getItem('evo_user_specs') ||
-      localStorage.getItem('evo_passport') ||
-      localStorage.getItem('evo_c01_passport');
-    if (rawSpecs) {
-      loadedSpecs = JSON.parse(rawSpecs);
-    }
-  } catch {
-    // ignore
-  }
+  // 1. Pasaporte V2 es la fuente activa; C01 legacy sólo participa en migración.
+  try { loadedSpecs = loadUnifiedChapterSpecs(); } catch { /* preserve NO DISPONIBLE */ }
 
   // 2. Enrich specs from evo_c01_evidence if fields were left blank in specs
   try {
@@ -84,18 +75,7 @@ const computeInheritedProgress = () => {
     // ignore
   }
 
-  // 3. Fallback from hypothesis if empty
-  try {
-    const rawHyp = localStorage.getItem('evo_c01_hypothesis');
-    if (rawHyp) {
-      const hypMap = JSON.parse(rawHyp);
-      if (!loadedSpecs.cpu && hypMap.cpu) loadedSpecs.cpu = hypMap.cpu;
-      if (!loadedSpecs.ram && hypMap.ram) loadedSpecs.ram = hypMap.ram;
-      if (!loadedSpecs.gpu && hypMap.gpu) loadedSpecs.gpu = hypMap.gpu;
-    }
-  } catch {
-    // ignore
-  }
+  // Las hipótesis del alumno nunca se proyectan como especificaciones observadas.
 
   // Check specs data presence
   const hasSpecsData = Boolean(
@@ -107,37 +87,8 @@ const computeInheritedProgress = () => {
     (loadedSpecs?.os && typeof loadedSpecs.os === 'string' && loadedSpecs.os.trim() !== '')
   );
 
-  // Check C01 completion flags
-  let isC01Done = false;
-  try {
-    const c01CompletedRaw = localStorage.getItem('evo_c01_completed');
-    if (c01CompletedRaw) {
-      const parsed = JSON.parse(c01CompletedRaw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        isC01Done = true;
-      } else if (typeof c01CompletedRaw === 'string' && c01CompletedRaw.length > 0) {
-        isC01Done = true;
-      }
-    }
-  } catch {
-    if (localStorage.getItem('evo_c01_completed')) isC01Done = true;
-  }
-
-  // If Chapter 01 is completed or any subsequent chapter was unlocked/reached, passport is available
-  const isC01Finished =
-    isC01Done ||
-    localStorage.getItem('evo_c01_status') === 'completed' ||
-    localStorage.getItem('evo_c02_unlocked') === 'true' ||
-    localStorage.getItem('evo_c02_status') === 'completed' ||
-    localStorage.getItem('evo_c03_status') === 'completed' ||
-    localStorage.getItem('evo_c04_status') === 'completed' ||
-    localStorage.getItem('evo_c05_status') === 'completed' ||
-    localStorage.getItem('evo_c06_status') === 'completed' ||
-    localStorage.getItem('evo_c07_unlocked') === 'true' ||
-    Boolean(localStorage.getItem('evo_c01_specs')) ||
-    Boolean(localStorage.getItem('evo_passport'));
-
-  hasPassport = hasSpecsData || Boolean(isC01Finished);
+  // Una flag de capítulo terminado no crea inventario: el Pasaporte existe si hay algún dato con procedencia.
+  hasPassport = hasSpecsData;
 
   if (hasPassport) {
     // Keep genuine certainty level: default strictly to DECLARADA.
@@ -145,9 +96,12 @@ const computeInheritedProgress = () => {
     hwEvLevel = 'DECLARADA';
 
     try {
-      const rawEv = localStorage.getItem('evo_c01_evidence');
-      if (rawEv) {
-        const evMap = JSON.parse(rawEv);
+      const v2 = loadTechnicalPassportV2();
+      let legacyEvidence: any = {};
+      try { legacyEvidence = JSON.parse(localStorage.getItem('evo_c01_evidence') || '{}'); } catch {}
+      const evMap = passportV2ToLegacyEvidenceMap(v2, legacyEvidence);
+      {
+        const agentCount = ['inventory.cpu.model', 'inventory.memory.totalBytes', 'inventory.gpus', 'inventory.storage'].filter(path => v2.evidenceMap[path]?.provenance === 'AGENT_REPORTED').length;
         const states: string[] = [
           evMap?.cpu?.state,
           evMap?.ram?.state,
@@ -158,7 +112,11 @@ const computeInheritedProgress = () => {
         const isAllConfirmed = states.length > 0 && states.every((s) => s === 'CONFIRMADO' || s === 'VERIFICADO');
         const isAnyConfirmed = states.some((s) => s === 'CONFIRMADO' || s === 'VERIFICADO');
 
-        if (isAllConfirmed) {
+        if (agentCount >= 3) {
+          hwEvLevel = 'REPORTADA POR WINDOWS / CIM';
+        } else if (agentCount > 0) {
+          hwEvLevel = 'DECLARADA / PARCIAL CIM';
+        } else if (isAllConfirmed) {
           hwEvLevel = 'CONFIRMADA';
         } else if (isAnyConfirmed) {
           hwEvLevel = 'DECLARADA / CONFIRMADA';
@@ -758,13 +716,13 @@ export const Chapter07View: React.FC<Chapter07ViewProps> = ({
         currentAction={
           finalReport
             ? 'Revisá el informe de laboratorio A/B y el expediente integral del Tomo 01.'
-            : `Ejecutando la Fase ${currentPhase} de 7: Medición pericial controlada A/B.`
+            : `Ejecutando la Fase ${currentPhase} de 7: Ensayo A/B controlado y documentado.`
         }
         tutorExplanation="La regla de oro del perito: una sola variable cambiada a la vez. Medición A (antes) vs Medición B (después) con condiciones idénticas de prueba."
         nextStep={
           finalReport
             ? 'Avanzá al Examen Final Interactivo para certificar TEORÍA COMPROBADA.'
-            : 'Completá la fase actual del ensayo A/B para emitir el dictamen pericial.'
+            : 'Completá la fase actual del ensayo A/B para consolidar el informe local acotado.'
         }
         whatToLookFor="El delta porcentual real entre Medición A y Medición B: si no hay cambio numérico, la optimización fue un placebo."
       />

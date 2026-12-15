@@ -1,0 +1,2530 @@
+{
+  "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
+  "generatedAtUtc": "2026-12-15T05:38:11.597Z",
+  "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
+  "git": {
+    "branch": "arena/1eac5b5e-magazine-evolabs",
+    "head": "6c769310cdb4e38618e789551494769d05298416",
+    "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
+    "remoteBranchHead": "6c769310cdb4e38618e789551494769d05298416",
+    "workingTreeChanges": 2
+  },
+  "fileReconciliation": {
+    "selectionSource": "GIT_LS_FILES",
+    "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
+    "versionableFiles": 1135,
+    "activeInventoryFiles": 1063,
+    "archiveReserveFiles": 70,
+    "generatedInventoryFiles": 2,
+    "otherSkippedPathFiles": 0,
+    "ignoredFilesystemEntriesExcluded": true,
+    "gitOnlyMissingFromFilesystemWalk": [],
+    "status": "PASS"
+  },
+  "totals": {
+    "repositoryFilesExcludingGeneratedAndArchive": 1063,
+    "frontendSourceModules": 873,
+    "reachableFrontendModules": 770,
+    "runtimeReachableSourceModules": 774,
+    "tomos": 12,
+    "schoolLevels": 9,
+    "pedagogicalProfiles": 12,
+    "detailedCurricula": 12,
+    "examBanks": 13,
+    "canonicalLabs": 88,
+    "availableLabs": 79,
+    "labGuides": 8,
+    "masterTools": 34,
+    "capabilityBoundaries": 33,
+    "tomo02MagazineHeadlines": 200,
+    "tomo02Magazine40Articles": 40,
+    "legacyTomo02Mappings": 27,
+    "publicAssets": 19,
+    "documents": 18,
+    "testAndVerificationScripts": 48,
+    "agentSourceModules": 11
+  },
+  "runtimeEntrypoints": [
+    {
+      "runtime": "BROWSER_SPA",
+      "entrypoint": "src/main.tsx",
+      "reachableModules": 771,
+      "reachableSrcModules": 770
+    },
+    {
+      "runtime": "EXPRESS_API",
+      "entrypoint": "server.ts",
+      "reachableModules": 9,
+      "reachableSrcModules": 8
+    }
+  ],
+  "capabilityAudit": {
+    "totalLabs": 88,
+    "availableLabs": 79,
+    "unavailableLabs": 9,
+    "totalTools": 34,
+    "unboundAvailableLabs": [],
+    "unboundTools": [],
+    "invalidBindings": [],
+    "mountBoundaries": 33
+  },
+  "curriculumAudit": {
+    "valid": true,
+    "errors": [],
+    "warnings": [],
+    "counts": {
+      "specializations": 16,
+      "stages": 42,
+      "modules": 17,
+      "availableModules": 12,
+      "plannedModules": 5,
+      "units": 175,
+      "lessons": 272,
+      "practices": 70,
+      "embeddedPractices": 13,
+      "assessments": 13,
+      "projects": 18,
+      "competencies": 31,
+      "sharedCompetencies": 25,
+      "graphNodes": 673,
+      "graphEdges": 1693
+    }
+  },
+  "authoringAudit": {
+    "isValid": true,
+    "errorsCount": 0,
+    "warningsCount": 0,
+    "errors": [],
+    "warnings": [],
+    "stats": {
+      "tomosCount": 12,
+      "chaptersCount": 160,
+      "labsCount": 70,
+      "casesCount": 0,
+      "skillsCount": 31,
+      "checksCount": 13,
+      "evidencesCount": 70
+    },
+    "validatedAt": "2026-12-15T05:38:11.578Z"
+  },
+  "tomos": [
+    {
+      "id": "01",
+      "title": "Conocé tu PC",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 45,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 12,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "02",
+      "title": "La Biblia Negra de Windows",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 30,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 14,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "03",
+      "title": "Reparación de PC",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 30,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 1,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "04",
+      "title": "Reparación de Notebooks",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 0,
+      "developingLabs": 1,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "05",
+      "title": "Redes",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 6,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "06",
+      "title": "Ciberseguridad",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 6,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "07",
+      "title": "Gaming Pro / Rendimiento",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 11,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "08",
+      "title": "Arranque y Diagnóstico",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 1,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "09",
+      "title": "Programación desde Cero",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 6,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "10",
+      "title": "Prompt e IA Avanzada",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 6,
+      "developingLabs": 0,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "11",
+      "title": "Electrónica Aplicada a la Informática",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 3,
+      "developingLabs": 4,
+      "missingCurriculumToolIds": []
+    },
+    {
+      "id": "12",
+      "title": "Ingeniería y Creación de Videojuegos",
+      "editorialStatus": "PUBLISHED",
+      "runtimeStatus": "FULL_READER",
+      "magazineStatus": "AVAILABLE",
+      "pedagogicalProfile": true,
+      "detailedCurriculum": true,
+      "examQuestions": 15,
+      "examStatus": "AVAILABLE",
+      "availableLabs": 3,
+      "developingLabs": 4,
+      "missingCurriculumToolIds": []
+    }
+  ],
+  "tools": [
+    {
+      "id": "diag-boot-seq",
+      "name": "DIAGNÓSTICO DE ARRANQUE Y 35 ESTADOS POST",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/tomo08/EvoBootLab.tsx",
+      "sourceExists": true,
+      "surfaceId": "boot-lab",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/App.tsx",
+        "src/components/common/EvoTomoDossierModal.tsx",
+        "src/components/tomo08/Tomo08MagazineView.tsx"
+      ]
+    },
+    {
+      "id": "diag-bsod-decoder",
+      "name": "SOLUCIONAR PANTALLAZOS AZULES",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/tools/EvoBsodRepairView.tsx",
+      "sourceExists": true,
+      "surfaceId": "tomo02-protocols",
+      "capability": "DIDACTIC_REFERENCE",
+      "consumers": [
+        "src/App.tsx"
+      ]
+    },
+    {
+      "id": "diag-incident-events",
+      "name": "ANALIZAR ERRORES DE WINDOWS",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/tools/EvoWindowsErrorAnalyzerView.tsx",
+      "sourceExists": true,
+      "surfaceId": "tomo02-protocols",
+      "capability": "DIDACTIC_REFERENCE",
+      "consumers": [
+        "src/App.tsx"
+      ]
+    },
+    {
+      "id": "diag-bottleneck-calc",
+      "name": "CALCULADOR & DETECTOR DE CUELLO DE BOTELLA",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreBottleneckView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx",
+        "src/components/tools/EvoBottleneckSimulatorView.tsx"
+      ]
+    },
+    {
+      "id": "diag-autodetect-pc",
+      "name": "DIAGNÓSTICO & AUTODETECCIÓN SEGURA DE PC LOCAL",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoAutoDetectPcModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "tool-autodetect",
+      "capability": "READ_ONLY_REAL",
+      "consumers": [
+        "src/components/Header.tsx",
+        "src/components/evoLabCore/components/EvoMachineSelectorModal.tsx"
+      ]
+    },
+    {
+      "id": "diag-telemetry-integrity",
+      "name": "AUDITOR DE INTEGRIDAD DE TELEMETRÍA METROLÓGICA",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/components/EvoTelemetryIntegrityModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/App.tsx",
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "diag-atx-power-bench",
+      "name": "BANCO DE DESCARTE DE LÍNEAS DE PODER ATX",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreRepairView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "diag-case-resolver",
+      "name": "RESOLUTOR DE CASOS PERICIALES CON ÁRBOL DE DECISIÓN",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoCaseResolverModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "tool-transfer",
+      "capability": "DIDACTIC_REFERENCE",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "med-latency-calc",
+      "name": "CALCULADOR TEÓRICO DE tCL Y ANCHO PHY DE RAM",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/tools/EvoLatencyCalculator.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/App.tsx",
+        "src/components/public/EvoPublicToolsCatalog.tsx",
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "med-frametime-analyzer",
+      "name": "ANALIZADOR ESTADÍSTICO DE FRAMETIMES · P50 / P99 / 1% LOW",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/tools/EvoFrametimeAnalyzer.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/App.tsx"
+      ]
+    },
+    {
+      "id": "med-sensors-telemetry",
+      "name": "MONITOR DE SENSORES Y TELEMETRÍA EN VIVO",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/EvoTelemetryHUD.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-telemetry",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/common/EvoOperatingContextBar.tsx",
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "med-dpc-latency",
+      "name": "AUDITOR DE LLAMADAS DPC & RUTINAS ISR DE DRIVERS",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/windowsMatrix/services/WindowsServicesTelemetryLab.tsx",
+      "sourceExists": true,
+      "surfaceId": "windows-xray",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/world/labs/windowsMatrix/EvoWindowsMatrixLab.tsx"
+      ]
+    },
+    {
+      "id": "med-stress-stability",
+      "name": "TEST DE ESTRÉS Y ESTABILIDAD TÉRMICA TJMAX",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreTestView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "med-thermal-history",
+      "name": "HISTORIAL TÉRMICO & PERFILADOR DE DISIPACIÓN",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/ultimateSandbox/EvoThermalHistoryModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/world/labs/ultimateSandbox/EvoSingleTruthSurface.tsx",
+        "src/components/world/labs/ultimateSandbox/EvoUltimateSandbox.tsx"
+      ]
+    },
+    {
+      "id": "inv-pcb-schematic",
+      "name": "ESQUEMÁTICO INTERACTIVO DE PLACA MADRE & PISTAS VRM",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/EvoMotherboardCanvas.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx",
+        "src/components/world/labs/EvoMasterLabSuite.tsx",
+        "src/components/world/labs/EvoPracticeLabView.tsx"
+      ]
+    },
+    {
+      "id": "inv-xray-kernel",
+      "name": "VISOR X-RAY DE PROCESOS Y ANILLOS DE WINDOWS (RING 0/3)",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/windowsMatrix/EvoWindowsXRayLab.tsx",
+      "sourceExists": true,
+      "surfaceId": "windows-services",
+      "capability": "SIMULATION_AND_REAL_EXECUTION",
+      "consumers": [
+        "src/App.tsx",
+        "src/components/tomo02/advanced/Tomo02AdvancedSectorView.tsx",
+        "src/components/world/labs/windowsMatrix/EvoWindowsMatrixLab.tsx"
+      ]
+    },
+    {
+      "id": "inv-cache-imc-flow",
+      "name": "SIMULADOR DE FLUJO DE CACHÉ L1/L2/L3 & CONTROLADOR IMC",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/EvoMasterLabSuite.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/App.tsx"
+      ]
+    },
+    {
+      "id": "inv-digital-twin",
+      "name": "DIGITAL TWIN (GEMELO DIGITAL INTERACTIVO)",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoDigitalTwinViewerModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "digital-twin",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/App.tsx"
+      ]
+    },
+    {
+      "id": "inv-workstations-sectors",
+      "name": "EXPLORADOR DE 8 SECTORES ESPECIALIZADOS DE TALLER",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/EvoSectorWorkstationModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "inv-coverage-matrix",
+      "name": "MATRIZ DE COBERTURA METROLÓGICA DE HARDWARE",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/components/CatalogCoverageDashboard.tsx",
+      "sourceExists": true,
+      "surfaceId": "tool-content",
+      "capability": "READ_ONLY",
+      "consumers": [
+        "src/App.tsx",
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "rep-windows-repair",
+      "name": "REPARADOR DE FALLAS DE WINDOWS (SFC / DISM / BCD)",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/windowsMatrix/repair/WindowsFailureRepairLab.tsx",
+      "sourceExists": true,
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/world/labs/windowsMatrix/EvoWindowsMatrixLab.tsx"
+      ]
+    },
+    {
+      "id": "rep-windows-install",
+      "name": "ASISTENTE DE INSTALACIÓN LIMPIA & PARTICIONADO GPT",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/windowsMatrix/install/WindowsInstallExperienceLab.tsx",
+      "sourceExists": true,
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/world/labs/windowsMatrix/EvoWindowsMatrixLab.tsx"
+      ]
+    },
+    {
+      "id": "rep-hotswap-bench",
+      "name": "BANCO DE PRUEBAS HOT-SWAP Y DESCARTE DE HARDWARE",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/EvoMasterLabSuite.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/App.tsx"
+      ]
+    },
+    {
+      "id": "rep-core-repair-view",
+      "name": "ASISTENTE DE DIAGNÓSTICO DE BANCO Y REPARACIONES EVO CORE",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreRepairView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "opt-nt-services",
+      "name": "AUDITOR DE SERVICIOS NT & PROCESOS DE FONDO",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/world/labs/windowsMatrix/services/WindowsServicesTelemetryLab.tsx",
+      "sourceExists": true,
+      "surfaceId": "windows-xray",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/world/labs/windowsMatrix/EvoWindowsMatrixLab.tsx"
+      ]
+    },
+    {
+      "id": "opt-core-optimization",
+      "name": "OPTIMIZADOR DE RENDIMIENTO Y LATENCIAS DE SISTEMA",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreOptimizationView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "opt-ab-comparison",
+      "name": "CÁMARA DE COMPARACIÓN METROLÓGICA A/B",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/chapter07/Phase07ComparisonStation.tsx",
+      "sourceExists": true,
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY",
+      "consumers": [
+        "src/components/Chapter07View.tsx"
+      ]
+    },
+    {
+      "id": "opt-upgrade-simulator",
+      "name": "SIMULADOR DE UPGRADES Y COMPATIBILIDAD DE HARDWARE",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreUpgradeView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx"
+      ]
+    },
+    {
+      "id": "opt-build-architect",
+      "name": "CONSTRUCTOR DE RIGS Y BANCO DE ARQUITECTURA",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/evoLabCore/views/EvoLabCoreBuildView.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/evoLabCore/EvoLabCore.tsx",
+        "src/components/tools/EvoPcBuildArchitect.tsx"
+      ]
+    },
+    {
+      "id": "doc-forensic-dossier",
+      "name": "GENERADOR DE EXPEDIENTE PERICIAL FORENSE",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoForensicReportModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "tool-doc",
+      "capability": "READ_ONLY",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "doc-evidence-passport",
+      "name": "MOTOR DE EVIDENCIAS Y PASAPORTE TÉCNICO",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/services/evoEvidenceEngine.ts",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/common/EvoEvolutionTrace.tsx",
+        "src/components/world/EvoWorldMap.tsx",
+        "src/services/evoForensicEngine.ts",
+        "src/services/evoTechnicalIdentityEngine.ts"
+      ]
+    },
+    {
+      "id": "doc-technical-dossier",
+      "name": "DOSSIER TÉCNICO DE COMPONENTES Y BUSES DE SILICIO",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoTechnicalDossierModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "doc-content-factory",
+      "name": "FÁBRICA DE CASOS Y EVIDENCIAS TÉCNICAS",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoContentFactoryModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "tool-doc",
+      "capability": "READ_ONLY",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    },
+    {
+      "id": "doc-transfer-challenge",
+      "name": "BANCO DE DESAFÍOS DE TRANSFERENCIA Y EVALUACIÓN",
+      "status": "DISPONIBLE",
+      "sourceComponent": "src/components/common/EvoTransferChallengeModal.tsx",
+      "sourceExists": true,
+      "surfaceId": "tool-transfer",
+      "capability": "DIDACTIC_REFERENCE",
+      "consumers": [
+        "src/components/world/EvoWorldMap.tsx"
+      ]
+    }
+  ],
+  "labs": [
+    {
+      "id": "chapter-04",
+      "title": "Encontrá el límite: experimento controlado",
+      "tomo": "01",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "chapter",
+        "chapter": "04"
+      },
+      "surfaceId": "chapter-workstations",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "chapter-05",
+      "title": "Primera intervención: procesos y carga de Windows",
+      "tomo": "02",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "chapter",
+        "chapter": "05"
+      },
+      "surfaceId": "chapter-workstations",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "chapter-06",
+      "title": "Taller de diagnóstico deductivo de PC",
+      "tomo": "01",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "chapter",
+        "chapter": "06"
+      },
+      "surfaceId": "chapter-workstations",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-boot-seq",
+      "title": "Simulador de Secuencia de Boot y 35 Estados POST",
+      "tomo": "08",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "boot"
+      },
+      "surfaceId": "boot-lab",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-windows-services",
+      "title": "Optimizador Forense de Procesos y Servicios Windows",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "services"
+      },
+      "surfaceId": "windows-services",
+      "capability": "SIMULATION_AND_REAL_EXECUTION"
+    },
+    {
+      "id": "lab-windows-bsod",
+      "title": "Diagnóstico y Reparación de Pantallas Azules (BSOD)",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "xray",
+        "scenario": "crash-repair"
+      },
+      "surfaceId": "windows-xray",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-uefi-bcd",
+      "title": "Restaurador de Arranque UEFI y Partición BCD",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "boot"
+      },
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-clean-install",
+      "title": "Simulador de Instalación Limpia de Windows",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "install"
+      },
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-windows-repair",
+      "title": "Reparador de Corrupción de Archivos del Sistema",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "repair"
+      },
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-hardware-latency",
+      "title": "Analizador de Latencias y Cuellos de Botella de Hardware",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "hotswap",
+        "panel": "hardware"
+      },
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-software-dpc",
+      "title": "Diagnóstico de Controladores y Latencia DPC/ISR",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "hotswap",
+        "panel": "software"
+      },
+      "surfaceId": "hotswap-software",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-cpu-architecture",
+      "title": "Explorador de Microarquitectura y Caché del Procesador",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "hotswap",
+        "panel": "architecture"
+      },
+      "surfaceId": "hotswap-hardware",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-thermal-telemetry",
+      "title": "Laboratorio de Estrés Térmico y Telemetría de Temperatura",
+      "tomo": "07",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "hotswap",
+        "panel": "telemetry"
+      },
+      "surfaceId": "hotswap-telemetry",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-power-atx",
+      "title": "Banco de Pruebas y Descarte Eléctrico ATX",
+      "tomo": "03",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "core",
+        "phase": "SELECT_PC",
+        "mission": "REPAIR"
+      },
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "lab-gaming-simulator",
+      "title": "SIMULADOR DE JUEGOS EVO",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "hotswap",
+        "panel": "gaming"
+      },
+      "surfaceId": "hotswap-telemetry",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-pc-builder",
+      "title": "Simulador de Armado y Compatibilidad de PC",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "core",
+        "phase": "BUILD_PC",
+        "mission": "IDLE"
+      },
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "lab-case-resolver",
+      "title": "Central Pericial de Casos y Diagnóstico Deductivo",
+      "tomo": null,
+      "kind": "CASO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "modal",
+        "modal": "cases"
+      },
+      "surfaceId": "tool-transfer",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "lab-digital-twin",
+      "title": "Gemelo Digital e Inspección de Silicio en Tiempo Real",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "modal",
+        "modal": "twin"
+      },
+      "surfaceId": "digital-twin",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "lab-transfer-challenge",
+      "title": "Examen de Competencia y Diagnóstico en Vivo",
+      "tomo": null,
+      "kind": "CASO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "modal",
+        "modal": "transfer"
+      },
+      "surfaceId": "tool-transfer",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "windows-scheduler",
+      "title": "Scheduler híbrido y silicio",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "scheduler"
+      },
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "windows-matrix",
+      "title": "Matriz de compatibilidad Windows",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "matrix"
+      },
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "windows-advisor",
+      "title": "Asesor de instalación Windows",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "windows",
+        "scenario": "advisor"
+      },
+      "surfaceId": "windows-matrix",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "xray-boot",
+      "title": "Windows X-Ray: arranque",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "xray",
+        "scenario": "boot"
+      },
+      "surfaceId": "windows-xray",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "xray-install",
+      "title": "Windows X-Ray: instalación",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "xray",
+        "scenario": "install"
+      },
+      "surfaceId": "windows-xray",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "xray-services",
+      "title": "Windows X-Ray: servicios",
+      "tomo": "02",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "xray",
+        "scenario": "services"
+      },
+      "surfaceId": "windows-services",
+      "capability": "SIMULATION_AND_REAL_EXECUTION"
+    },
+    {
+      "id": "sector01-boot",
+      "title": "Casos de arranque UEFI del Sector 01",
+      "tomo": "02",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "sector01"
+      },
+      "surfaceId": "embedded-sector01",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "core-test",
+      "title": "Banco de estabilidad",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "core",
+        "phase": "SELECT_PC",
+        "mission": "TEST"
+      },
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "core-bottleneck",
+      "title": "Banco de cuellos de botella",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "core",
+        "phase": "SELECT_PC",
+        "mission": "BOTTLENECK"
+      },
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "core-optimize",
+      "title": "Banco de optimización",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "core",
+        "phase": "SELECT_PC",
+        "mission": "OPTIMIZE"
+      },
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "core-upgrade",
+      "title": "Banco de actualizaciones",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "core",
+        "phase": "SELECT_PC",
+        "mission": "UPGRADE"
+      },
+      "surfaceId": "lab-core",
+      "capability": "SIMULATION_AND_READ"
+    },
+    {
+      "id": "live-bench",
+      "title": "Simuladores físicos de rendimiento",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "live-bench"
+      },
+      "surfaceId": "embedded-live-bench",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "pcb-canvas",
+      "title": "PCB Canvas: placa madre interactiva",
+      "tomo": "01",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "pcb"
+      },
+      "surfaceId": "embedded-pcb",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "chapter-02",
+      "title": "Mapa de Flujo 001",
+      "tomo": "01",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "chapter",
+        "chapter": "02"
+      },
+      "surfaceId": "chapter-workstations",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "chapter-03",
+      "title": "Laboratorio de FPS y fluidez",
+      "tomo": "01",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "chapter",
+        "chapter": "03"
+      },
+      "surfaceId": "chapter-workstations",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "chapter-07",
+      "title": "Laboratorio final A/B de hardware",
+      "tomo": "01",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "chapter",
+        "chapter": "07"
+      },
+      "surfaceId": "chapter-workstations",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "05a-map",
+      "title": "MAPA DE TOPOLOGÍA & ROLES // L1-L3",
+      "tomo": "05",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "network",
+        "module": "05a-map"
+      },
+      "surfaceId": "framework-05",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "05b-latency",
+      "title": "LATENCY PATH ANALYZER // RTT & JITTER",
+      "tomo": "05",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "network",
+        "module": "05b-latency"
+      },
+      "surfaceId": "framework-05",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "05c-bandwidth-latency",
+      "title": "BANDWIDTH VS LATENCIA // BUFFERBLOAT",
+      "tomo": "05",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "network",
+        "module": "05c-bandwidth-latency"
+      },
+      "surfaceId": "framework-05",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "05d-dns",
+      "title": "DNS FORENSICS LAB // RESOLUCIÓN & CACHE",
+      "tomo": "05",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "network",
+        "module": "05d-dns"
+      },
+      "surfaceId": "framework-05",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "05e-wifi-spectrum",
+      "title": "WIFI SPECTRUM & INTERFERENCIA RF",
+      "tomo": "05",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "network",
+        "module": "05e-wifi-spectrum"
+      },
+      "surfaceId": "framework-05",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "05f-packet-inspector",
+      "title": "PACKET INSPECTOR // AUDITORÍA L2-L7",
+      "tomo": "05",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "network",
+        "module": "05f-packet-inspector"
+      },
+      "surfaceId": "framework-05",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "06a-surface",
+      "title": "ATTACK SURFACE MAP // INVENTARIO DEFENSIVO",
+      "tomo": "06",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "security",
+        "module": "06a-surface"
+      },
+      "surfaceId": "framework-06",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "06b-hardening",
+      "title": "HARDENING DIFF // ANTES VS DESPUÉS",
+      "tomo": "06",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "security",
+        "module": "06b-hardening"
+      },
+      "surfaceId": "framework-06",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "06c-log-triage",
+      "title": "LOG TRIAGE // ANÁLISIS FORENSE DE EVENTOS",
+      "tomo": "06",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "security",
+        "module": "06c-log-triage"
+      },
+      "surfaceId": "framework-06",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "06d-incident-response",
+      "title": "INCIDENT RESPONSE TABLETOP // 6 FASES",
+      "tomo": "06",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "security",
+        "module": "06d-incident-response"
+      },
+      "surfaceId": "framework-06",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "06e-phishing-analysis",
+      "title": "PHISHING HEURISTIC INSPECTOR",
+      "tomo": "06",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "security",
+        "module": "06e-phishing-analysis"
+      },
+      "surfaceId": "framework-06",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "06f-backup-resilience",
+      "title": "BACKUP RESILIENCE & RPO / RTO",
+      "tomo": "06",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "security",
+        "module": "06f-backup-resilience"
+      },
+      "surfaceId": "framework-06",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "07a-frametime",
+      "title": "FRAMETIME METROLOGY // FPS VS FRAMETIME",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "performance",
+        "module": "07a-frametime"
+      },
+      "surfaceId": "framework-07",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "07b-pacing",
+      "title": "FRAME PACING ANALYZER // STUTTER CLUSTERS",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "performance",
+        "module": "07b-pacing"
+      },
+      "surfaceId": "framework-07",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "07c-bottleneck",
+      "title": "BOTTLENECK INVESTIGATOR // SATURACIÓN",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "performance",
+        "module": "07c-bottleneck"
+      },
+      "surfaceId": "framework-07",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "07d-ab-bench",
+      "title": "A/B PERFORMANCE BENCH // COMPARATIVA 1 VARIABLE",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "performance",
+        "module": "07d-ab-bench"
+      },
+      "surfaceId": "framework-07",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "07e-cap-refresh",
+      "title": "CAP & REFRESH // TIEMPOS DE ESCANEO",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "performance",
+        "module": "07e-cap-refresh"
+      },
+      "surfaceId": "framework-07",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "07f-input-pipeline",
+      "title": "INPUT PIPELINE // CADENA DE LATENCIA",
+      "tomo": "07",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "performance",
+        "module": "07f-input-pipeline"
+      },
+      "surfaceId": "framework-07",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "09a-logic",
+      "title": "LOGIC VISUALIZER // EJECUCIÓN PASO A PASO",
+      "tomo": "09",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "code",
+        "module": "09a-logic"
+      },
+      "surfaceId": "framework-09",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "09b-debugger",
+      "title": "DEBUGGER LAB // AUDITORÍA EXPECTED VS ACTUAL",
+      "tomo": "09",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "code",
+        "module": "09b-debugger"
+      },
+      "surfaceId": "framework-09",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "09c-algorithm-bench",
+      "title": "ALGORITHM BENCH // BIG-O & COMPLEJIDAD",
+      "tomo": "09",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "code",
+        "module": "09c-algorithm-bench"
+      },
+      "surfaceId": "framework-09",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "09d-data-flow",
+      "title": "DATA FLOW LAB // MAP, FILTER & REDUCE",
+      "tomo": "09",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "code",
+        "module": "09d-data-flow"
+      },
+      "surfaceId": "framework-09",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "09e-git-timeline",
+      "title": "GIT TIMELINE // GRAFO DE COMMITS & MERGES",
+      "tomo": "09",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "code",
+        "module": "09e-git-timeline"
+      },
+      "surfaceId": "framework-09",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "09f-test-lab",
+      "title": "TEST LAB // PRUEBAS UNITARIAS & COBERTURA",
+      "tomo": "09",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "code",
+        "module": "09f-test-lab"
+      },
+      "surfaceId": "framework-09",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "10a-prompt-bench",
+      "title": "PROMPT A/B BENCH // RÚBRICA CUANTITATIVA",
+      "tomo": "10",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "ai",
+        "module": "10a-prompt-bench"
+      },
+      "surfaceId": "framework-10",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "10b-context-engineering",
+      "title": "CONTEXT ENGINEERING // LOST IN THE MIDDLE",
+      "tomo": "10",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "ai",
+        "module": "10b-context-engineering"
+      },
+      "surfaceId": "framework-10",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "10c-hallucination-check",
+      "title": "HALLUCINATION CHECK // VERIFICACIÓN DE EVIDENCIA",
+      "tomo": "10",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "ai",
+        "module": "10c-hallucination-check"
+      },
+      "surfaceId": "framework-10",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "10d-agent-builder",
+      "title": "AGENT WORKFLOW BUILDER // MULTI-STEP",
+      "tomo": "10",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "ai",
+        "module": "10d-agent-builder"
+      },
+      "surfaceId": "framework-10",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "10e-rag-visualizer",
+      "title": "RAG VISUALIZER // EMBEDDINGS & TOP-K",
+      "tomo": "10",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "ai",
+        "module": "10e-rag-visualizer"
+      },
+      "surfaceId": "framework-10",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "10f-evaluation-bench",
+      "title": "EVALUATION BENCH // GOLDEN SET & REGRESIÓN",
+      "tomo": "10",
+      "kind": "GUIADO",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "ai",
+        "module": "10f-evaluation-bench"
+      },
+      "surfaceId": "framework-10",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "electronics-multimeter",
+      "title": "Multímetro virtual",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "electronics",
+        "tab": "multimeter"
+      },
+      "surfaceId": "embedded-electronics",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "electronics-ohms",
+      "title": "Banco de Ley de Ohm",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "electronics",
+        "tab": "ohms"
+      },
+      "surfaceId": "embedded-electronics",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "electronics-diagnosis",
+      "title": "Banco de diagnóstico de circuitos",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "electronics",
+        "tab": "diagnosis"
+      },
+      "surfaceId": "embedded-electronics",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "game-logic",
+      "title": "Game Logic y Delta Time",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "game",
+        "tab": "logic"
+      },
+      "surfaceId": "embedded-game",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "game-math",
+      "title": "Game Math y producto escalar",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "game",
+        "tab": "math"
+      },
+      "surfaceId": "embedded-game",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "game-mundomax",
+      "title": "Mundo Max Studio",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "embedded",
+        "engine": "game",
+        "tab": "mundomax"
+      },
+      "surfaceId": "embedded-game",
+      "capability": "SIMULATION_ONLY"
+    },
+    {
+      "id": "lab-notebook-power",
+      "title": "Banco de alimentación de notebooks",
+      "tomo": "04",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "electronics-pwm",
+      "title": "Oscilloscope PWM Bench",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "electronics-thermal",
+      "title": "Thermal Injection Imager",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "electronics-drmos",
+      "title": "DrMOS Switching Analyzer",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "electronics-sequence",
+      "title": "Power Sequence Logic Tracer",
+      "tomo": "11",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "game-shader",
+      "title": "Shader y PBR Lighting Bench",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "game-collision",
+      "title": "SAT Polygon Collision Solver",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "game-audio",
+      "title": "Spatial Audio 3D Workbench",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "game-pooling",
+      "title": "Object Pooling Profiler",
+      "tomo": "12",
+      "kind": "SIMULADOR",
+      "status": "EN DESARROLLO",
+      "target": null,
+      "surfaceId": null,
+      "capability": "NOT_APPLICABLE"
+    },
+    {
+      "id": "zona-1",
+      "title": "Central de Incidentes",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-1"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-2",
+      "title": "Taller de Rendimiento",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-2"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-3",
+      "title": "Archivo EVO",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-3"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-4",
+      "title": "Cámara de Experimentos",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-4"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-5",
+      "title": "Sala de Máquinas",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-5"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-6",
+      "title": "Zona Restringida",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-6"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-7",
+      "title": "Mi Laboratorio",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-7"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    },
+    {
+      "id": "zona-8",
+      "title": "Comunidad EVO",
+      "tomo": null,
+      "kind": "CAMPUS",
+      "status": "DISPONIBLE",
+      "target": {
+        "type": "campus",
+        "zone": "zona-8"
+      },
+      "surfaceId": "campus",
+      "capability": "DIDACTIC_REFERENCE"
+    }
+  ],
+  "disconnectedSource": [
+    {
+      "path": "src/components/branding/Evo3DBrandMark.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/common/EvoInstitutionalIntro.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/common/EvoLabAestheticToggle.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/evoLabCore/services/ingestion/amdLiveCollector.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/evoLabCore/services/ingestion/intelLiveCollector.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/evoLabCore/services/ingestion/masterCatalogStorage.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/home/EvoHeroReactiveBackground.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/home/EvoTomeCommercialCard.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/AntesDespuesCompare.tsx",
+      "consumers": [
+        "src/components/magazine/Page15Chapter03Frametime.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/ChapterHeroOpener.tsx",
+      "consumers": [
+        "src/components/magazine/Page06Chapter01Opener.tsx",
+        "src/components/magazine/Page11Chapter02Opener.tsx",
+        "src/components/magazine/Page14Chapter03Opener.tsx",
+        "src/components/magazine/Page17Chapter04Opener.tsx",
+        "src/components/magazine/Page20Chapter05Opener.tsx",
+        "src/components/magazine/Page35Chapter06Opener.tsx",
+        "src/components/magazine/Page38Chapter07Opener.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/DossierP01Checkpoint.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP02PuertasArranque.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP03AppsInicio.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP04Operacion100Programas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP05SegundoPlano.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP06ServiciosWindows.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP07SysMainExperimento.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP08TareasProgramadas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP09TemporalesLimpieza.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP10LimpiezaProfunda.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP11MicroTweaks.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/DossierP12FinalCheckpoint.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/InternetDiceEvoMide.tsx",
+      "consumers": [
+        "src/components/magazine/Page05Mito01Ram.tsx",
+        "src/components/magazine/Page09Chapter01Mito02.tsx",
+        "src/components/magazine/Page13Chapter02Mito03.tsx",
+        "src/components/magazine/Page16Chapter03Mito04.tsx",
+        "src/components/magazine/Page19Chapter04Mito05.tsx",
+        "src/components/magazine/Page22Chapter05Mito06.tsx",
+        "src/components/magazine/Page37Chapter06Mito07.tsx",
+        "src/components/magazine/Page40Chapter07Mito08.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/Page01Cover.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page02Manifesto.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page03PactoLector.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page04MetodoEvo.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page04Topology.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page05Mito01Ram.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page05PruebaCero.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page06Chapter01Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page06SistemaEvo.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page07Chapter01Trampas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page07Index.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page08Chapter01PowerShell.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page09Chapter01Mito02.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page10Chapter01FichaEvo.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page11Chapter02Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page12Chapter02Latencias.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page13Chapter02Mito03.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page14Chapter03Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page15Chapter03Frametime.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page16Chapter03Mito04.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page17Chapter04Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page18Chapter04MurosTermicos.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page19Chapter04Mito05.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page20Chapter05Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page21Chapter05Kernel.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page22Chapter05Mito06.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page35Chapter06Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page36Chapter06ArbolForense.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page37Chapter06Mito07.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page38Chapter07Opener.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page39Chapter07MatrizAB.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page40Chapter07Mito08.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page45FuentesTecnicas.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/Page46BackCover.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/SemaforoEvo.tsx",
+      "consumers": [
+        "src/components/magazine/DossierP01Checkpoint.tsx",
+        "src/components/magazine/DossierP03AppsInicio.tsx",
+        "src/components/magazine/DossierP06ServiciosWindows.tsx",
+        "src/components/magazine/DossierP09TemporalesLimpieza.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/magazine/tomo01/types.ts",
+      "consumers": [
+        "src/components/magazine/MagazineMasterPage.tsx",
+        "src/components/magazine/tomo01/EditorialPrimitives.tsx",
+        "src/components/magazine/tomo01/LabProtocol.tsx",
+        "src/components/magazine/tomo01/TechnicalDiagrams.tsx",
+        "src/components/magazine/tomo01/Tomo01Page.tsx",
+        "src/components/magazine/tomo01/content.ts",
+        "src/components/magazine/tomo01/labs.ts",
+        "src/components/magazine/tomo01/sources.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/navigation/EvoSidebarNav.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/public/EvoPublicMagazinesCatalog.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tomo02/MagazineArticleHero.tsx",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/tomo02/Tomo02CoverHeroVisual.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tomo02/Tomo02MagazineEstrella.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tomo02/Tomo02OfficialPdfMagazine.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tomo02/Tomo02OriginalSectorView.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tomo02/advanced/Tomo02CaseLibrary.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tutor/TutorBreadcrumbBar.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tutor/TutorStepPractice.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/tutor/TutorVisualGuide.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/world/EvoIntroModal.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/world/EvoProfileBadge.tsx",
+      "consumers": [
+        "src/components/world/EvoWorldNavigation.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/components/world/EvoWorldNavigation.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/world/EvoZoneNarrativeModal.tsx",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/data/evoTomeCovers.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/data/tomo02LegacyReuseMap.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/data/tomo02Magazine40CorpusTypes.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineDraftPreview.tsx",
+        "src/data/tomo02Magazine40Corpus.ts",
+        "src/data/tomo02Magazine40CorpusA.ts",
+        "src/data/tomo02Magazine40CorpusB.ts",
+        "src/data/tomo02Magazine40CorpusC.ts",
+        "src/data/tomo02Magazine40CorpusD.ts",
+        "src/data/tomo02Magazine40CorpusE.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineFirstBatch.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx",
+        "src/data/tomo02MagazineGamingA.ts",
+        "src/data/tomo02MagazineGamingB.ts",
+        "src/data/tomo02MagazineNetworkA.ts",
+        "src/data/tomo02MagazineNetworkB.ts",
+        "src/data/tomo02MagazinePrivacyA.ts",
+        "src/data/tomo02MagazinePrivacyB.ts",
+        "src/data/tomo02MagazineRepairA.ts",
+        "src/data/tomo02MagazineRepairB.ts",
+        "src/data/tomo02MagazineSecondBatch.ts",
+        "src/data/tomo02MagazineSecurityA.ts",
+        "src/data/tomo02MagazineSecurityB.ts",
+        "src/data/tomo02MagazineThirdBatch.ts",
+        "src/data/tomo02MagazineWindowsA.ts",
+        "src/data/tomo02MagazineWindowsB.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineGamingA.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineGamingB.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineNetworkA.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineNetworkB.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazinePrivacyA.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazinePrivacyB.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineRepairA.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineRepairB.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineSecondBatch.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineSectorBridge.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineSecurityA.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineSecurityB.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineThirdBatch.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineWindowsA.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02MagazineWindowsB.ts",
+      "consumers": [
+        "src/components/tomo02/Tomo02MagazineEstrella.tsx"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/data/tomo02Windows50LabTypes.ts",
+      "consumers": [
+        "src/data/tomo02Windows50Labs.ts",
+        "src/data/tomo02Windows50LabsA.ts",
+        "src/data/tomo02Windows50LabsB.ts",
+        "src/data/tomo02Windows50LabsC.ts",
+        "src/data/tomo02Windows50LabsD.ts",
+        "src/data/tomo02Windows50LabsE.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/education/archiveContracts.ts",
+      "consumers": [
+        "src/components/education/EvoArchiveReserveView.tsx",
+        "src/server/archiveReserveHandler.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/education/tomo01/learningProjection.ts",
+      "consumers": [
+        "src/services/evoAdaptivePath.ts",
+        "src/services/evoEvidenceEngine.ts",
+        "src/services/evoSkillGraph.ts",
+        "src/services/evoTechnicalIdentityEngine.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/education/tomo01/packTypes.ts",
+      "consumers": [
+        "src/components/education/tomo01/EvoTomo01Academy.tsx",
+        "src/components/education/tomo01/Tomo01CapstoneRunner.tsx",
+        "src/education/tomo01/capstoneV2Engine.ts",
+        "src/education/tomo01/journeyEngine.ts",
+        "src/education/tomo01/labDefinitions.ts",
+        "src/education/tomo01/labExperimentDefinitions.ts",
+        "src/education/tomo01/lessonAppliedDefinitions.ts",
+        "src/education/tomo01/lessonBuilder.ts",
+        "src/education/tomo01/modulesABC.ts",
+        "src/education/tomo01/modulesDEF.ts",
+        "src/education/tomo01/modulesGHI.ts",
+        "src/education/tomo01/tomo01Pack.ts",
+        "src/education/tomo01/toolLinks.ts",
+        "src/education/tomo01/tutorGuidance.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
+      "path": "src/utils/storagePolyfill.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/vite-env.d.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    }
+  ],
+  "unresolvedImports": [],
+  "exactDuplicates": [],
+  "evaluatedFindings": [
+    {
+      "id": "finding-authoring-seed",
+      "severity": "MEDIUM",
+      "status": "RESOLVED",
+      "area": "src/authoring/{factory,canonicalAdapter,validator}.ts",
+      "finding": "Legacy seed replaced by canonical projection; verified Tomo 04=Reparación de Notebooks, notebook skill binding and zero MEASURED/SYSTEM_REPORTED authoring evidence.",
+      "decision": "Factory projects Curriculum V1, isolates TEMPLATE_EXAMPLE fixtures and rejects unsupported provenance; do not emit provenance upgrades."
+    },
+    {
+      "id": "finding-exam-mastery-label",
+      "severity": "MEDIUM",
+      "status": "CONTAINED",
+      "area": "src/components/exam",
+      "finding": "Legacy SOLID_MASTERY label can be misread as competency mastery.",
+      "decision": "Preserve attempt history, project every attempt as COMPREHENSION_ONLY, and calculate competency mastery in EvoLearningEngine."
+    },
+    {
+      "id": "finding-diagnostic-test",
+      "severity": "HIGH",
+      "status": "RESOLVED_ARCHIVED",
+      "area": "archive/manifest.json#diagnostic-test.ts",
+      "finding": "Disconnected ad-hoc script wrote to a real Firestore collection.",
+      "decision": "Retired from active root in EVO_ARCHIVE_RESERVE_V1 with SHA-256; never execute against production."
+    },
+    {
+      "id": "finding-legacy-browser-runner",
+      "severity": "MEDIUM",
+      "status": "RESOLVED_ARCHIVED",
+      "area": "archive/manifest.json#test-runner.mjs",
+      "finding": "Legacy runner cleared localStorage and depended on obsolete selectors/localhost.",
+      "decision": "Retired from active root; current Playwright harnesses use isolated browser contexts and relative preview URLs."
+    },
+    {
+      "id": "finding-extracted-lockfile",
+      "severity": "LOW",
+      "status": "RESOLVED_ARCHIVED",
+      "area": "archive/manifest.json#temp_zip_extracted/package-lock.json",
+      "finding": "Orphaned extraction lockfile differed from canonical dependency snapshot.",
+      "decision": "Preserved with checksum outside active install roots."
+    }
+  ]
+}

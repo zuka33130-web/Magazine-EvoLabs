@@ -1,0 +1,29 @@
+{
+  "scope": "Full App in Chromium with synthetic auth/Firestore fixture (privileged role explicitly tested as NOT a handoff bypass); no physical Windows/CIM evidence",
+  "checks": [
+    "WorldMap N0–N8: GUÍA VISTA + 8 niveles DISPONIBLE, sin auto-PASS",
+    "Evento de latencia con WorldMap montado: un único modal propietario",
+    "Factory TEMPLATE_EXAMPLE abre Workspace real y conserva 0 evidencias",
+    "Alias legacy paths/module:tomo-01 → Academy; med-latency-calc: cuenta FREE: modal directo/evento global sin paywall ni DOM inline, CL31 = 10,33 ns y Escape",
+    "Puente Education → Tomo 02 sin handoff: gate denegado y derivación a Academy; OWNER/flags no son bypass",
+    "Archivo editorial: Tomo 01 + 11 tarjetas canónicas 02–12; Tomo 11 abre; responsive 1440/390"
+  ],
+  "deepLinks": [
+    "02:HANDOFF_GATE_DENIED",
+    "03:mod03",
+    "04:not03",
+    "05:t05-c03",
+    "06:t06-c03",
+    "07:t07-c03",
+    "08:t08-m03",
+    "09:t09-c03",
+    "10:t10-c03",
+    "11:t11-c03",
+    "12:t12-c03"
+  ],
+  "reproduce": {
+    "build": "npm run build",
+    "command": "LD_LIBRARY_PATH=/tmp/al2023/lib CHROMIUM_PATH=/tmp/chromium npm run evo:education:browser",
+    "note": "Chromium path/LD_LIBRARY_PATH are sandbox-specific; omit when using a regular Playwright installation."
+  }
+}

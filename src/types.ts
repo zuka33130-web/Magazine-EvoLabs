@@ -1,3 +1,4 @@
+import type { CanonicalDataProvenance } from './evoDataCore/types/provenance.types';
 export interface EditorialHeadline {
   title: string;
   subtitle: string;
@@ -786,6 +787,10 @@ export type EvoZoneId =
   | 'zona-8';
 
 export interface UserHardwarePassport {
+  schemaVersion?: 'EVO_HARDWARE_PASSPORT_V1';
+  recordOrigin?: 'PHYSICAL_AGENT' | 'USER_RECORD' | 'VIRTUAL_DRAFT';
+  /** Present only for a passport derived from a guarded PHYSICAL Machine. */
+  machineId?: string;
   cpuModel?: string;
   cpuCores?: string;
   cores?: number;
@@ -797,6 +802,8 @@ export interface UserHardwarePassport {
   ramSpeedMhz?: number;
   ramConfiguredClockMhz?: number;
   ramSpdSpeedMhz?: number;
+  ramChannels?: number | null;
+  ramSlotsUsed?: number | null;
   ramType?: string;
   gpuModel?: string;
   vramGb?: number;
@@ -809,11 +816,19 @@ export interface UserHardwarePassport {
   osBuild?: string;
   osVersion?: string;
   isVerified?: boolean;
+  /** Canonical origin is additive; V1 provenance remains serialized. */
+  canonicalProvenance?: CanonicalDataProvenance;
+  physicallyEligible?: boolean;
+  validity?: 'VALID' | 'STALE' | 'UNKNOWN' | 'ERROR';
+  expiresAtUtc?: string;
   provenance?:
     | 'MEASURED'
+    | 'AGENT_REPORTED'
     | 'SYSTEM_REPORTED'
     | 'DETECTED'
+    | 'DERIVED'
     | 'BROWSER_REPORTED'
+    | 'USER_ENTERED'
     | 'ESTIMATED'
     | 'SIMULATED'
     | 'UNKNOWN';

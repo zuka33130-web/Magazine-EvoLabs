@@ -18,6 +18,9 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [isMyAccountOpen, setIsMyAccountOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const menuId = React.useId();
 
   // Close on outside click
   useEffect(() => {
@@ -29,6 +32,17 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setIsOpen(false);
+        triggerRef.current?.focus();
+      }
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && dropdownRef.current) {
+        const items = dropdownRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]');
+        if (!items.length) return;
+        event.preventDefault();
+        let current = -1;
+        items.forEach((item, index) => { if (item === document.activeElement) current = index; });
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+          : event.key === 'ArrowDown' ? (current + 1 + items.length) % items.length : (current - 1 + items.length) % items.length;
+        items.item(next)?.focus();
       }
     };
     if (isOpen) {
@@ -74,14 +88,23 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
   const initials = cleanDisplayName.slice(0, 2).toUpperCase();
 
   return (
-    <div className={`relative inline-block text-left font-mono-tech select-none ${className}`} ref={menuRef}>
+    <div className={`evo-account-menu-root relative inline-block text-left font-mono-tech select-none ${className}`} ref={menuRef}>
       {/* Trigger Button: Visualización clara de avatar, nombre, email y estado de acceso */}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setIsOpen(!isOpen)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault(); setIsOpen(true);
+            window.requestAnimationFrame(() => dropdownRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+          }
+        }}
         aria-expanded={isOpen}
-        aria-haspopup="true"
-        className="flex items-center gap-2 sm:gap-2.5 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800/90 hover:border-amber-400/40 text-left transition-all duration-200 cursor-pointer shadow-sm group"
+        aria-haspopup="menu"
+        aria-controls={isOpen ? menuId : undefined}
+        aria-label={`Menú de cuenta de ${cleanDisplayName}${isOwner ? ' (OWNER)' : ''}`}
+        className="evo-account-trigger flex items-center gap-2 sm:gap-2.5 p-1 sm:px-2.5 sm:py-1.5 rounded-xl border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800/90 hover:border-amber-400/40 text-left transition-all duration-200 cursor-pointer shadow-sm group"
         title="Menú de Cuenta // Mi Identidad y Acceso"
       >
         {/* Avatar */}
@@ -105,7 +128,7 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
         </div>
 
         {/* User Info (Nombre + Email + Estado de Acceso) */}
-        <div className="hidden md:flex flex-col min-w-0 pr-1">
+        <div className="evo-account-info hidden md:flex flex-col min-w-0 pr-1">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors truncate max-w-[120px] font-sans-editorial">
               {cleanDisplayName}
@@ -128,7 +151,7 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
         </div>
 
         {/* Mobile / Compact Badge when info text is hidden */}
-        <div className="md:hidden flex items-center">
+        <div className="hidden sm:flex md:hidden items-center">
           {isOwner ? (
             <span className="px-1.5 py-0.5 rounded text-[9px] font-black tracking-wider uppercase bg-amber-400/20 text-amber-300 border border-amber-400/40">
               OWNER
@@ -142,7 +165,7 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
 
         {/* Chevron icon */}
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-200 shrink-0 ${
+          className={`hidden sm:block w-3.5 h-3.5 text-zinc-400 transition-transform duration-200 shrink-0 ${
             isOpen ? 'rotate-180 text-amber-400' : 'group-hover:text-white'
           }`}
         />
@@ -151,6 +174,8 @@ export const EvoUserAccountMenu: React.FC<EvoUserAccountMenuProps> = ({
       {/* Dropdown Floating Menu (MI CUENTA, VER PLANES, CERRAR SESIÓN) */}
       {isOpen && (
         <div
+          ref={dropdownRef}
+          id={menuId}
           role="menu"
           aria-orientation="vertical"
           className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#0b0e17] border border-zinc-800 shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl"

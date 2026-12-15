@@ -3,116 +3,31 @@
  */
 import { VolumeItem, EditorialHeadline, ChapterItem } from '../types';
 import { ALL_TOMO_COVERS } from './tomoCoversData';
+import { TOMO_01_CHAPTERS } from './tomo01Chapters';
+export { TOMO_01_CHAPTERS } from './tomo01Chapters';
 
 export const TOMO_01_HEADLINES: EditorialHeadline[] = [
   {
-    title: 'La ilusión del ancho de banda',
-    subtitle: 'Dónde se frenan los datos entre CPU y memoria.',
+    title: 'El mapa real de tu PC',
+    subtitle: 'Socket, chipset, RAM y PCIe sin supuestos de catálogo.',
   },
   {
-    title: 'El mapa del silicio',
-    subtitle: 'Qué ocurre en tu placa madre antes del primer píxel.',
+    title: 'FPS, latencia y calor',
+    subtitle: 'Frametime, cola de render y límites sostenidos bajo control.',
   },
   {
-    title: 'El costo de un byte',
-    subtitle: 'Latencias reales frente a la velocidad de catálogo.',
-  },
-];
-
-export const TOMO_01_CHAPTERS: ChapterItem[] = [
-  {
-    number: '01',
-    title: '¿QUÉ PC TENÉS REALMENTE?',
-    subtitle: 'Topología física, componentes, periféricos y sistema.',
-    aprende: 'A leer tu hardware real más allá de marcas y folletos comerciales.',
-    hace: 'Auditoría pericial completa de tus componentes y buses.',
-    desbloquea: 'Ficha técnica fidedigna de tu propia máquina.',
-    status: 'DISPONIBLE',
-    visualImage: '/src/assets/images/cap_01_silicon_1789531835511.jpg',
-    categoryTag: 'PUNTO DE PARTIDA',
-    accentColor: '#EAB308',
-  },
-  {
-    number: '02',
-    title: 'CÓMO TRABAJAN JUNTOS',
-    subtitle: 'CPU, RAM, GPU y almacenamiento como sistema indivisible.',
-    aprende: 'Las rutas de datos donde cada byte viaja entre procesador y memoria.',
-    hace: 'Mapeo de transferencias y líneas PCIe en tiempo real.',
-    desbloquea: 'Comprensión de interconexiones y cuellos de transferencia.',
-    status: 'BLOQUEADO',
-    visualImage: '/src/assets/images/cap_02_interconnect_1789531847526.jpg',
-    categoryTag: 'SISTEMA INTEGRADO',
-    accentColor: '#F59E0B',
-  },
-  {
-    number: '03',
-    title: 'CUANDO LOS FPS MIENTEN',
-    subtitle: 'FPS, frametime, stuttering, latencia y estabilidad.',
-    aprende: 'Por qué un promedio de 120 FPS puede sentirse entrecortado e incómodo.',
-    hace: 'Captura de percentiles de frametime (1% low y 0.1% low).',
-    desbloquea: 'Criterio analítico para medir fluidez real vs. números engañosos.',
-    status: 'BLOQUEADO',
-    visualImage: '/src/assets/images/cap_03_frametime_1789531858625.jpg',
-    categoryTag: 'TELEMETRÍA & FLUIDEZ',
-    accentColor: '#EF4444',
-  },
-  {
-    number: '04',
-    title: 'ENCONTRÁ EL LÍMITE',
-    subtitle: 'Cuello de botella, carga, temperatura y suministro eléctrico.',
-    aprende: 'El componente que satura primero y cómo disipar el calor crítico.',
-    hace: 'Monitoreo de estrés térmico, throttling y consumo en watts.',
-    desbloquea: 'Diagnóstico exacto de saturación térmica o energética.',
-    status: 'BLOQUEADO',
-    visualImage: '/src/assets/images/cap_04_thermal_1789531872467.jpg',
-    categoryTag: 'LÍMITES FÍSICOS',
-    accentColor: '#F97316',
-  },
-  {
-    number: '05',
-    title: 'WINDOWS TAMBIÉN ES HARDWARE EN MOVIMIENTO',
-    subtitle: 'Procesos, inicio, servicios, tareas y Registro del sistema.',
-    aprende: 'La carga invisible que roba ciclos antes de que abras una ventana.',
-    hace: 'Depuración de servicios en segundo plano e hilos del kernel.',
-    desbloquea: 'Control manual sobre lo que verdaderamente corre en memoria.',
-    status: 'BLOQUEADO',
-    visualImage: '/src/assets/images/cap_05_kernel_1789531884339.jpg',
-    categoryTag: 'KERNEL & SERVICIOS',
-    accentColor: '#38BDF8',
-  },
-  {
-    number: '06',
-    title: 'TALLER EVO',
-    subtitle: 'Encontrá la falla: método deductivo, pruebas técnicas y descarte.',
-    aprende: 'Separar síntoma de causa y formular hipótesis lógicas verificables.',
-    hace: 'Auditoría guiada paso a paso, pruebas objetivas en Windows y retest.',
-    desbloquea: 'Expediente de Diagnóstico EVO 001 y autonomía pericial en tu PC.',
-    status: 'BLOQUEADO',
-    visualImage: '/src/assets/images/cap_06_workshop_1789531894578.jpg',
-    categoryTag: 'EVO DIAGNOSTIC',
-    accentColor: '#EAB308',
-  },
-  {
-    number: '07',
-    title: 'LABORATORIO FINAL',
-    subtitle: 'Medir → cambiar una variable → volver a medir → concluir.',
-    aprende: 'El método científico aplicado a la optimización de tu computadora.',
-    hace: 'Ensayo empírico A/B con registro riguroso de variables.',
-    desbloquea: 'Certificación empírica de mejora real en tu PC.',
-    status: 'BLOQUEADO',
-    visualImage: '/src/assets/images/cap_07_lab_1789531904106.jpg',
-    categoryTag: 'EXPERIMENTO FINAL',
-    accentColor: '#A855F7',
+    title: 'Windows bajo evidencia',
+    subtitle: 'Dossier reversible y ensayo A/B con bitácora local.',
   },
 ];
 
 export const TOMO_01_OUTCOMES: string[] = [
-  'Identificar con precisión la arquitectura de tu hardware.',
+  'Documentar la arquitectura visible de tu hardware y conservar UNKNOWN cuando falte fuente.',
   'Entender el diálogo real entre CPU, RAM, GPU y almacenamiento.',
   'Interpretar gráficos de frametime para detectar stuttering.',
-  'Localizar exactamente el cuello de botella de tu equipo.',
+  'Formular y contrastar hipótesis de limitación con controles y retest.',
   'Ejecutar diagnóstico preventivo y mantenimiento metódico.',
-  'Comprobar empíricamente si una optimización funcionó o fue placebo.',
+  'Evaluar si una intervención cambió la métrica objetivo dentro del margen observado, sin promover simulación a hecho físico.',
 ];
 
 export const VOLUMES_COLLECTION: VolumeItem[] = [

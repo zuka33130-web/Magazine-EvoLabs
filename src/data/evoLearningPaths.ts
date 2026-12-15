@@ -48,13 +48,13 @@ export interface EvoLabPedagogicalGuide {
   whatToDoWhenFinished: string;
   whenToUse: string;
   whatOutputDelivers: string;
-  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core';
+  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core' | 'autodetect';
   status: 'ACTIVO' | 'DISPONIBLE' | 'EN DESARROLLO';
   accentColor: string;
 }
 
 // =========================================================================
-// 1. NIVELES PEDAGÓGICOS OFICIALES DE LA ESCUELA EVO (NIVEL 0 A NIVEL 6)
+// 1. NIVELES PEDAGÓGICOS OFICIALES DE LA ESCUELA EVO (NIVEL 0 A NIVEL 8)
 // =========================================================================
 export const EVO_SCHOOL_LEVELS: EvoSchoolLevel[] = [
   {
@@ -96,7 +96,7 @@ export const EVO_SCHOOL_LEVELS: EvoSchoolLevel[] = [
     title: 'DIAGNÓSTICO Y REPARACIÓN',
     subtitle: 'Metodología pericial deductiva para computadoras de escritorio y portátiles.',
     objective: 'Transformar conocimiento teórico en metodología comprobable de diagnóstico físico, descarte y reparación de banco.',
-    tomos: ['03', '04', '11'],
+    tomos: ['03', '04'],
     accentColor: '#F59E0B',
     iconName: 'Wrench',
     recommendedTag: 'TALLER & BANCO',
@@ -126,18 +126,40 @@ export const EVO_SCHOOL_LEVELS: EvoSchoolLevel[] = [
   {
     levelNumber: 6,
     id: 'nivel-6',
-    title: 'SISTEMAS, KERNEL Y FORENSE',
-    subtitle: 'Gobernanza del kernel monolítico, ingeniería inversa y análisis de evidencia digital.',
-    objective: 'Comprender las capas más profundas del sistema operativo y reconstruir incidentes técnicos a partir de evidencias periciales.',
-    tomos: ['09', '10', '12'],
+    title: 'CÓDIGO, DESARROLLO E INTELIGENCIA ARTIFICIAL',
+    subtitle: 'Algoritmos, ingeniería de software, prompts y sistemas de IA trazables.',
+    objective: 'Descomponer problemas, construir software probado y diseñar sistemas de IA con límites y evaluación explícitos.',
+    tomos: ['09', '10'],
     accentColor: '#A855F7',
     iconName: 'Binary',
-    recommendedTag: 'ESPECIALIZACIÓN FORENSE',
+    recommendedTag: 'SOFTWARE & IA',
+  },
+  {
+    levelNumber: 7,
+    id: 'nivel-7',
+    title: 'ELECTRÓNICA Y HARDWARE',
+    subtitle: 'Semiconductores, potencia, VRM y metrología instrumental de banco.',
+    objective: 'Aplicar física electrónica y mediciones seguras para analizar rieles, conversiones DC-DC y fallas a nivel componente.',
+    tomos: ['11'],
+    accentColor: '#F97316',
+    iconName: 'Cpu',
+    recommendedTag: 'ELECTRÓNICA APLICADA',
+  },
+  {
+    levelNumber: 8,
+    id: 'nivel-8',
+    title: 'GAME FORGE Y SIMULACIÓN',
+    subtitle: 'Game loop, matemáticas vectoriales, físicas, render y proyecto jugable.',
+    objective: 'Integrar programación y arquitectura de hardware en un motor interactivo determinista con verificación reproducible.',
+    tomos: ['12'],
+    accentColor: '#22D3EE',
+    iconName: 'Gamepad2',
+    recommendedTag: 'CAPSTONE DE MOTOR',
   },
 ];
 
 // =========================================================================
-// 2. FICHAS PEDAGÓGICAS DE LOS 10 TOMOS
+// 2. FICHAS PEDAGÓGICAS DE LOS 12 TOMOS
 // =========================================================================
 export const EVO_TOMES_PEDAGOGY: Record<string, EvoTomePedagogicalProfile> = {
   '01': {
@@ -407,7 +429,7 @@ export const EVO_TOMES_PEDAGOGY: Record<string, EvoTomePedagogicalProfile> = {
     tomoNumber: '09',
     title: 'EVO LABS // PROGRAMACIÓN DESDE CERO',
     levelNumber: 6,
-    levelName: 'NIVEL 6: DESARROLLO, CÓDIGO E INTELIGENCIA ARTIFICIAL',
+    levelName: 'NIVEL 6: CÓDIGO, DESARROLLO E INTELIGENCIA ARTIFICIAL',
     tagline: 'Empezá sin saber programar. Creá tus primeras herramientas.',
     whatYouWillLearn: [
       'Fundamentos de lógica algorítmica, variables y estructuras de control.',
@@ -440,7 +462,7 @@ export const EVO_TOMES_PEDAGOGY: Record<string, EvoTomePedagogicalProfile> = {
     tomoNumber: '10',
     title: 'EVO LABS // PROMPT E IA AVANZADA',
     levelNumber: 6,
-    levelName: 'NIVEL 6: DESARROLLO, CÓDIGO E INTELIGENCIA ARTIFICIAL',
+    levelName: 'NIVEL 6: CÓDIGO, DESARROLLO E INTELIGENCIA ARTIFICIAL',
     tagline: 'Aprendé a dirigir la IA con rigor técnico, contexto y metodología.',
     whatYouWillLearn: [
       'Arquitectura de transformers, tokens y ventana de contexto en LLMs.',
@@ -472,8 +494,8 @@ export const EVO_TOMES_PEDAGOGY: Record<string, EvoTomePedagogicalProfile> = {
     tomoId: 'tomo-11',
     tomoNumber: '11',
     title: 'EVO LABS // ELECTRÓNICA APLICADA A LA INFORMÁTICA',
-    levelNumber: 3,
-    levelName: 'NIVEL 3: DIAGNÓSTICO Y REPARACIÓN',
+    levelNumber: 7,
+    levelName: 'NIVEL 7: ELECTRÓNICA Y HARDWARE',
     tagline: 'Desde la física del electrón hasta el diagnóstico a nivel componente.',
     whatYouWillLearn: [
       'Leyes de Ohm y Kirchhoff aplicadas a rieles de alimentación de 180A.',
@@ -505,8 +527,8 @@ export const EVO_TOMES_PEDAGOGY: Record<string, EvoTomePedagogicalProfile> = {
     tomoId: 'tomo-12',
     tomoNumber: '12',
     title: 'EVO LABS // INGENIERÍA Y CREACIÓN DE VIDEOJUEGOS',
-    levelNumber: 6,
-    levelName: 'NIVEL 6: DESARROLLO, CÓDIGO E INTELIGENCIA ARTIFICIAL',
+    levelNumber: 8,
+    levelName: 'NIVEL 8: GAME FORGE Y SIMULACIÓN',
     tagline: 'EVO Game Forge: De las matemáticas vectoriales al proyecto Mundo Max.',
     whatYouWillLearn: [
       'Arquitectura de game loop desacoplado con timestep fijo para física y variable para render.',
@@ -531,7 +553,7 @@ export const EVO_TOMES_PEDAGOGY: Record<string, EvoTomePedagogicalProfile> = {
       { stage: 'PREPARARSE', description: 'Disponer del canvas gráfico WebGL y perfiles de framerate.' },
       { stage: 'PRACTICAR', description: 'Implementar cálculo vectorial de aceleración, colisión y rebotes.' },
       { stage: 'DIAGNOSTICAR', description: 'Depurar desincronizaciones de delta time y cuellos de botella de draw calls.' },
-      { stage: 'COMPROBAR', description: 'Validar la fluidez a 60 FPS estables con telemetría de frametimes planos.' },
+      { stage: 'COMPROBAR', description: 'Comparar distribuciones y percentiles de frametime bajo iguales condiciones; un promedio de 60 FPS no demuestra pacing estable.' },
     ],
   },
 };
@@ -864,7 +886,7 @@ export interface EvoToolCardDefinition {
   whatItDoes: string;
   whenToUse: string;
   concepts: string[];
-  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core';
+  actionKey: 'boot-lab' | 'hardware' | 'silicon' | 'metrology' | 'software-kernel' | 'telemetry' | 'windows-matrix' | 'operaciones' | 'consola' | 'core' | 'autodetect';
   tomoId?: '01' | '02' | '03' | '04' | '08';
   subParam?: string;
   accentColor: string;
@@ -965,29 +987,30 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
 
   // --- HARDWARE ---
   {
-    id: 'hw-01',
+    id: 'diag-autodetect-pc',
     simpleName: 'CONOCÉ LOS COMPONENTES DE TU PC',
     intentCategory: 'hardware',
     whatItDoes: 'Identifica la topología exacta y pasaporte técnico de tu equipo.',
     whenToUse: 'Para saber qué hardware exacto tenés y cómo están conectados.',
     concepts: ['Pasaporte Hardware', 'Sockets', 'Buses PCIe'],
-    actionKey: 'hardware',
+    actionKey: 'autodetect',
     tomoId: '01',
     accentColor: '#EAB308',
   },
   {
-    id: 'hw-02',
+    id: 'rep-hotswap-bench',
     simpleName: 'PROBAR COMPONENTES',
     intentCategory: 'hardware',
     whatItDoes: 'Intercambia piezas virtualmente en el banco Hot-Swap y mide potencia.',
     whenToUse: 'Al planificar un upgrade o armar una computadora nueva.',
     concepts: ['Zócalo Socket', 'Líneas PCIe', 'Consumo Watts'],
     actionKey: 'hardware',
+    subParam: 'hardware',
     tomoId: '01',
     accentColor: '#F59E0B',
   },
   {
-    id: 'hw-03',
+    id: 'inv-cache-imc-flow',
     simpleName: 'CÓMO TRABAJA EL PROCESADOR',
     intentCategory: 'hardware',
     whatItDoes: 'Visualiza el flujo interno de bytes en cachés L1/L2/L3 e IMC del silicio.',
@@ -998,7 +1021,7 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
     accentColor: '#EAB308',
   },
   {
-    id: 'hw-04',
+    id: 'med-latency-calc',
     simpleName: 'REVISÁ TU MEMORIA RAM',
     intentCategory: 'hardware',
     whatItDoes: 'Audita frecuencias, perfiles XMP/EXPO, canales y latencias de RAM.',
@@ -1010,7 +1033,7 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
     accentColor: '#10B981',
   },
   {
-    id: 'hw-05',
+    id: 'med-sensors-telemetry',
     simpleName: 'VER SENSORES EN TIEMPO REAL',
     intentCategory: 'hardware',
     whatItDoes: 'Monitorea voltajes, frecuencias y temperaturas de diodo en vivo.',
@@ -1021,7 +1044,7 @@ export const EVO_TOOLS_BY_INTENT: EvoToolCardDefinition[] = [
     accentColor: '#06B6D4',
   },
   {
-    id: 'hw-06',
+    id: 'inv-pcb-schematic',
     simpleName: 'EXPLORAR LA MOTHERBOARD',
     intentCategory: 'hardware',
     whatItDoes: 'Esquemático interactivo PCB con capas de energía, VRM y señales.',

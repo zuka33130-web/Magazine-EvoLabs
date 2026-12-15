@@ -3,7 +3,7 @@
 // Principle: "COMPATIBILITY GRAPH: MATRIZ GLOBAL DE INTERCONEXIÓN DEL SILICIO Y ENERGÍA"
 // ============================================================================
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   X,
   ShieldCheck,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { BuildComponentItem, CompatibilityReport } from '../types';
 import { HardwareCompatibilityGraph } from '../services/ingestion/hardwareCompatibilityGraph';
+import { useEvoDialogA11y } from '../../system/useEvoDialogA11y';
 
 interface EvoCompatibilityGraphModalProps {
   isOpen: boolean;
@@ -57,8 +58,6 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
   components,
   compatibility,
 }) => {
-  if (!isOpen) return null;
-
   const { motherboard, cpu, ram, gpu, storage, psu, cooling } = components;
   const caseItem = components.case;
 
@@ -66,6 +65,12 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
   const graphEval = useMemo(() => {
     return HardwareCompatibilityGraph.evaluateGraph(components);
   }, [components]);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isOpen, onClose, dialogRef, closeButtonRef);
+
+  if (!isOpen) return null;
 
   // Build matrix graph edges with official rules and provenance
   const edges: GraphEdge[] = [];
@@ -79,8 +84,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Placa Base (Motherboard)',
       label: 'Socket Mecánico & Buses',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Socket verificado.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Socket UNKNOWN: no hay regla con datos suficientes.',
     });
     if (biosCheck) {
       edges.push({
@@ -102,8 +107,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Placa Base & Controlador de Memoria (IMC)',
       label: 'Generación DDR & Muesca JEDEC',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Generación DDR compatible.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Generación DDR UNKNOWN.',
     });
   }
 
@@ -114,8 +119,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Placa Base',
       label: 'Ranura PCIe x16',
       category: 'PHYSICAL',
-      status: 'COMPATIBLE',
-      detail: 'Interfase PCIe estándar retrocompatible en ancho de banda.',
+      status: motherboard.specifications?.pcieSlots || /PCIe[^•]*x16/i.test(motherboard.specsSummary) ? 'COMPATIBLE' : 'UNKNOWN',
+      detail: motherboard.specifications?.pcieSlots || /PCIe[^•]*x16/i.test(motherboard.specsSummary) ? 'Ranura PCIe x16 declarada; generación/carriles negociados y bifurcación se verifican aparte.' : 'Ranura PCIe x16 física UNKNOWN en la ficha.',
     });
   }
   if (gpu && psu) {
@@ -126,8 +131,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Placa de Video (GPU)',
       label: 'Riel +12V & Conectores PCIe / 12V-2x6',
       category: 'ELECTRICAL',
-      status: psuCap?.status === 'INCOMPATIBLE' ? 'INCOMPATIBLE' : pwrConn?.status === 'WARNING' ? 'WARNING' : 'COMPATIBLE',
-      detail: `${psuCap?.detail || 'Potencia verificada.'} ${pwrConn?.detail || ''}`,
+      status: pwrConn?.status === 'WARNING' || psuCap?.status === 'WARNING' ? 'WARNING' : pwrConn?.status === 'COMPATIBLE' ? 'UNKNOWN' : 'UNKNOWN',
+      detail: `${psuCap?.detail || 'Presupuesto nominal UNKNOWN.'} ${pwrConn?.detail || 'Conectores UNKNOWN.'} Riel +12 V, transitorios y protecciones: UNKNOWN.`,
     });
   }
   if (gpu && caseItem) {
@@ -137,8 +142,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Gabinete (Chasis)',
       label: 'Clearance de Longitud Interna',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Dimensiones compatibles con espacio del chasis.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Clearance UNKNOWN.',
     });
   }
 
@@ -150,8 +155,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Procesador (CPU)',
       label: 'Disipación Térmica (TDP en Watts)',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Capacidad térmica verificada contra TDP.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Desempeño térmico UNKNOWN; rating de catálogo no es medición.',
     });
   }
   if (cooling && caseItem) {
@@ -161,8 +166,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Gabinete (Chasis)',
       label: 'Altura de Disipador / Espacio de Radiador',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Altura libre dentro del panel lateral.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Clearance UNKNOWN.',
     });
   }
 
@@ -174,8 +179,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Gabinete (Chasis)',
       label: 'Factor de Forma & Standoffs (ATX/mATX/ITX)',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Factor de forma compatible.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Soporte de formato UNKNOWN.',
     });
   }
 
@@ -187,8 +192,8 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
       to: 'Placa Base (Motherboard)',
       label: 'Interfaz M.2 NVMe / Puertos SATA',
       category: 'PHYSICAL',
-      status: check?.status || 'COMPATIBLE',
-      detail: check?.detail || 'Ranuras M.2 / SATA compatibles.',
+      status: check?.status || 'UNKNOWN',
+      detail: check?.detail || 'Interfaz/slots UNKNOWN.',
     });
   }
 
@@ -205,7 +210,7 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 font-mono-tech animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Matriz global de compatibilidad" tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 font-mono-tech animate-in fade-in duration-200">
       <div className="relative w-full max-w-4xl bg-[#0b0e14] border border-zinc-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-6 border-b border-zinc-800 bg-[#0e121b] flex items-start justify-between gap-4">
@@ -225,7 +230,9 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
+            aria-label="Cerrar"
             onClick={onClose}
             className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer shrink-0 border border-zinc-800"
           >
@@ -253,9 +260,9 @@ export const EvoCompatibilityGraphModal: React.FC<EvoCompatibilityGraphModalProp
             </div>
 
             <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-1">
-              <span className="text-[10px] text-zinc-500 uppercase block font-mono">POTENCIA / PSU</span>
+              <span className="text-[10px] text-zinc-500 uppercase block font-mono">SUMA NOMINAL / DIFERENCIA PSU</span>
               <span className="font-mono text-sm text-white font-bold">
-                {compatibility.totalPowerDrawW}W / {compatibility.psuMarginW > 0 ? `+${compatibility.psuMarginW}W margen` : `${compatibility.psuMarginW}W margen`}
+                {compatibility.totalPowerDrawW === null ? 'UNKNOWN' : `${compatibility.totalPowerDrawW}W nominal`} / {compatibility.psuMarginW === null ? 'UNKNOWN' : `${compatibility.psuMarginW}W diferencia · NO HEADROOM`}
               </span>
             </div>
 

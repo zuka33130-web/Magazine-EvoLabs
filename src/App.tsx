@@ -6,6 +6,8 @@ import {
   TOMO_01_OUTCOMES,
 } from './data/collections';
 import { Header } from './components/Header';
+import { EvoCommandCenter } from './components/navigation/EvoCommandCenter';
+import { domainCssVariables, domainForView } from './design-system/evoDomains';
 import { MagazineCover } from './components/MagazineCover';
 import { HorizontalCollection } from './components/HorizontalCollection';
 import { EditorialIndex } from './components/EditorialIndex';
@@ -23,7 +25,8 @@ import { ChapterItem, EvoNarrativeProfile, EvoLabZone, UserHardwarePassport, Tom
 import { EvoWorldMap } from './components/world/EvoWorldMap';
 import { PublicShell, PublicNavigationTarget } from './components/public/PublicShell';
 import { EvoPaymentSuccessView } from './components/commerce/EvoPaymentSuccessView';
-import { executeToolById, executeTomoById } from './utils/evoToolRouter';
+import { executeToolById, executeTomoById, resolveCanonicalToolId } from './utils/evoToolRouter';
+import { EvoLatencyCalculator } from './components/tools/EvoLatencyCalculator';
 import { EVO_MASTER_TOOLS_CATALOG } from './data/evoToolsData';
 import { EvoIntroExperience } from './components/world/EvoIntroExperience';
 import { EvoArchiveEntrance } from './components/world/EvoArchiveEntrance';
@@ -44,10 +47,21 @@ const EvoMasterLabSuite = React.lazy(() => import('./components/world/labs/EvoMa
 const EvoWindowsMatrixLab = React.lazy(() => import('./components/world/labs/windowsMatrix/EvoWindowsMatrixLab').then(m => ({ default: m.EvoWindowsMatrixLab })));
 const EvoWindowsXRayLab = React.lazy(() => import('./components/world/labs/windowsMatrix/EvoWindowsXRayLab').then(m => ({ default: m.EvoWindowsXRayLab })));
 const EvoLabCore = React.lazy(() => import('./components/evoLabCore/EvoLabCore').then(m => ({ default: m.EvoLabCore })));
+const EvoEducationExperience = React.lazy(() => import('./components/education/EvoEducationExperience').then(m => ({ default: m.EvoEducationExperience })));
 const EvoBsodRepairView = React.lazy(() => import('./components/tools/EvoBsodRepairView').then(m => ({ default: m.EvoBsodRepairView })));
 const EvoWindowsErrorAnalyzerView = React.lazy(() => import('./components/tools/EvoWindowsErrorAnalyzerView').then(m => ({ default: m.EvoWindowsErrorAnalyzerView })));
+const EvoFrametimeAnalyzer = React.lazy(() => import('./components/tools/EvoFrametimeAnalyzer').then(m => ({ default: m.EvoFrametimeAnalyzer })));
 const EvoBottleneckSimulatorView = React.lazy(() => import('./components/tools/EvoBottleneckSimulatorView').then(m => ({ default: m.EvoBottleneckSimulatorView })));
 import { MachineAdapter } from './components/evoLabCore/services/machineAdapter';
+import { hasAgentPhysicalIdentity } from './evoLab/physicalIdentity';
+import {
+  EVO_HARDWARE_PASSPORT_UPDATED_EVENT,
+  HardwarePassportUpdateDetail,
+  loadPhysicalHardwarePassport,
+  loadPreferredHardwarePassport,
+  migrateLegacyHardwareRecords,
+  sanitizeHardwarePassport,
+} from './services/hardwareRecordStorage';
 import { ForensicBenchTarget } from './components/common/EvoTomoDossierModal';
 import { EvoHardwareDiscoveryModal } from './components/evoLabCore/components/EvoHardwareDiscoveryModal';
 import { CatalogCoverageDashboard } from './components/evoLabCore/components/CatalogCoverageDashboard';
@@ -63,11 +77,12 @@ import { EvoAuthModal } from './components/auth/EvoAuthModal';
 import { useEvoAccess, EvoAccessProvider } from './auth/EvoAccessContext';
 import { EvoDataProvider } from './evoDataCore';
 import { EvoContentGate } from './components/common/EvoContentGate';
+import { EvoOperatingContextBar } from './components/common/EvoOperatingContextBar';
+import { EvoDigitalTwinViewerModal } from './components/common/EvoDigitalTwinViewerModal';
 import {
   TutorEvoProvider,
   useTutorEvo,
 } from './components/tutor/TutorEvoContext';
-import { TutorEvoFloatingButton } from './components/tutor/TutorEvoFloatingButton';
 import { TutorEvoDrawer } from './components/tutor/TutorEvoDrawer';
 import { TutorOnboardingModal } from './components/tutor/TutorOnboardingModal';
 import {
@@ -80,7 +95,6 @@ import {
   isChapter07Complete,
   areAllTomo01ChaptersComplete,
   isTomo01ExamPassed,
-  isTomo01Complete,
 } from './utils/tomo01Progress';
 
 // Safe LocalStorage Helper for sandboxed iframe compatibility
@@ -113,178 +127,6 @@ const safeStorage = {
   },
 };
 
-// Explicit Tool Target Map mapping all 34 tools to exact app state destinations
-const TOOL_TARGET_MAP: Record<string, (actions: {
-  setCurrentView: (view: any) => void;
-  setCampusSection: (sec: any) => void;
-  setActiveLabPanel: (panel: any) => void;
-  setActiveLabMission: (mission: any) => void;
-  setLabCorePhase: (phase: any) => void;
-  setMatrixInitialScenario: (scenario: any) => void;
-  setShowDiscoveryModal: (val: boolean) => void;
-  setShowCoverageDashboard: (val: boolean) => void;
-  setShowIntegrityModal: (val: boolean) => void;
-}) => void> = {
-  'diag-boot-seq': ({ setCurrentView }) => {
-    setCurrentView('boot-lab');
-  },
-  'diag-bsod-decoder': ({ setCurrentView }) => {
-    setCurrentView('bsod-repair-view');
-  },
-  'diag-incident-events': ({ setCurrentView, setMatrixInitialScenario }) => {
-    setMatrixInitialScenario('services');
-    setCurrentView('windows-matrix-lab');
-  },
-  'diag-bottleneck-calc': ({ setCurrentView, setLabCorePhase, setActiveLabMission }) => {
-    setLabCorePhase('SELECT_PC');
-    setActiveLabMission('BOTTLENECK');
-    setCurrentView('lab-core');
-  },
-  'diag-autodetect-pc': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_autodetect'));
-    }, 150);
-  },
-  'diag-telemetry-integrity': ({ setShowIntegrityModal }) => {
-    setShowIntegrityModal(true);
-  },
-  'diag-atx-power-bench': ({ setCurrentView, setLabCorePhase, setActiveLabMission }) => {
-    setLabCorePhase('SELECT_PC');
-    setActiveLabMission('REPAIR');
-    setCurrentView('lab-core');
-  },
-  'diag-case-resolver': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_case_resolver'));
-    }, 150);
-  },
-  'med-latency-calc': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('hardware');
-    setCurrentView('hotswap-lab');
-  },
-  'med-frametime-analyzer': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('telemetry');
-    setCurrentView('hotswap-lab');
-  },
-  'med-sensors-telemetry': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('telemetry');
-    setCurrentView('hotswap-lab');
-  },
-  'med-dpc-latency': ({ setCurrentView, setMatrixInitialScenario }) => {
-    setMatrixInitialScenario('services');
-    setCurrentView('windows-matrix-lab');
-  },
-  'med-stress-stability': ({ setCurrentView, setLabCorePhase, setActiveLabMission }) => {
-    setLabCorePhase('SELECT_PC');
-    setActiveLabMission('TEST');
-    setCurrentView('lab-core');
-  },
-  'med-thermal-history': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('telemetry');
-    setCurrentView('hotswap-lab');
-  },
-  'inv-pcb-schematic': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('hardware');
-    setCurrentView('hotswap-lab');
-  },
-  'inv-xray-kernel': ({ setCurrentView, setMatrixInitialScenario }) => {
-    setMatrixInitialScenario('xray');
-    setCurrentView('windows-xray-lab');
-  },
-  'inv-cache-imc-flow': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('hardware');
-    setCurrentView('hotswap-lab');
-  },
-  'inv-digital-twin': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_digital_twin'));
-    }, 150);
-  },
-  'inv-workstations-sectors': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('all');
-    setCurrentView('hotswap-lab');
-  },
-  'inv-coverage-matrix': ({ setShowCoverageDashboard }) => {
-    setShowCoverageDashboard(true);
-  },
-  'rep-windows-repair': ({ setCurrentView, setMatrixInitialScenario }) => {
-    setMatrixInitialScenario('repair');
-    setCurrentView('windows-matrix-lab');
-  },
-  'rep-windows-install': ({ setCurrentView, setMatrixInitialScenario }) => {
-    setMatrixInitialScenario('install');
-    setCurrentView('windows-matrix-lab');
-  },
-  'rep-hotswap-bench': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('sandbox');
-    setCurrentView('hotswap-lab');
-  },
-  'rep-core-repair-view': ({ setCurrentView, setLabCorePhase, setActiveLabMission }) => {
-    setLabCorePhase('SELECT_PC');
-    setActiveLabMission('REPAIR');
-    setCurrentView('lab-core');
-  },
-  'opt-nt-services': ({ setCurrentView, setMatrixInitialScenario }) => {
-    setMatrixInitialScenario('services');
-    setCurrentView('windows-matrix-lab');
-  },
-  'opt-core-optimization': ({ setCurrentView, setLabCorePhase, setActiveLabMission }) => {
-    setLabCorePhase('SELECT_PC');
-    setActiveLabMission('OPTIMIZE');
-    setCurrentView('lab-core');
-  },
-  'opt-ab-comparison': ({ setCurrentView, setActiveLabPanel }) => {
-    setActiveLabPanel('sandbox');
-    setCurrentView('hotswap-lab');
-  },
-  'opt-upgrade-simulator': ({ setCurrentView, setLabCorePhase, setActiveLabMission }) => {
-    setLabCorePhase('SELECT_PC');
-    setActiveLabMission('UPGRADE');
-    setCurrentView('lab-core');
-  },
-  'opt-build-architect': ({ setCurrentView, setLabCorePhase }) => {
-    setLabCorePhase('BUILD_PC');
-    setCurrentView('lab-core');
-  },
-  'doc-forensic-dossier': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_forensic_report'));
-    }, 150);
-  },
-  'doc-evidence-passport': ({ setShowDiscoveryModal }) => {
-    setShowDiscoveryModal(true);
-  },
-  'doc-technical-dossier': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_forensic_report'));
-    }, 150);
-  },
-  'doc-content-factory': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_content_factory'));
-    }, 150);
-  },
-  'doc-transfer-challenge': ({ setCurrentView, setCampusSection }) => {
-    setCurrentView('world-map');
-    setCampusSection('diagnosticar');
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('evo_open_transfer_challenge'));
-    }, 150);
-  },
-};
-
 import {
   getTomeNumberFromTarget,
   resolveTomeViewOrDossier,
@@ -293,6 +135,28 @@ import {
 
 export { getTomeNumberFromTarget, resolveTomeViewOrDossier };
 export type { ResolvedTomeTarget };
+
+function operationalSurfaceForRoute(currentView: string, activeLabPanel?: string, scenario?: string): string | null {
+  if (currentView === 'learning') return 'education-workspace';
+  if (currentView === 'world-map') return 'campus';
+  if (currentView === 'boot-lab') return 'boot-lab';
+  if (currentView === 'lab-core') return 'lab-core';
+  if (currentView === 'windows-matrix-lab') return scenario === 'services' ? 'windows-services' : 'windows-matrix';
+  if (currentView === 'windows-xray-lab') return scenario === 'services' ? 'windows-services' : 'windows-xray';
+  if (currentView === 'hotswap-lab') {
+    return activeLabPanel === 'telemetry' || activeLabPanel === 'gaming' ? 'hotswap-telemetry'
+      : activeLabPanel === 'sandbox' ? 'hotswap-sandbox'
+      : activeLabPanel === 'software' ? 'hotswap-software' : 'hotswap-hardware';
+  }
+  if (/^chapter-0[1-7]$/.test(currentView)) return 'chapter-workstations';
+  if (/^tomo-(05|06|07|09|10)$/.test(currentView)) return `framework-${currentView.slice(-2)}`;
+  if (currentView === 'tomo-03') return 'tomo03-workbench';
+  if (['bsod-repair-view', 'windows-error-analyzer-view', 'bottleneck-simulator-view'].includes(currentView)) return 'windows-matrix';
+  return null;
+}
+
+import { useOptionalEvoLearning } from './education/EvoLearningContext';
+const TOMO01_JOURNEY_LAST_ACTIVITY_ID = 'transition:tomo-02';
 
 function AppContent({
   initialPendingTarget,
@@ -307,6 +171,8 @@ function AppContent({
 }) {
   const { updateLocation, saveCurrentLocationHistory } = useTutorEvo();
   const { canAccess, openUpgradeModal, isFreeUser } = useEvoAccess();
+  const learning = useOptionalEvoLearning();
+  const isEditorialPrintMode = (() => { const q = new URLSearchParams(window.location.search); return q.get('print') === 'true' || q.get('pdf') === 'true' || q.get('mode') === 'magazine'; })();
 
   useEffect(() => {
     if (initialPendingTarget) {
@@ -381,7 +247,7 @@ function AppContent({
           if (ms) setActiveLabMission(ms);
         }
       } else if (initialPendingTarget.type === 'TOOL') {
-        const toolId = (initialPendingTarget as any).toolId;
+        const toolId = resolveCanonicalToolId((initialPendingTarget as any).toolId) || '';
         const freeTools = ['med-latency-calc', 'diag-autodetect-pc', 'diag-bottleneck-calc', 'diag-bsod-decoder'];
         if (isFreeUser && !freeTools.includes(toolId)) {
           openUpgradeModal('Herramienta Técnica Premium');
@@ -399,11 +265,18 @@ function AppContent({
             setShowCoverageDashboard,
             setShowIntegrityModal,
             openDossierModal: (tId) => setDossierModalTomoId(tId),
+            openDigitalTwin,
+            openLatencyCalculator,
+            openFrametimeAnalyzer: () => setCurrentView('frametime-analyzer-view'),
           });
         }
       } else if (initialPendingTarget.type === 'APP_SECTION') {
-        setCurrentView('world-map');
-        setCampusSection((initialPendingTarget as any).section);
+        if (initialPendingTarget.section === 'magazine') {
+          setCurrentView('magazine');
+        } else {
+          setCurrentView('world-map');
+          setCampusSection(initialPendingTarget.section as typeof campusSection);
+        }
       } else if (initialPendingTarget.type === 'APP_HOME') {
         setCurrentView('world-map');
         setCampusSection('campus');
@@ -426,6 +299,7 @@ function AppContent({
     | 'tomo-12'
     | 'boot-lab'
     | 'world-map'
+    | 'learning'
     | 'archivo'
     | 'cover'
     | 'index'
@@ -445,8 +319,10 @@ function AppContent({
     | 'bsod-repair-view'
     | 'windows-error-analyzer-view'
     | 'bottleneck-simulator-view'
+    | 'frametime-analyzer-view'
   >(() => {
     if (initialPendingTarget) {
+      if (initialPendingTarget.type === 'APP_SECTION' && initialPendingTarget.section === 'magazine') return 'magazine';
       if (initialPendingTarget.type === 'TOME') {
         const tomoNum = getTomeNumberFromTarget(initialPendingTarget);
         if (tomoNum) {
@@ -467,6 +343,7 @@ function AppContent({
       const url = new URL(window.location.href);
       const vol = url.searchParams.get('volume');
       const viewParam = url.searchParams.get('view');
+      if (viewParam === 'learning' || viewParam === 'education') return 'learning';
       if (viewParam === 'hotswap') return 'hotswap-lab';
       if (viewParam === 'matrix') return 'windows-matrix-lab';
       if (viewParam === 'xray' || viewParam === 'windows-xray' || viewParam === 'windows-xray-lab') return 'windows-xray-lab';
@@ -486,6 +363,10 @@ function AppContent({
       if (viewParam === 'index') return 'index';
       if (viewParam === 'world' || viewParam === 'map') return 'world-map';
       if (viewParam === 'chapter-01') return 'chapter-01';
+      if (viewParam === 'bsod' || viewParam === 'bsod-repair-view') return 'bsod-repair-view';
+      if (viewParam === 'windows-errors' || viewParam === 'windows-error-analyzer-view') return 'windows-error-analyzer-view';
+      if (viewParam === 'bottleneck' || viewParam === 'bottleneck-simulator-view') return 'bottleneck-simulator-view';
+      if (viewParam === 'frametime-analyzer-view' || viewParam === 'frametimes') return 'frametime-analyzer-view';
       if (
         url.searchParams.get('print') === 'true' ||
         url.searchParams.get('mode') === 'magazine' ||
@@ -510,7 +391,9 @@ function AppContent({
     return 'world-map';
   });
 
+  const [isCommandCenterOpen, setIsCommandCenterOpen] = useState(false);
   const [initialPracticeLabId, setInitialPracticeLabId] = useState<string | undefined>(undefined);
+  const [editorialChapterTarget, setEditorialChapterTarget] = useState<{ tomeId: string; chapterId: string } | null>(null);
 
   // Sub-panel & Lab states
   const [activeZoneId, setActiveZoneId] = useState<string | undefined>(undefined);
@@ -523,6 +406,18 @@ function AppContent({
   const [showDiscoveryModal, setShowDiscoveryModal] = useState<boolean>(false);
   const [showCoverageDashboard, setShowCoverageDashboard] = useState<boolean>(false);
   const [showIntegrityModal, setShowIntegrityModal] = useState<boolean>(false);
+  const [showDigitalTwinModal, setShowDigitalTwinModal] = useState<boolean>(false);
+  const [showRoutedLatencyCalculator, setShowRoutedLatencyCalculator] = useState<boolean>(false);
+  const openLatencyCalculator = useCallback(() => setShowRoutedLatencyCalculator(true), []);
+  const openDigitalTwin = useCallback(() => setShowDigitalTwinModal(true), []);
+  useEffect(() => {
+    window.addEventListener('evo_open_digital_twin', openDigitalTwin);
+    window.addEventListener('evo_open_latency_calc', openLatencyCalculator);
+    return () => {
+      window.removeEventListener('evo_open_digital_twin', openDigitalTwin);
+      window.removeEventListener('evo_open_latency_calc', openLatencyCalculator);
+    };
+  }, [openDigitalTwin, openLatencyCalculator]);
   const [isScanningIntegrity, setIsScanningIntegrity] = useState<boolean>(false);
   const [liveScanResult, setLiveScanResult] = useState<LiveScanIntegrityResult | null>(null);
   const [showCaseHistoryModal, setShowCaseHistoryModal] = useState<boolean>(false);
@@ -625,11 +520,15 @@ function AppContent({
 
   const isAtHome = currentView === 'world-map' && campusSection === 'campus' && !hasWorldMapSubView;
   const showBackButton = !isAtHome;
+  const operationalSurfaceId = operationalSurfaceForRoute(currentView, activeLabPanel, matrixInitialScenario);
 
   const handleGlobalBack = () => {
+    if (showDigitalTwinModal) { setShowDigitalTwinModal(false); return; }
+    if (showRoutedLatencyCalculator) { setShowRoutedLatencyCalculator(false); return; }
+    setEditorialChapterTarget(null);
     setActiveZoneId(undefined);
     // 1. If in world-map and a sub-view/modal is open, close that first
-    if (currentView === 'world-map' && subViewBackHandlerRef.current) {
+    if (subViewBackHandlerRef.current) {
       const handled = subViewBackHandlerRef.current();
       if (handled) return;
     }
@@ -731,33 +630,31 @@ function AppContent({
     return null;
   });
   const [userPassport, setUserPassport] = useState<UserHardwarePassport | null>(() => {
+    migrateLegacyHardwareRecords();
     try {
       const active = MachineAdapter.loadExistingMachine();
-      if (active && active.isDetected) {
-        return MachineAdapter.toHardwarePassport(active);
+      if (hasAgentPhysicalIdentity(active)) {
+        const physical = sanitizeHardwarePassport(MachineAdapter.toHardwarePassport(active), 'PHYSICAL_AGENT');
+        if (physical) return physical;
       }
-      const raw = localStorage.getItem('evo_c01_specs');
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+      return loadPreferredHardwarePassport();
+    } catch { return loadPreferredHardwarePassport(); }
   });
 
   useEffect(() => {
-    const handleHardwareUpdated = (e: Event) => {
-      const customEvent = e as CustomEvent;
-      if (customEvent.detail) {
-        try {
-          const passport = MachineAdapter.toHardwarePassport(customEvent.detail);
-          setUserPassport(passport);
-          localStorage.setItem('evo_c01_specs', JSON.stringify(passport));
-        } catch {}
-      }
+    const handlePassportUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<HardwarePassportUpdateDetail>).detail;
+      if (!detail?.passport) return;
+      setUserPassport(current => {
+        if (detail.origin === 'USER_RECORD') {
+          const imported = sanitizeHardwarePassport(detail.passport, 'USER_RECORD');
+          return loadPhysicalHardwarePassport() ?? imported;
+        }
+        return sanitizeHardwarePassport(detail.passport, 'PHYSICAL_AGENT') ?? loadPreferredHardwarePassport();
+      });
     };
-    window.addEventListener('evo_hardware_updated', handleHardwareUpdated);
-    return () => {
-      window.removeEventListener('evo_hardware_updated', handleHardwareUpdated);
-    };
+    window.addEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, handlePassportUpdated);
+    return () => window.removeEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, handlePassportUpdated);
   }, []);
 
   // Load saved profile & handle URL query parameters for direct PDF printing / magazine mode
@@ -838,23 +735,73 @@ function AppContent({
   // Sync Tutor Location with currentView
   useEffect(() => {
     switch (currentView) {
-      case 'world-map':
-        updateLocation({
-          academySection: 'MUNDO EVO',
-          tomoNumber: undefined,
-          tomoTitle: 'EVO LABS',
-          chapterTitle: undefined,
-          activityTitle: 'Mapa Principal',
-          activityType: 'mundo',
-          whatIs: 'Centro principal de navegación y exploración de EVO LABS.',
-          whatFor: 'Permite visualizar todos los 12 Tomos, acceder al recorrido guiado y retomar tu progreso.',
-          currentAction: 'Seleccioná un Tomo de la colección o hacé clic en "Continuar mi recorrido".',
-          whatToLookFor: 'Observá los 12 tomos organizados correlativamente con sus badges de estado.',
-          whyItMatters: 'Comprender el mapa global de EVO LABS te ayuda a trazar tu plan de estudio sin perderte.',
-          nextStep: 'Ingresá al Tomo 01 (Conocé tu PC) para aprender la base del silicio y componentes.',
-        });
-        saveCurrentLocationHistory('world-map', undefined, 'Mundo EVO');
+      case 'world-map': {
+        const campusCopy = {
+          campus: {
+            academySection: 'CAMPUS EVO', activityTitle: 'Centro de operaciones', activityType: 'mundo' as const,
+            whatIs: 'Tu centro de tareas para conectar teoría, banco, instrumental y evidencias.',
+            whatFor: 'Elegir qué querés aprender o comprobar sin perder la máquina activa ni tu progreso.',
+            currentAction: 'Elegí una de las cuatro intenciones o usá “Iniciar misión” para continuar el Tomo 01.',
+            whatToLookFor: 'El contexto operativo distingue CONTEXTO FÍSICO de ESCENARIO SIMULADO y declara la semilla activa.',
+            whyItMatters: 'Una misma pregunta técnica necesita teoría, práctica y evidencia con alcance explícito.',
+            nextStep: 'Comenzá o retomá el capítulo indicado en Tu primera misión.',
+          },
+          escuela: {
+            academySection: 'TOMOS EVO LABS', activityTitle: 'Biblioteca técnica', activityType: 'lectura' as const,
+            whatIs: 'La colección de 12 tomos y el acceso al ciclo curricular integrado.',
+            whatFor: 'Estudiar una disciplina por capas y enlazar cada tema con su práctica.',
+            currentAction: 'Abrí la ficha de un tomo o entrá al ciclo integrado de EVO Education.',
+            whatToLookFor: 'Nivel, capítulos, laboratorio asociado y disponibilidad real de cada experiencia.',
+            whyItMatters: 'Comprender el modelo antes de intervenir evita diagnósticos por prueba y error.',
+            nextStep: 'Elegí un capítulo y avanzá por Entender, Profundizar y Practicar.',
+          },
+          laboratorios: {
+            academySection: 'LABORATORIOS', activityTitle: 'Catálogo de estaciones', activityType: 'laboratorio' as const,
+            whatIs: 'Bancos guiados, simuladores y casos organizados por tomo y propósito.',
+            whatFor: 'Contrastar una hipótesis en un entorno controlado y guardar evidencia reproducible.',
+            currentAction: 'Filtrá las estaciones y abrí una marcada como DISPONIBLE.',
+            whatToLookFor: 'Objetivo, variable controlada, origen SIMULATED y evidencia esperada.',
+            whyItMatters: 'Una simulación sirve para aprender causalidad, pero no reemplaza sensores físicos.',
+            nextStep: 'Seguí Misión → Sistema → Baseline → Hipótesis → Experimento → Medición.',
+          },
+          diagnosticar: {
+            academySection: 'ANALIZAR MI PC', activityTitle: 'Diagnóstico con procedencia', activityType: 'diagnostico' as const,
+            whatIs: 'El espacio para registrar inventario, observar fuentes disponibles y generar informes.',
+            whatFor: 'Trabajar sobre tu equipo sin rellenar datos faltantes ni confundir reporte con medición.',
+            currentAction: 'Conectá EVO Local Agent o importá un reporte PowerShell como USER_RECORD.',
+            whatToLookFor: 'SYSTEM_REPORTED, PHYSICAL_AGENT, BROWSER_REPORTED, USER_RECORD y UNKNOWN.',
+            whyItMatters: 'La procedencia determina qué conclusiones son válidas y cuáles todavía no.',
+            nextStep: 'Detectá tu equipo y revisá qué campos quedaron UNKNOWN antes de diagnosticar.',
+          },
+          herramientas: {
+            academySection: 'HERRAMIENTAS EVO', activityTitle: 'Instrumental técnico', activityType: 'practica' as const,
+            whatIs: 'Utilidades de cálculo, inspección, diagnóstico guiado y documentación.',
+            whatFor: 'Responder una pregunta concreta con entradas y alcance declarados.',
+            currentAction: 'Buscá por tarea o síntoma y abrí la ficha de la herramienta adecuada.',
+            whatToLookFor: 'Qué hace, qué no hace, procedencia y tipo de salida.',
+            whyItMatters: 'El instrumento correcto evita convertir una estimación en una falsa certeza.',
+            nextStep: 'Revisá entradas y límites antes de ejecutar la herramienta.',
+          },
+          progreso: {
+            academySection: 'MI EVO', activityTitle: 'Progreso y evidencias', activityType: 'comprobacion' as const,
+            whatIs: 'Tu historial local de capítulos, exámenes, prácticas y competencias.',
+            whatFor: 'Distinguir estudio declarado, comprensión comprobada, simulación y validación física.',
+            currentAction: 'Revisá tu próxima mejor acción y las evidencias ya registradas.',
+            whatToLookFor: 'Qué competencias tienen evidencia suficiente y cuáles todavía no.',
+            whyItMatters: 'El avance útil se demuestra con artefactos, no solo con porcentajes.',
+            nextStep: 'Ejecutá la próxima acción sugerida o abrí tu expediente técnico.',
+          },
+        };
+        const sectionKey = campusSection === 'biblioteca' ? 'escuela' : campusSection === 'mievo' ? 'progreso' : campusSection;
+        const copy = campusCopy[sectionKey as keyof typeof campusCopy] || {
+          ...campusCopy.campus,
+          academySection: campusSection === 'planes' ? 'PLANES EVO' : campusSection === 'como-usar' ? 'CÓMO USAR EVO' : 'CAMPUS EVO',
+          currentAction: campusSection === 'planes' ? 'Compará modalidades y revisá el resumen antes de elegir.' : 'Seguí el recorrido del método y elegí tu primera tarea.',
+        };
+        updateLocation({ tomoNumber: undefined, tomoTitle: 'EVO LABS', chapterTitle: undefined, ...copy });
+        saveCurrentLocationHistory(`world-map:${campusSection}`, undefined, copy.academySection);
         break;
+      }
       case 'cover':
         updateLocation({
           academySection: 'TOMOS EVO LABS',
@@ -919,15 +866,15 @@ function AppContent({
           academySection: 'EXAMEN FINAL INTERACTIVO',
           tomoNumber: '01',
           tomoTitle: 'CONOCÉ TU PC',
-          chapterTitle: 'Examen de Comprobación Pericial',
-          activityTitle: '15 Preguntas Técnicas',
+          chapterTitle: 'Examen clásico · historial no acreditativo V2',
+          activityTitle: '15 preguntas · edición clásica',
           activityType: 'examen',
-          whatIs: 'Examen Final interactivo y reutilizable del Tomo 01.',
-          whatFor: 'Validar tu entendimiento real de hardware, telemetría y diagnósticos con 15 preguntas aleatorias.',
-          currentAction: 'Respondé cada pregunta analizando las premisas y revisá tus respuestas antes de entregar.',
-          whatToLookFor: 'Preguntas de elección simple, múltiple, secuencias, análisis de gráficos y casos de taller.',
-          whyItMatters: 'Alcanzar el 75% o más otorga la distinción EVO "TEORÍA COMPROBADA".',
-          nextStep: 'Revisá la devolución pericial y continuá al Laboratorio de Identidad y Hardware.',
+          whatIs: 'Evaluación histórica del lector clásico, conservada para práctica y consulta.',
+          whatFor: 'Repasar hardware, telemetría y diagnóstico. No reemplaza el examen Academy V2 ni desbloquea Tomo 02.',
+          currentAction: 'Podés practicar aquí; para acreditar Tomo 01 abrí Academy y su gate de examen v2.',
+          whatToLookFor: 'Academy V2 usa 18 de 45 ítems estratificados A–I, seed, replay y corte ≥80% con alcance COMPREHENSION_ONLY.',
+          whyItMatters: 'Separar práctica clásica de acreditación V2 evita presentar un flag o banco retirado como prueba vigente.',
+          nextStep: 'Volvé a EVO Academy · Tomo 01 para continuar el recorrido y sus gates verificables.',
         });
         saveCurrentLocationHistory('tomo01-quiz', '01', 'Examen Final Tomo 01');
         break;
@@ -1024,14 +971,15 @@ function AppContent({
         break;
       case 'lab-core':
         updateLocation({
-          academySection: 'TALLER DE CASOS Y EXPEDIENTES',
-          activityTitle: 'Banco de Diagnóstico Multitomo',
+          academySection: 'EVO LAB CORE',
+          activityTitle: 'Banco Machine First',
           activityType: 'diagnostico',
-          whatIs: 'Taller pericial donde se combinan hardware, sistema y telemetría en casos reales.',
-          whatFor: 'Resolver expedientes complejos de clientes y auditorías de taller.',
-          currentAction: 'Seleccioná un caso abierto, armá la PC de pruebas o diagnosticá la máquina cliente.',
-          whyItMatters: 'Es el entorno pericial donde aplicás todo lo aprendido en los 12 Tomos.',
-          nextStep: 'Completá el expediente y emití el informe pericial.',
+          whatIs: 'Banco de arquitectura y diagnóstico que exige una Machine activa antes de habilitar misiones.',
+          whatFor: 'Armar, comparar y evaluar configuraciones físicas importadas o virtuales declaradas.',
+          currentAction: 'Importá inventario con EVO Local Agent, creá una PC virtual o elegí una Machine guardada.',
+          whatToLookFor: 'Procedencia de cada componente y campos UNKNOWN antes de iniciar una misión.',
+          whyItMatters: 'Sin una máquina definida no hay baseline ni conclusión técnica reproducible.',
+          nextStep: 'Definí la PC, revisá su inventario y elegí una misión del banco.',
         });
         saveCurrentLocationHistory('lab-core', undefined, 'Taller Multitomo');
         break;
@@ -1053,7 +1001,7 @@ function AppContent({
       default:
         break;
     }
-  }, [currentView, updateLocation, saveCurrentLocationHistory]);
+  }, [currentView, campusSection, updateLocation, saveCurrentLocationHistory]);
 
   // Navigation target station for Chapter 02
   const [c02TargetStation, setC02TargetStation] = useState<Chapter02Station | undefined>(undefined);
@@ -1073,56 +1021,15 @@ function AppContent({
   // Refresh chapters function
   const computeChaptersList = (): ChapterItem[] => {
     try {
-      const isC01Done = isChapter01Complete();
-      const isC02Unlocked = localStorage.getItem('evo_c02_unlocked') === 'true' || isC01Done;
-      const isC02Completed = isChapter02Complete();
-      const isC03Completed = isChapter03Complete();
-      const isC03Unlocked = isC02Completed;
-      const isC04Completed = isChapter04Complete();
-      const isC04Unlocked = isC03Completed || localStorage.getItem('evo_c04_unlocked') === 'true';
-      const isC05Completed = isChapter05Complete();
-      const isC05Unlocked = isC04Completed || localStorage.getItem('evo_c05_unlocked') === 'true';
-      const isC06Completed = isChapter06Complete();
-      const isC06Unlocked = isC05Completed || localStorage.getItem('evo_c06_unlocked') === 'true';
-      const isC07Completed = isChapter07Complete();
-      const isC07Unlocked = isC06Completed;
+      // Classic flags are reading history only. They never unlock Academy, exams or Tomo 02.
+      const classicCompletion: Record<string, boolean> = {
+        '01': isChapter01Complete(), '02': isChapter02Complete(), '03': isChapter03Complete(),
+        '04': isChapter04Complete(), '05': isChapter05Complete(), '06': isChapter06Complete(), '07': isChapter07Complete(),
+      };
 
-      return TOMO_01_CHAPTERS.map((c) => {
-        if (c.number === '01') {
-          return { ...c, status: isC01Done ? ('COMPLETADO' as const) : ('DISPONIBLE' as const) };
-        }
-        if (c.number === '02') {
-          if (isC02Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC02Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '03') {
-          if (isC03Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC03Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '04') {
-          if (isC04Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC04Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '05') {
-          if (isC05Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC05Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '06') {
-          if (isC06Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC06Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        if (c.number === '07') {
-          if (isC07Completed) return { ...c, status: 'COMPLETADO' as const };
-          if (isC07Unlocked) return { ...c, status: 'DISPONIBLE' as const };
-          return { ...c, status: 'BLOQUEADO' as const };
-        }
-        return { ...c, status: 'BLOQUEADO' as const };
-      });
+      return TOMO_01_CHAPTERS.map((c) => ({
+        ...c, status: classicCompletion[c.number] ? ('COMPLETADO' as const) : ('DISPONIBLE' as const),
+      }));
     } catch {
       return TOMO_01_CHAPTERS;
     }
@@ -1292,7 +1199,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 01 completado! Se ha generado tu Pasaporte EVO y desbloqueado el Capítulo 02: CÓMO TRABAJAN JUNTOS.'
+      '¡Capítulo 01 completado! Lectura registrada en el historial editorial. El Capítulo 02 está disponible; la acreditación se verifica por separado en Academy.'
     );
   };
 
@@ -1313,7 +1220,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 02 completado! Se ha consolidado tu Mapa de Flujo 001 y desbloqueado el Capítulo 03: CUANDO LOS FPS MIENTEN.'
+      '¡Capítulo 02 completado! Mapa de Flujo conservado como artefacto editorial. El Capítulo 03 está disponible para lectura; no emite dominio Academy.'
     );
   };
 
@@ -1335,7 +1242,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 03 completado! Se ha generado tu Perfil de Fluidez EVO 001 y desbloqueado el Capítulo 04: ENCONTRÁ EL LÍMITE.'
+      '¡Capítulo 03 completado! Perfil de Fluidez conservado como historial. Continuá con el Capítulo 04 o contrastá el criterio en Academy.'
     );
   };
 
@@ -1357,7 +1264,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 04 completado! Se ha consolidado tu Matriz de Limitación EVO 001 y desbloqueado el Capítulo 05.'
+      '¡Capítulo 04 completado! Matriz conservada como artefacto editorial; el Capítulo 05 ya está disponible para lectura.'
     );
   };
 
@@ -1401,7 +1308,7 @@ function AppContent({
     });
 
     setActiveNotice(
-      '¡Capítulo 06 completado! Se ha consolidado tu Expediente de Diagnóstico EVO 001 y desbloqueado el Capítulo 07.'
+      '¡Capítulo 06 completado! Expediente clásico conservado. El Capítulo 07 está disponible como lectura; el cierre formal exige Academy V2.'
     );
   };
 
@@ -1416,17 +1323,26 @@ function AppContent({
     setChaptersList(computeChaptersList());
 
     setActiveNotice(
-      '¡Capítulo 07 completado! Se ha generado tu Informe de Laboratorio EVO 001 y el Dossier del Tomo 01.'
+      '¡Capítulo 07 completado! Se ha generado tu Informe de Laboratorio EVO 001 en el historial clásico. El cierre acreditativo del Tomo 01 se recomputa en Academy V2.'
     );
   };
 
+  const openAcademyGate = (activityId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', 'learning'); url.searchParams.set('tab', 'academy'); url.searchParams.set('activity', activityId);
+    url.searchParams.delete('volume'); url.searchParams.delete('node'); url.searchParams.delete('competency');
+    window.history.pushState({}, '', url); setCurrentView('learning'); window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const handleStartFinalExam = () => {
     if (isFreeUser) {
-      openUpgradeModal('Examen Final y Certificación Oficial // Tomo 01');
+      openUpgradeModal('Examen Integral V2 y constancia local de comprensión // Tomo 01');
       return;
     }
-    setCurrentView('tomo01-quiz');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!learning || learning.tomo01Progress.activities['tomo-01']?.locked) {
+      setActiveNotice('El examen se abre desde Academy después de 18 lecciones completas (estudio + check + aplicación) y 9 bancos paramétricos PASSED.');
+      openAcademyGate('tomo-01'); return;
+    }
+    setCurrentView('tomo01-quiz'); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenCompletionScreen = () => {
@@ -1436,10 +1352,9 @@ function AppContent({
 
   const handleCompleteExam = (score: number, total: number) => {
     setChaptersList(computeChaptersList());
-    const passed = total > 0 ? score / total >= 0.7 : false;
+    const passed = total > 0 ? score / total >= 0.8 : false;
     if (passed) {
       try {
-        localStorage.setItem('evo_tomo01_completed', 'true');
         localStorage.setItem('evo_labs_tomo_theory_verified_tomo-01', 'true');
         localStorage.setItem('evo_theory_verified_01', 'true');
       } catch {
@@ -1447,12 +1362,12 @@ function AppContent({
       }
       setCelebrationData({
         completedNumber: 'TOMO 01',
-        completedTitle: 'CONOCÉ TU PC // CERTIFICACIÓN EVO',
-        unlockedNumber: 'LAB',
-        unlockedTitle: 'BANCO DE SILICIO & TELEMETRÍA (HOT-SWAP LAB)',
+        completedTitle: 'TOMO 01 // COMPRENSIÓN INTEGRAL V2',
+        unlockedNumber: 'ACADEMY',
+        unlockedTitle: 'PASAPORTE V2, CAPSTONE V2 Y COMPETENCIAS (SUJETOS A GATES)',
       });
       setActiveNotice(
-        `¡Prueba Final superada con ${score}/${total} (${Math.round((score / total) * 100)}%)! Tomo 01 acreditado con éxito. Habilitado el entorno práctico de laboratorio.`
+        `Examen integral superado con ${score}/${total} (${Math.round((score / total) * 100)}%) · COMPREHENSION_ONLY. El cierre Academy exige además 18 lecciones completas, 9 bancos experimentales, Pasaporte V2, Capstone V2 y 12 competencias.`
       );
     }
   };
@@ -1475,8 +1390,7 @@ function AppContent({
         return;
       }
       if (volume.id === 'tomo-02') {
-        setCurrentView('tomo-02');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        handleNavigateTomo02();
       } else if (volume.id === 'tomo-03') {
         setCurrentView('tomo-03');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1492,6 +1406,7 @@ function AppContent({
   }, []);
 
   const handleNavigateHome = () => {
+    setEditorialChapterTarget(null);
     setActiveZoneId(undefined);
     setCampusSection('campus');
     setCurrentView('world-map');
@@ -1501,6 +1416,7 @@ function AppContent({
   const handleNavigateCampusSection = (
     section: 'campus' | 'escuela' | 'biblioteca' | 'laboratorios' | 'diagnosticar' | 'progreso' | 'herramientas' | 'como-usar' | 'planes'
   ) => {
+    setEditorialChapterTarget(null);
     if (section === 'planes') {
       if (onNavigateToPlans) {
         onNavigateToPlans();
@@ -1514,31 +1430,40 @@ function AppContent({
   };
 
   const handleNavigateArchive = () => {
+    setEditorialChapterTarget(null);
     setCurrentView('archivo');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigateTomo01 = () => {
+    setEditorialChapterTarget(null);
     setCurrentView('cover');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigateTomo02 = () => {
-    setCurrentView('tomo-02');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setEditorialChapterTarget(null);
+    if (!learning?.tomo01Progress.tomo02Unlocked) {
+      setActiveNotice('Tomo 02 requiere el handoff completo de Tomo 01 Academy V2. Los flags clásicos no lo desbloquean.');
+      openAcademyGate(TOMO01_JOURNEY_LAST_ACTIVITY_ID); return;
+    }
+    setCurrentView('tomo-02'); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigateTomo03 = () => {
+    setEditorialChapterTarget(null);
     setCurrentView('tomo-03');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleNavigateTomo04 = () => {
+    setEditorialChapterTarget(null);
     setCurrentView('tomo-04');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleExploreTomo01 = () => {
+    setEditorialChapterTarget(null);
     setCurrentView('index');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1590,7 +1515,7 @@ function AppContent({
   const completedChaptersCount = chaptersList.filter((c) => c.status === 'COMPLETADO').length;
 
   const dossierSummary: Tome01DossierSummary = {
-    passport: Boolean(localStorage.getItem('evo_c01_specs')),
+    passport: Boolean(loadPreferredHardwarePassport()),
     flowMap: localStorage.getItem('evo_c02_status') === 'completed',
     fluidezProfile: localStorage.getItem('evo_c03_status') === 'completed',
     limitMatrix: localStorage.getItem('evo_c04_status') === 'completed',
@@ -1660,6 +1585,7 @@ function AppContent({
   }
 
   const handleNavigateTomo = (tomo: string | any) => {
+    setEditorialChapterTarget(null);
     const tId = typeof tomo === 'string' ? tomo : (tomo?.tomoNumber || tomo?.id || (typeof tomo === 'object' ? '' : String(tomo || '')));
     executeTomoById(tId, {
       setCurrentView,
@@ -1667,7 +1593,102 @@ function AppContent({
     });
   };
 
+  const handleOpenEducationTomo = (tomoId: string, chapterId?: string) => {
+    const tome = tomoId.replace('tomo-', '').padStart(2, '0');
+    if (tome === '01' && chapterId) {
+      const chapter = chapterId.replace(/\D/g, '').padStart(2, '0');
+      const handlers: Record<string, () => void> = { '01': handleStartChapter01, '02': handleStartChapter02, '03': handleStartChapter03, '04': handleStartChapter04, '05': handleStartChapter05, '06': handleStartChapter06, '07': handleStartChapter07 };
+      (handlers[chapter] || handleStartChapter01)();
+      return;
+    }
+    if (chapterId && /^(?:0[2-9]|1[0-2])$/.test(tome)) {
+      setEditorialChapterTarget({ tomeId: tome, chapterId });
+      setCurrentView(`tomo-${tome}` as typeof currentView);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+    handleNavigateTomo(tome);
+  };
+
+  useEffect(() => {
+    const openCommand = () => setIsCommandCenterOpen(true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); setIsCommandCenterOpen(true);
+      }
+    };
+    window.addEventListener('evo_open_command_center', openCommand);
+    window.addEventListener('keydown', onKeyDown);
+    return () => { window.removeEventListener('evo_open_command_center', openCommand); window.removeEventListener('keydown', onKeyDown); };
+  }, []);
+
+  useEffect(() => {
+    const toolId = new URLSearchParams(window.location.search).get('tool');
+    if (toolId && !initialPendingTarget) handleOpenLearningTool(toolId);
+    // Deep-link intake runs once; subsequent navigation is owned by App history.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const activeDomain = domainForView(currentView, campusSection, activeLabPanel);
+  useEffect(() => {
+    const viewLabel = currentView === 'world-map' ? `Campus · ${campusSection}` : currentView === 'learning' ? 'EVO Education' : activeDomain.label;
+    document.title = `${viewLabel} | EVO LABS`;
+  }, [currentView, campusSection, activeDomain.label]);
+
+  const handleBackFromEditorial = () => {
+    // Desapilar evita dejar el tomo detrás de Educación en el siguiente «Atrás».
+    if (editorialChapterTarget) { handleGlobalBack(); return; }
+    handleNavigateHome();
+  };
+
+  const handleOpenLearningTool = (requestedToolId: string) => {
+    const toolId = resolveCanonicalToolId(requestedToolId) || requestedToolId;
+    if (!canAccess({ type: 'tool', toolId }).allowed) {
+      openUpgradeModal(`Herramienta técnica · ${toolId}`);
+      return;
+    }
+    const opened = executeToolById(toolId, {
+      setCurrentView,
+      setCampusSection,
+      setActiveLabPanel,
+      setActiveLabMission,
+      setLabCorePhase,
+      setMatrixInitialScenario,
+      setShowDiscoveryModal,
+      setShowCoverageDashboard,
+      setShowIntegrityModal,
+      openDigitalTwin,
+      openLatencyCalculator,
+      openFrametimeAnalyzer: () => setCurrentView('frametime-analyzer-view'),
+    });
+    if (!opened) setActiveNotice(`Herramienta no disponible o ID no registrado: ${toolId}`);
+  };
+
+  const handleOpenLearningSurface = (surfaceId: string) => {
+    const framework = /^framework-(\d{2})$/.exec(surfaceId);
+    if (framework) { handleNavigateTomo(framework[1]); return; }
+    if (surfaceId === 'digital-twin') { openDigitalTwin(); return; }
+    if (surfaceId.startsWith('hotswap-')) {
+      const panel = surfaceId === 'hotswap-telemetry' ? 'telemetry' : surfaceId === 'hotswap-software' ? 'software' : surfaceId === 'hotswap-sandbox' ? 'sandbox' : 'hardware';
+      handleNavigateHotSwapLab(panel); return;
+    }
+    if (surfaceId === 'boot-lab') { handleNavigateBootLab(); return; }
+    if (surfaceId === 'windows-services' || surfaceId === 'windows-matrix') { setMatrixInitialScenario(surfaceId === 'windows-services' ? 'services' : undefined); setCurrentView('windows-matrix-lab'); return; }
+    if (surfaceId === 'windows-xray') { setMatrixInitialScenario(undefined); setCurrentView('windows-xray-lab'); return; }
+    if (surfaceId === 'lab-core' || surfaceId === 'tool-builder') { handleNavigateLabCore('SELECT_PC'); return; }
+    if (surfaceId === 'tool-latency') { openLatencyCalculator(); return; }
+    if (surfaceId === 'tomo02-protocols' || surfaceId === 'tomo02-sectors' || surfaceId === 'embedded-sector01') { handleNavigateTomo02(); return; }
+    if (surfaceId === 'tomo03-workbench') { handleNavigateTomo03(); return; }
+    if (surfaceId === 'embedded-electronics') { handleNavigateTomo('11'); return; }
+    if (surfaceId === 'embedded-game') { handleNavigateTomo('12'); return; }
+    if (surfaceId === 'embedded-pcb') { handleNavigateHotSwapLab('hardware'); return; }
+    if (surfaceId === 'embedded-live-bench') { handleNavigateHotSwapLab('telemetry'); return; }
+    if (surfaceId === 'chapter-workstations') { handleStartChapter01(); return; }
+    setInitialPracticeLabId(undefined); setCampusSection(surfaceId === 'observability' || surfaceId === 'tool-autodetect' ? 'diagnosticar' : 'laboratorios'); setCurrentView('world-map');
+  };
+
   const handleNavigateTomo08 = () => {
+    setEditorialChapterTarget(null);
     setCurrentView('tomo-08');
     try { window.scrollTo(0, 0); } catch {}
   };
@@ -1698,7 +1719,9 @@ function AppContent({
   };
 
   return (
-    <div className="min-h-screen bg-[#07090e] evo-global-ambient-bg text-[#f4f4f5] flex flex-col selection:bg-amber-400 selection:text-black">
+    <div data-evo-platform="app" data-evo-domain={activeDomain.id} style={domainCssVariables(activeDomain)} className="evo-app-root min-h-screen bg-[#07090e] evo-global-ambient-bg text-[#f4f4f5] flex flex-col selection:bg-amber-400 selection:text-black">
+      <a href="#evo-main-content" className="evo-skip-link">Saltar al contenido principal</a>
+      <div className="evo-route-announcer" role="status" aria-live="polite" aria-atomic="true">{activeDomain.label}</div>
       {/* Streamlined Clean Header with Upper Navigation Bar */}
       <Header
         currentView={currentView}
@@ -1710,6 +1733,7 @@ function AppContent({
         onNavigateHome={handleNavigateHome}
         onNavigateCampusSection={handleNavigateCampusSection}
         onNavigateArchive={handleNavigateArchive}
+        onNavigateLearning={() => { setCurrentView('learning'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
         onNavigateTomo01={handleNavigateTomo01}
         onNavigateTomo02={handleNavigateTomo02}
         onNavigateTomo03={handleNavigateTomo03}
@@ -1734,10 +1758,19 @@ function AppContent({
         activeProfile={activeProfile}
         onReplayIntro={() => setIsIntroActive(true)}
         onHardwareDetected={(passport) => setUserPassport(passport)}
+        hasHardwarePassport={Boolean(userPassport)}
+        onOpenCommand={() => setIsCommandCenterOpen(true)}
         dossierModalTomoId={dossierModalTomoId}
         onCloseDossierModal={() => setDossierModalTomoId(null)}
         onReturnToPublic={onReturnToPublic}
       />
+
+      {operationalSurfaceId && (
+        <EvoOperatingContextBar
+          surfaceId={operationalSurfaceId}
+          showTelemetry={['world-map', 'lab-core', 'windows-matrix-lab', 'windows-xray-lab', 'hotswap-lab'].includes(currentView)}
+        />
+      )}
 
       {/* Main Body Container */}
       <div className="flex-1 min-h-screen print:min-h-0 flex flex-col relative print:p-0 print:m-0">
@@ -1751,7 +1784,7 @@ function AppContent({
         />
 
         {/* Main View Render Stage */}
-        <main className="flex-1 w-full print:p-0 print:m-0 print:min-h-0">
+        <main id="evo-main-content" tabIndex={-1} className="flex-1 w-full print:p-0 print:m-0 print:min-h-0">
           <React.Suspense fallback={
             <div className="min-h-[70vh] flex flex-col items-center justify-center bg-[#090b11] text-amber-400 font-mono-tech text-xs uppercase tracking-widest gap-3.5">
               <div className="w-8 h-8 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
@@ -1776,9 +1809,12 @@ function AppContent({
                 onReturnHome={handleNavigateHome}
                 onReturnToDemo={handleNavigateTomo01}
               />
+            ) : !learning?.tomo01Progress.tomo02Unlocked && !isEditorialPrintMode ? (
+              <div className="mx-auto max-w-2xl rounded-3xl border border-cyan-400/30 bg-[#0c1018] p-8 text-center" data-testid="tomo02-handoff-gate-denied"><h2 className="font-display text-2xl font-black text-white">Tomo 02 bloqueado hasta completar el handoff</h2><p className="mt-3 text-sm leading-6 text-zinc-300">Academy recomputa 18 lecciones completas, 9 bancos paramétricos, examen, Pasaporte, Capstone V2 y 12 competencias. El historial clásico no reemplaza esas puertas.</p><button type="button" onClick={() => openAcademyGate(TOMO01_JOURNEY_LAST_ACTIVITY_ID)} className="mt-5 rounded-xl bg-cyan-400 px-5 py-3 text-xs font-black text-zinc-950">REVISAR FRONTERA TOMO 01 → 02</button></div>
             ) : (
               <Tomo02MagazineView
-                onBackToApp={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '02' ? editorialChapterTarget.chapterId : undefined}
+                onBackToApp={handleBackFromEditorial}
                 onNavigateTomo={handleNavigateTomo}
                 onOpenLab={() => {
                   setCurrentView('windows-matrix-lab');
@@ -1799,7 +1835,8 @@ function AppContent({
               />
             ) : (
               <Tomo03MagazineView
-                onBackToApp={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '03' ? editorialChapterTarget.chapterId : undefined}
+                onBackToApp={handleBackFromEditorial}
                 onNavigateTomo={handleNavigateTomo}
               />
             )
@@ -1816,7 +1853,8 @@ function AppContent({
               />
             ) : (
               <Tomo04MagazineView
-                onBackToApp={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '04' ? editorialChapterTarget.chapterId : undefined}
+                onBackToApp={handleBackFromEditorial}
                 onNavigateTomo={handleNavigateTomo}
               />
             )
@@ -1833,7 +1871,9 @@ function AppContent({
               />
             ) : (
               <Tomo05MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '05' ? editorialChapterTarget.chapterId : undefined}
+                subViewBackHandlerRef={subViewBackHandlerRef}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -1849,7 +1889,9 @@ function AppContent({
               />
             ) : (
               <Tomo06MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '06' ? editorialChapterTarget.chapterId : undefined}
+                subViewBackHandlerRef={subViewBackHandlerRef}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -1865,7 +1907,9 @@ function AppContent({
               />
             ) : (
               <Tomo07MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '07' ? editorialChapterTarget.chapterId : undefined}
+                subViewBackHandlerRef={subViewBackHandlerRef}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -1881,7 +1925,8 @@ function AppContent({
               />
             ) : (
               <Tomo08MagazineView
-                onBackToApp={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '08' ? editorialChapterTarget.chapterId : undefined}
+                onBackToApp={handleBackFromEditorial}
                 onNavigateTomo={handleNavigateTomo}
                 onOpenLab={handleNavigateBootLab}
               />
@@ -1899,7 +1944,9 @@ function AppContent({
               />
             ) : (
               <Tomo09MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '09' ? editorialChapterTarget.chapterId : undefined}
+                subViewBackHandlerRef={subViewBackHandlerRef}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -1915,7 +1962,9 @@ function AppContent({
               />
             ) : (
               <Tomo10MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '10' ? editorialChapterTarget.chapterId : undefined}
+                subViewBackHandlerRef={subViewBackHandlerRef}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -1931,7 +1980,8 @@ function AppContent({
               />
             ) : (
               <Tomo11MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '11' ? editorialChapterTarget.chapterId : undefined}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -1947,7 +1997,8 @@ function AppContent({
               />
             ) : (
               <Tomo12MagazineView
-                onBack={handleNavigateHome}
+                initialChapterId={editorialChapterTarget?.tomeId === '12' ? editorialChapterTarget.chapterId : undefined}
+                onBack={handleBackFromEditorial}
               />
             )
           )}
@@ -2052,9 +2103,27 @@ function AppContent({
             )
           )}
 
+          {currentView === 'learning' && (
+            <EvoEducationExperience
+              onOpenLab={(labId) => { setInitialPracticeLabId(labId); setCampusSection('laboratorios'); setCurrentView('world-map'); }}
+              onOpenTomo={handleOpenEducationTomo}
+              onOpenSurface={handleOpenLearningSurface}
+              onOpenTool={handleOpenLearningTool}
+        onOpenPracticeLab={labId => { setInitialPracticeLabId(labId); setCampusSection('laboratorios'); setCurrentView('world-map'); }}
+              onWorkspaceAction={(action) => {
+                if (action === 'IMPORT_THIS_PC') { void handleOpenLiveScanAudit(); return; }
+                if (action === 'BUILD') { handleNavigateLabCore('BUILD_PC'); return; }
+                if (['REPAIR', 'TEST', 'BOTTLENECK', 'OPTIMIZE', 'UPGRADE'].includes(action)) handleNavigateLabCore('SELECT_PC', action as 'REPAIR' | 'TEST' | 'BOTTLENECK' | 'OPTIMIZE' | 'UPGRADE');
+              }}
+              onOpenEditorialArchive={handleNavigateArchive}
+            />
+          )}
+
           {currentView === 'world-map' && (
             <EvoWorldMap
               initialIntention={campusSection}
+              onOpenLearning={() => setCurrentView('learning')}
+              onOpenLatencyCalculator={openLatencyCalculator}
               initialPracticeLabId={initialPracticeLabId}
               onPracticeLabConsumed={() => setInitialPracticeLabId(undefined)}
               onNavigateWindowsXRayLab={(scenario) => {
@@ -2082,6 +2151,7 @@ function AppContent({
               activeProfile={activeProfile}
               onChangeProfile={handleChangeProfile}
               onOpenTomo={handleNavigateTomo}
+              onNavigateToolView={(view) => setCurrentView(view as any)}
               onNavigateBootLab={handleNavigateBootLab}
               onNavigateHotSwapLab={handleNavigateHotSwapLab}
               onNavigateWindowsMatrixLab={(scenario) => {
@@ -2115,10 +2185,7 @@ function AppContent({
               dossierSummary={dossierSummary}
               onEnterTome01={handleExploreTomo01}
               onEnterMagazine={() => setCurrentView('magazine')}
-              onEnterTome02={handleNavigateTomo02}
-              onEnterTome03={handleNavigateTomo03}
-              onEnterTome04={handleNavigateTomo04}
-              onEnterTome08={handleNavigateTomo08}
+              onEnterTome={handleNavigateTomo}
               onEnterBootLab={handleNavigateBootLab}
               onBackToMap={handleNavigateHome}
             />
@@ -2275,12 +2342,14 @@ function AppContent({
           {currentView === 'tomo01-quiz' && (
             isFreeUser ? (
               <EvoContentGate
-                title="Examen Final y Certificación Oficial // Tomo 01"
-                subtitle="La rendición del examen cronometrado de 20 preguntas y expedición de certificado oficial requiere Plan Complete o Tomo 01."
+                title="Examen Integral V2 y constancia local de comprensión // Tomo 01"
+                subtitle="La evaluación integral de 18 decisiones con replay y su constancia local COMPREHENSION_ONLY requiere Tomo 01 o Plan Complete."
                 requiredPlan="Tomo 01 o Plan Complete"
                 onReturnHome={handleNavigateHome}
                 onReturnToDemo={handleBackToIndex}
               />
+            ) : !learning || learning.tomo01Progress.activities['tomo-01']?.locked ? (
+              <div className="mx-auto max-w-2xl rounded-3xl border border-amber-400/30 bg-[#0c1018] p-8 text-center" data-testid="magazine-exam-gate-denied"><h2 className="font-display text-2xl font-black text-white">Examen bloqueado por gates Academy</h2><p className="mt-3 text-sm leading-6 text-zinc-300">{learning?.tomo01Progress.activities['tomo-01']?.lockReason || 'Abrí Academy para recomputar tu recorrido.'}</p><button type="button" onClick={() => openAcademyGate('tomo-01')} className="mt-5 rounded-xl bg-amber-400 px-5 py-3 text-xs font-black text-zinc-950">REVISAR GATE EN ACADEMY</button></div>
             ) : (
               <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4">
                 <EvoTomo01FinalExam
@@ -2311,8 +2380,23 @@ function AppContent({
                 onGoToCampusFormation={() => handleNavigateCampusSection('escuela')}
                 onGoToProgress={() => handleNavigateCampusSection('progreso')}
                 onReviewExam={handleStartFinalExam}
+                onGoToAcademy={() => {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('view', 'learning');
+                  url.searchParams.set('tab', 'academy');
+                  ['node', 'competency', 'module', 'activity'].forEach(key => url.searchParams.delete(key));
+                  window.history.pushState({}, '', url);
+                  setCurrentView('learning');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
               />
             </div>
+          )}
+
+          {currentView === 'frametime-analyzer-view' && (
+            <React.Suspense fallback={<div className="p-12 text-center text-zinc-400 font-mono">Cargando analizador de frametimes...</div>}>
+              <EvoFrametimeAnalyzer onBack={handleNavigateHome} />
+            </React.Suspense>
           )}
 
           {currentView === 'bsod-repair-view' && (
@@ -2480,6 +2564,12 @@ function AppContent({
         />
       )}
 
+      {showRoutedLatencyCalculator && <EvoLatencyCalculator isModal onClose={() => setShowRoutedLatencyCalculator(false)} />}
+      <EvoDigitalTwinViewerModal
+        isOpen={showDigitalTwinModal}
+        onClose={() => setShowDigitalTwinModal(false)}
+      />
+
       {/* Subtle Toast / Notification */}
       {activeNotice && (
         <div className="fixed bottom-6 right-6 z-50 max-w-md bg-[#16171d] border border-yellow-400 text-white p-4 rounded-xl shadow-2xl flex items-start gap-3 text-xs font-mono-tech animate-in fade-in duration-200">
@@ -2502,8 +2592,22 @@ function AppContent({
           </button>
         </div>
       )}
+      <EvoCommandCenter
+        open={isCommandCenterOpen}
+        onClose={() => setIsCommandCenterOpen(false)}
+        onNavigateSection={section => handleNavigateCampusSection(section)}
+        onOpenLearning={() => { setCurrentView('learning'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+        onOpenTomo={handleNavigateTomo}
+        onOpenTool={handleOpenLearningTool}
+        onOpenLab={lab => {
+          if (lab === 'boot') handleNavigateBootLab();
+          else if (lab === 'core') handleNavigateLabCore('SELECT_PC');
+          else if (lab === 'hotswap') handleNavigateHotSwapLab('hardware');
+          else if (lab === 'matrix') { setMatrixInitialScenario(undefined); setCurrentView('windows-matrix-lab'); }
+          else { setMatrixInitialScenario(undefined); setCurrentView('windows-xray-lab'); }
+        }}
+      />
       {/* TUTOR EVO: Sistema de Acompañamiento Global */}
-      <TutorEvoFloatingButton />
       <TutorEvoDrawer />
       <TutorOnboardingModal />
     </div>
@@ -2532,7 +2636,7 @@ function getTargetFriendlyLabel(target: PublicNavigationTarget | null): string |
     case 'TOOL':
       return `Herramienta (${target.toolId})`;
     case 'APP_SECTION':
-      return `Sección ${target.section}`;
+      return target.section === 'magazine' ? 'Revista editorial A4 · Tomo 01' : `Sección ${target.section}`;
     case 'APP_HOME':
       return 'Campus EVO LABS';
     default:
@@ -2566,13 +2670,17 @@ export default function App() {
       const vol = url.searchParams.get('volume');
       const viewParam = url.searchParams.get('view');
       const modeParam = url.searchParams.get('mode');
-      if (vol || viewParam || modeParam) return true;
+      const toolParam = url.searchParams.get('tool');
+      if (vol || viewParam || modeParam || toolParam) return true;
     } catch {}
     return false;
   });
 
   const [pendingPublicTarget, setPendingPublicTarget] = useState<PublicNavigationTarget | null>(null);
-  const [publicSection, setPublicSection] = useState<'inicio' | 'catalogo' | 'laboratorios' | 'herramientas' | 'planes'>('inicio');
+  const [publicSection, setPublicSection] = useState<'inicio' | 'catalogo' | 'laboratorios' | 'herramientas' | 'planes'>(() => {
+    const value = new URLSearchParams(window.location.search).get('public');
+    return value && ['catalogo', 'laboratorios', 'herramientas', 'planes'].includes(value) ? value as 'catalogo' | 'laboratorios' | 'herramientas' | 'planes' : 'inicio';
+  });
 
   // Universal Auth Gate check: Verified authenticated users only
   const canEnterPrivateApp = !loading && !!user && emailVerified === true;

@@ -1,9 +1,9 @@
 // ============================================================================
 // EVO LABS DIGITAL COMPUTER LAB — PASO 1 A PASO 7 MACHINE FIRST WORKFLOW
-// Principle: "LA COMPUTADORA ENTRA PRIMERO AL LABORATORIO. NO SE ADIVINA. SE MIDE."
+// Principle: "LA COMPUTADORA ENTRA PRIMERO. INVENTARIO, MEDICIÓN Y SIMULACIÓN NO SE CONFUNDEN."
 // ============================================================================
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Zap,
   Wrench,
@@ -29,12 +29,14 @@ import {
 } from 'lucide-react';
 import { Machine, EpistemicProvenance } from '../types';
 import { BaselineSnapshot, BaselineEngine } from '../services/baselineEngine';
-import { EvoAgentClient } from '../services/evoAgentClient';
+import { EvoDataCore } from '../../../evoDataCore';
+import { MachineAdapter } from '../services/machineAdapter';
 import { EvoLiveMachineBusDiagram } from '../components/EvoLiveMachineBusDiagram';
 
 interface EvoMachineFirstWorkflowProps {
   machine: Machine;
   onImportThisPc: () => void;
+  onMachineImported?: (machine: Machine) => void;
   onBuildOrLoadPc: () => void;
   onCompleteUnknownRequested: () => void;
   onSelectAction: (
@@ -54,14 +56,19 @@ interface EvoMachineFirstWorkflowProps {
 export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = ({
   machine,
   onImportThisPc,
+  onMachineImported,
   onBuildOrLoadPc,
   onCompleteUnknownRequested,
   onSelectAction,
 }) => {
   // Machine Intake State: if false, ONLY the initial intake screen is shown
   const [hasEnteredBench, setHasEnteredBench] = useState<boolean>(() => {
-    return machine.isDetected || machine.source === 'MANUAL_BUILD';
+    return machine.isDetected || machine.source === 'MANUAL_BUILD' || machine.source === 'PROFILE';
   });
+
+  useEffect(() => {
+    if (machine.isDetected || machine.source === 'MANUAL_BUILD' || machine.source === 'PROFILE') setHasEnteredBench(true);
+  }, [machine.id, machine.isDetected, machine.source]);
 
   // Native live detection loading state
   const [isSamplingLiveSensor, setIsSamplingLiveSensor] = useState(false);
@@ -70,13 +77,14 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
   const [isPoweredOn, setIsPoweredOn] = useState<boolean>(false);
   const [baselineSnapshot, setBaselineSnapshot] = useState<BaselineSnapshot | null>(null);
   const [showBusDiagram, setShowBusDiagram] = useState<boolean>(false);
-  const [isRunningBaseline, setIsRunningBaseline] = useState<boolean>(false);
 
   const handleLiveHardwareImport = async () => {
     setIsSamplingLiveSensor(true);
     try {
-      const result = await EvoAgentClient.importThisPc();
-      if (result.success && result.machine) {
+      const snapshot = await EvoDataCore.getHardware({ forceRefresh: true });
+      if (!snapshot.error && snapshot.canonicalMachine) {
+        if (onMachineImported) onMachineImported(snapshot.canonicalMachine);
+        else MachineAdapter.saveActiveMachine(snapshot.canonicalMachine);
         setHasEnteredBench(true);
       } else {
         onImportThisPc();
@@ -88,15 +96,9 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
     }
   };
 
-  const handlePowerOnAndRunBaseline = () => {
-    setIsPoweredOn(true);
-    setIsRunningBaseline(true);
-
-    setTimeout(() => {
-      const snap = BaselineEngine.captureBaseline(machine);
-      setBaselineSnapshot(snap);
-      setIsRunningBaseline(false);
-    }, 600);
+  const handleCaptureInventoryBaseline = () => {
+    setIsPoweredOn(true); // legacy UI flag: enables virtual lab/bus view only
+    setBaselineSnapshot(BaselineEngine.captureBaseline(machine));
   };
 
   const getProvBadge = (prov: EpistemicProvenance) => {
@@ -175,7 +177,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
             </h1>
 
             <p className="text-zinc-300 text-xs sm:text-sm font-sans-editorial leading-relaxed">
-              En EVO LABS la computadora entra primero. No adivinamos componentes: o detectamos la telemetría física de este equipo o construimos manualmente la especificación exacta para someterla a examen pericial.
+              En EVO LABS la computadora entra primero. No adivinamos componentes: o importamos el inventario reportado por un agente autorizado o registramos manualmente la especificación declarada. Los datos bajo carga y la condición física requieren evidencia aparte.
             </p>
           </div>
 
@@ -205,11 +207,11 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   </h3>
                 </div>
                 <p className="text-xs text-zinc-300 font-sans-editorial leading-relaxed">
-                  EVO detecta en vivo todo lo que pueda conocer realmente de este equipo físico: GPU dedicada (WebGL unmasked), hilos concurrentes de CPU, memoria RAM, monitor y sistema operativo.
+                  Solicita un snapshot a DataCore. El inventario CIM/SMBIOS y la RAM sólo provienen de un agente Windows emparejado; las APIs del navegador aportan únicamente campos limitados con procedencia propia.
                 </p>
               </div>
               <div className="pt-6 flex items-center gap-1.5 text-xs font-bold text-emerald-400 group-hover:translate-x-1 transition-transform">
-                <span>{isSamplingLiveSensor ? 'SONDEANDO SILICIO...' : 'DETECTAR & PONER EN LABORATORIO'}</span>
+                <span>{isSamplingLiveSensor ? 'CONSULTANDO DATACORE...' : 'DETECTAR & PONER EN LABORATORIO'}</span>
                 <ArrowRight className="w-4 h-4" />
               </div>
             </button>
@@ -246,7 +248,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
           {/* Quick Bench Reference fallback */}
           <div className="mt-8 pt-6 border-t border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <span className="text-zinc-500 font-sans-editorial">
-              ¿Querés explorar el laboratorio directamente con la estación de silicio calibrada de fábrica?
+              ¿Querés explorar primero con la máquina virtual activa? Sus campos conservan su procedencia declarada y UNKNOWN.
             </span>
             <button
               type="button"
@@ -263,13 +265,13 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
         /* BENCH ACTIVE: SILICON STATE -> BASELINE -> 8 LAB MISSIONS           */
         /* ==================================================================== */
         <>
-          {/* PASO 2 & 3: ESTADO DEL SILICIO EN BANCO */}
+          {/* PASO 2 & 3: REGISTRO DE HARDWARE Y PROCEDENCIA */}
           <div className="rounded-3xl border border-zinc-800 bg-[#0d1017] p-6 space-y-6 shadow-xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-zinc-800">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded text-[10px] font-black bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 uppercase font-mono">
-                    ESTADO DEL SILICIO EN BANCO
+                    REGISTRO DE HARDWARE Y PROCEDENCIA
                   </span>
                   <span className="text-xs text-zinc-400 font-mono">
                     PROCEDENCIA: {machine.overallProvenance}
@@ -325,7 +327,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {machine.cpu.model.split('@')[0]}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  {machine.cpu.cores}c / {machine.cpu.threads}t • {machine.cpu.tdpW}W TDP
+                  {machine.cpu.cores ?? 'UNKNOWN'}c / {machine.cpu.threads ?? 'UNKNOWN'}t • {machine.cpu.tdpW ?? 'UNKNOWN'}W TDP
                 </div>
               </div>
 
@@ -338,10 +340,10 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {getProvBadge(machine.ram.provenance)}
                 </div>
                 <div className="font-bold text-white text-xs">
-                  {machine.ram.sizeGb} GB {machine.ram.type !== 'UNKNOWN' ? machine.ram.type : ''}
+                  {machine.ram.sizeGb ?? 'UNKNOWN'} GB {machine.ram.type !== 'UNKNOWN' ? machine.ram.type : ''}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  {machine.ram.configuredSpeedMts} MT/s
+                  {machine.ram.configuredSpeedMts ?? 'UNKNOWN'} MT/s
                 </div>
               </div>
 
@@ -357,7 +359,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {machine.gpu.model}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  {machine.gpu.vramGb} GB VRAM • {machine.gpu.powerW}W
+                  {machine.gpu.vramGb ?? 'UNKNOWN'} GB VRAM • {machine.gpu.powerW ?? 'UNKNOWN'}W
                 </div>
               </div>
 
@@ -370,7 +372,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {getProvBadge(machine.storage.provenance)}
                 </div>
                 <div className="font-bold text-white text-xs truncate">
-                  {machine.storage.capacityGb} GB
+                  {machine.storage.capacityGb ?? 'UNKNOWN'} GB
                 </div>
                 <div className="text-[10px] text-zinc-400 truncate">
                   {machine.storage.type}
@@ -402,10 +404,10 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {getProvBadge(machine.psu.provenance)}
                 </div>
                 <div className="font-bold text-white text-xs">
-                  {machine.psu.wattageW}W
+                  {machine.psu.wattageW ?? 'UNKNOWN'}W
                 </div>
                 <div className="text-[10px] text-zinc-400 truncate">
-                  {machine.psu.rating || '80+ Certified'}
+                  {machine.psu.rating && machine.psu.rating !== 'UNKNOWN' ? machine.psu.rating : 'Certificación UNKNOWN'}
                 </div>
               </div>
 
@@ -421,7 +423,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                   {machine.cooling.type}
                 </div>
                 <div className="text-[10px] text-zinc-400">
-                  Cap: {machine.cooling.tdpCapacityW}W
+                  Cap: {machine.cooling.tdpCapacityW ?? 'UNKNOWN'}W
                 </div>
               </div>
             </div>
@@ -443,13 +445,13 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xs font-black tracking-wider uppercase font-mono">
-                  BASELINE OBLIGATORIO DE BANCO
+                  BASELINE INICIAL DE INVENTARIO
                 </span>
                 <h2 className="font-display font-black text-xl sm:text-2xl text-white uppercase tracking-tight">
-                  ENCENDER EN LABORATORIO & CAPTURA DE BASELINE
+                  CAPTURA DE INVENTARIO · NO ENCIENDE HARDWARE
                 </h2>
                 <p className="text-zinc-400 text-xs font-sans-editorial leading-relaxed max-w-2xl">
-                  Regla fundamental de EVO: <strong>Nunca se diagnostica, prueba u optimiza a ciegas</strong>. Antes de abrir cualquier investigación, EVO recopila un Baseline Snapshot del estado de silicio, memoria y holgura eléctrica.
+                  Regla fundamental de EVO: <strong>Nunca se diagnostica, prueba u optimiza a ciegas</strong>. Antes de investigar, EVO reúne los datos disponibles y sus procedencias. No enciende la PC, no mide en banco y no calcula holgura eléctrica: PSU/temperaturas/rendimiento sin instrumento quedan UNKNOWN.
                 </p>
               </div>
 
@@ -457,17 +459,16 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                 {!baselineSnapshot ? (
                   <button
                     type="button"
-                    onClick={handlePowerOnAndRunBaseline}
-                    disabled={isRunningBaseline}
+                    onClick={handleCaptureInventoryBaseline}
                     className="px-6 py-3.5 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-black font-black text-sm uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50"
                   >
                     <Zap className="w-5 h-5 fill-current" />
-                    <span>{isRunningBaseline ? 'MIDIENDO EN BANCO...' : 'ENCENDER EN LABORATORIO'}</span>
+                    <span>'CAPTURAR BASELINE DE INVENTARIO'</span>
                   </button>
                 ) : (
                   <div className="px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center gap-2 font-mono">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>BASELINE REGISTRADA</span>
+                    <span>INVENTARIO BASE REGISTRADO</span>
                   </div>
                 )}
               </div>
@@ -479,18 +480,18 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                 <div className="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] text-zinc-500 uppercase block font-mono">
-                      DICTAMEN GENERAL DE SILICIO
+                      ALCANCE DEL INVENTARIO BASE
                     </span>
                     <p className="text-xs sm:text-sm text-zinc-200 font-sans-editorial">
                       {baselineSnapshot.summaryEs}
                     </p>
                   </div>
-                  <span className={`px-3 py-1 rounded-xl text-xs font-black ${
-                    baselineSnapshot.overallHealthStatus === 'READY'
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
-                  }`}>
-                    {baselineSnapshot.overallHealthStatus}
+                  <span className="px-3 py-1 rounded-xl text-xs font-black bg-amber-500/10 text-amber-300 border border-amber-500/30" title={`Estado interno de cobertura: ${baselineSnapshot.overallHealthStatus}. No es un diagnóstico de salud.`}>
+                    {baselineSnapshot.overallHealthStatus === 'READY'
+                      ? 'INVENTARIO BASE · SALUD NO EVALUADA'
+                      : baselineSnapshot.overallHealthStatus === 'ATTENTION'
+                      ? 'HIPÓTESIS PENDIENTE DE ENSAYO'
+                      : 'DATOS INCOMPLETOS · INVESTIGAR'}
                   </span>
                 </div>
 
@@ -520,13 +521,13 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
             <div className="space-y-4 pt-2 animate-in fade-in duration-300">
               <div className="text-center max-w-2xl mx-auto space-y-2">
                 <span className="text-xs font-bold text-amber-400 tracking-widest uppercase font-mono">
-                  ELECCIÓN DE MISIÓN PERICIAL
+                  ELECCIÓN DE INVESTIGACIÓN
                 </span>
                 <h2 className="font-display font-black text-2xl sm:text-3xl text-white uppercase tracking-tight">
                   ¿QUÉ QUERÉS INVESTIGAR CON ESTA PC?
                 </h2>
                 <p className="text-zinc-400 text-xs sm:text-sm font-sans-editorial">
-                  La máquina ya está identificada y encendida con telemetría pericial. Seleccioná el área de trabajo en el laboratorio:
+                  Inventario base registrado; no implica encendido físico, telemetría bajo carga ni certificación de salud. Seleccioná el área de investigación:
                 </p>
               </div>
 
@@ -611,7 +612,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                       4. ENSAYO // BENCHMARKS
                     </h3>
                     <p className="text-xs text-zinc-400 font-sans-editorial">
-                      Simulá rendimiento en juegos competitivos 1080p, AAA 1440p o render 4K con evidencia pericial.
+                      Prepará protocolos y criterios de ensayo para juegos o render; los resultados reales requieren instrumentación y registros BEFORE/AFTER.
                     </p>
                   </div>
                   <div className="pt-4 flex items-center justify-between text-xs font-bold text-cyan-400">
@@ -633,7 +634,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                       5. OPTIMIZACIÓN REAL
                     </h3>
                     <p className="text-xs text-zinc-400 font-sans-editorial">
-                      Auditoría de latencia DPC, XMP/EXPO apagado, perfiles energéticos y limpieza sin scripts riesgosos.
+                      Protocolos reversibles para latencia DPC, perfiles de memoria y energía. No aplica cambios ni presupone que XMP/EXPO esté apagado.
                     </p>
                   </div>
                   <div className="pt-4 flex items-center justify-between text-xs font-bold text-emerald-400">
@@ -655,7 +656,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                       6. CAMINO DE UPGRADE
                     </h3>
                     <p className="text-xs text-zinc-400 font-sans-editorial">
-                      Qué conviene actualizar primero para maximizar FPS por peso invertido en esta plataforma concreta.
+                      Compará candidatos de actualización y los datos que faltan verificar; sin prometer FPS ni retorno económico no medidos.
                     </p>
                   </div>
                   <div className="pt-4 flex items-center justify-between text-xs font-bold text-blue-400">
@@ -674,14 +675,14 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                       <FileText className="w-6 h-6" />
                     </div>
                     <h3 className="font-display font-black text-base text-white group-hover:text-zinc-200 uppercase">
-                      7. EXPEDIENTE PERICIAL
+                      7. EXPEDIENTE TÉCNICO
                     </h3>
                     <p className="text-xs text-zinc-400 font-sans-editorial">
-                      Generá el informe técnico firmado para el cliente, taller o archivo pericial con procedencia de datos.
+                      Generá un borrador técnico editable con procedencia, UNKNOWN y revisión humana obligatoria antes de entregarlo.
                     </p>
                   </div>
                   <div className="pt-4 flex items-center justify-between text-xs font-bold text-zinc-400 group-hover:text-white">
-                    <span>EMITIR DICTAMEN</span>
+                    <span>ABRIR EXPEDIENTE</span>
                     <ArrowRight className="w-4 h-4" />
                   </div>
                 </div>
@@ -716,7 +717,7 @@ export const EvoMachineFirstWorkflow: React.FC<EvoMachineFirstWorkflowProps> = (
                 Laboratorio en espera de ignición
               </h3>
               <p className="text-xs text-zinc-500 font-sans-editorial max-w-md mx-auto">
-                Presioná <strong>ENCENDER EN LABORATORIO</strong> arriba para capturar el baseline pericial y desbloquear las 8 misiones de diagnóstico, reparación, benchmarks y taller.
+                Presioná <strong>CAPTURAR BASELINE DE INVENTARIO</strong> para registrar el punto de partida y desbloquear las 8 misiones de diagnóstico, reparación, benchmarks y taller.
               </p>
             </div>
           )}

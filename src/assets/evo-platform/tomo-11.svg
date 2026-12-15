@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1050" role="img" aria-label="Placa electrónica de potencia, componentes y señal de osciloscopio">
+<defs>
+ <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#070b08"/><stop offset=".55" stop-color="#10190b"/><stop offset="1" stop-color="#050806"/></linearGradient>
+ <linearGradient id="board" x2="1" y2="1"><stop stop-color="#183225"/><stop offset="1" stop-color="#091710"/></linearGradient>
+ <linearGradient id="cap" x2="1"><stop stop-color="#121922"/><stop offset=".45" stop-color="#4b5963"/><stop offset=".6" stop-color="#161e25"/><stop offset="1" stop-color="#080d11"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#a3e635" stop-opacity=".23"/><stop offset="1" stop-color="#a3e635" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#d9f99d" stroke-opacity=".055"/></pattern>
+ <filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="840" height="1050" fill="url(#bg)"/><rect width="840" height="1050" fill="url(#grid)"/><ellipse cx="420" cy="530" rx="390" ry="400" fill="url(#halo)"/>
+<g transform="translate(65 215)">
+ <path d="M30 140 465 0l250 365-445 165L0 310Z" fill="url(#board)" stroke="#5c8b49" stroke-width="3"/>
+ <path d="m0 310 270 240v24L0 334Zm270 220 445-165v24L270 574Z" fill="#07100b" stroke="#36552b" stroke-width="2"/>
+ <g fill="none" stroke="#c6a746" stroke-width="3" opacity=".75"><path d="M80 210 225 160l85 118 150-52 90 128M130 320l125-44 105 150 180-64M340 85l60 84 135-44M195 405l-60-85"/></g>
+ <g fill="#d8be64"><circle cx="80" cy="210" r="8"/><circle cx="225" cy="160" r="8"/><circle cx="460" cy="226" r="8"/><circle cx="550" cy="354" r="8"/><circle cx="130" cy="320" r="8"/><circle cx="360" cy="426" r="8"/><circle cx="535" cy="125" r="8"/></g>
+ <g transform="translate(280 175)"><path d="M0 40 110 5l82 72-115 42Z" fill="#111820" stroke="#a3e635" stroke-width="2"/><path d="m0 40 77 79v28L0 68Zm77 79 115-42v28L77 147Z" fill="#080d12" stroke="#54733d" stroke-width="2"/><path d="m38 50 70-23 45 38-73 26Z" fill="#202b35" stroke="#d9f99d" stroke-opacity=".6"/></g>
+ <g transform="translate(125 180)"><ellipse cx="42" cy="18" rx="38" ry="17" fill="#74828c"/><path d="M4 18v108c0 24 76 24 76 0V18" fill="url(#cap)" stroke="#71808b"/><ellipse cx="42" cy="126" rx="38" ry="17" fill="#121a20"/><path d="M42 4v28M29 18h26" stroke="#202830" stroke-width="3"/></g>
+ <g transform="translate(485 240)"><ellipse cx="42" cy="18" rx="38" ry="17" fill="#74828c"/><path d="M4 18v108c0 24 76 24 76 0V18" fill="url(#cap)" stroke="#71808b"/><ellipse cx="42" cy="126" rx="38" ry="17" fill="#121a20"/><path d="M42 4v28M29 18h26" stroke="#202830" stroke-width="3"/></g>
+ <g fill="#202a30" stroke="#a9b4ac" stroke-width="2"><path d="m160 365 46-16 32 28-48 18Z"/><path d="m420 365 46-16 32 28-48 18Z"/><path d="m250 105 38-13 26 23-40 15Z"/></g>
+</g>
+<path d="M90 845h115l24-46 32 92 38-152 38 106h72l24-38 26 38h185" fill="none" stroke="#a3e635" stroke-width="4" stroke-linejoin="round" filter="url(#glow)"/>
+<path d="M90 915h660" stroke="#a3e635" stroke-opacity=".2"/><path d="M90 915h190" stroke="#ffc82e" stroke-width="3"/>
+</svg>

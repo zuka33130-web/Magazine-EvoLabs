@@ -32,16 +32,19 @@ import { EvoTechnicalCaseTemplate } from '../../authoring/templates/EvoTechnical
 interface EvoContentFactoryModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenEvidenceWorkspace?: () => void;
 }
 
 export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
   isOpen,
   onClose,
+  onOpenEvidenceWorkspace,
 }) => {
   const [registry, setRegistry] = useState(() => EvoContentFactory.getRegistry());
   const [validationReport, setValidationReport] = useState<ValidationReport>(() =>
     EvoContentFactory.validateAll()
   );
+  const templateExamples = EvoContentFactory.getTemplateExamples();
   const [activeTab, setActiveTab] = useState<
     'VALIDACION' | 'TOMOS' | 'LABS' | 'CASOS' | 'SKILLS' | 'PREVIEW'
   >('VALIDACION');
@@ -51,6 +54,7 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
 
   const handleRunValidation = () => {
     const report = EvoContentFactory.validateAll();
+    setRegistry(EvoContentFactory.getRegistry());
     setValidationReport(report);
   };
 
@@ -79,7 +83,7 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="EVO Content Factory">
       <div className="relative w-full max-w-6xl bg-[#080b11] border border-cyan-500/40 rounded-2xl shadow-2xl text-zinc-100 overflow-hidden my-4">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between px-6 py-4 bg-gradient-to-r from-cyan-950/40 via-zinc-900 to-zinc-950 border-b border-zinc-800 gap-3">
@@ -90,7 +94,7 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  FASE 07 // AUTHORING SYSTEM & LAB FACTORY
+                  AUTHORING // PROYECCIÓN CANÓNICA CURRICULUM V1
                 </span>
                 <span className="text-xs font-mono text-zinc-400">
                   {validationReport.stats.tomosCount} Tomos • {validationReport.stats.skillsCount} Skills
@@ -227,7 +231,7 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-zinc-300 font-sans">
-                    Verificación de campos requeridos, ausencia de IDs duplicados, enlaces rotos, formato semver y resolución de dependencias.
+                    Valida la proyección de los 12 tomos: referencias, DAG, bancos externos, sincronización de entidades y soporte de procedencia. Las 15 unidades de extensiones posteriores permanecen en el mapa de especializaciones.
                   </p>
                 </div>
 
@@ -269,6 +273,10 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
                 </div>
               </div>
 
+              <div className="rounded-xl border border-cyan-500/20 bg-cyan-950/10 p-3 text-[11px] leading-relaxed text-cyan-100/80">
+                <strong className="font-mono text-cyan-300">ALCANCE EPISTÉMICO:</strong> este registro describe contenido y artefactos esperados; no contiene logros del estudiante. Las evaluaciones se ejecutan en AssessmentEngine y las prácticas persisten LearningEvidence sólo tras su adaptador. Los ejemplos de la pestaña Preview son ficticios y no acreditativos.
+              </div>
+
               {/* Error list if any */}
               {validationReport.errors.length > 0 && (
                 <div className="space-y-2">
@@ -303,7 +311,7 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
                   <p className="text-zinc-300 font-sans">{tomo.description}</p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-2 border-t border-zinc-800 text-zinc-400">
-                    <div>Horas Estimadas: <strong className="text-white">{tomo.estimatedHours}h</strong></div>
+                    <div>Horas Estimadas: <strong className="text-white">{tomo.estimatedHours === null ? 'Sin estimación completa' : `${tomo.estimatedHours}h`}</strong></div>
                     <div>Prerrequisitos: <strong className="text-white">{tomo.prerequisiteTomoIds.join(', ') || 'Ninguno'}</strong></div>
                   </div>
                 </div>
@@ -340,6 +348,11 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
           {/* TAB 4: CASOS */}
           {activeTab === 'CASOS' && (
             <div className="space-y-4">
+              {registry.cases.length === 0 && (
+                <div className="rounded-xl border border-dashed border-zinc-700 bg-zinc-950/60 p-6 text-center text-xs text-zinc-400">
+                  Los casos ejecutables del currículo se proyectan como prácticas diagnósticas en su superficie canónica. El caso ficticio de plantilla está aislado en <strong className="text-rose-300">Preview</strong> y no se contabiliza como contenido canónico.
+                </div>
+              )}
               {registry.cases.map((cs) => (
                 <div key={cs.id} className="p-5 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-3 font-mono text-xs">
                   <div className="flex items-start justify-between gap-3">
@@ -416,17 +429,21 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
                 </button>
               </div>
 
+              <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-3 text-xs text-amber-100">
+                <strong className="font-mono text-amber-300">VISTA PREVIA NO ACREDITATIVA:</strong> estos tres fixtures son ficticios y están aislados del registro canónico. Simular pasos o revelar datos del guion no mide hardware, no guarda evidencia y no certifica competencias.
+              </div>
+
               <div className="p-4 rounded-2xl bg-black/50 border border-zinc-800">
-                {previewMode === 'EDITORIAL' && registry.chapters[0] && (
-                  <EvoEditorialChapterTemplate chapter={registry.chapters[0]} />
+                {previewMode === 'EDITORIAL' && (
+                  <EvoEditorialChapterTemplate chapter={templateExamples.chapter} onOpenEvidenceWorkspace={onOpenEvidenceWorkspace} />
                 )}
 
-                {previewMode === 'LAB' && registry.labs[0] && (
-                  <EvoInteractiveLabTemplate lab={registry.labs[0]} />
+                {previewMode === 'LAB' && (
+                  <EvoInteractiveLabTemplate lab={templateExamples.lab} onOpenEvidenceWorkspace={onOpenEvidenceWorkspace} />
                 )}
 
-                {previewMode === 'CASE' && registry.cases[0] && (
-                  <EvoTechnicalCaseTemplate caseObj={registry.cases[0]} />
+                {previewMode === 'CASE' && (
+                  <EvoTechnicalCaseTemplate caseObj={templateExamples.caseStudy} onOpenEvidenceWorkspace={onOpenEvidenceWorkspace} />
                 )}
               </div>
             </div>
@@ -436,7 +453,7 @@ export const EvoContentFactoryModal: React.FC<EvoContentFactoryModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-4 bg-[#06080d] border-t border-zinc-800 flex items-center justify-between text-xs font-mono text-zinc-500">
           <span>
-            EVO AUTHORING SPEC // CONTENT-DRIVEN ARCHITECTURE // ZERO HARDCODED RIGIDITY
+            EVO AUTHORING SPEC v2 // CANONICAL PROJECTION // RUNTIME EVIDENCE SEPARATED
           </span>
 
           <button

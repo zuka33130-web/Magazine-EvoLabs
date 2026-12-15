@@ -9,13 +9,13 @@ export const EvoWorldAmbientLayer: React.FC = () => {
       <div className="absolute inset-0 bg-radial from-transparent via-[#09090b]/40 to-[#09090b]" />
 
       {/* Industrial Floor Markings & Perimeter Axes */}
-      <div className="absolute top-4 left-6 font-mono-tech text-[10px] text-zinc-600 flex items-center gap-2">
+      <div className="evo-world-ambient__axis-left absolute top-4 left-6 font-mono-tech text-[10px] text-zinc-600 flex items-center gap-2">
         <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
-        <span>PLANTA GENERAL // INSTALACIONES EVO LABS [V1.0]</span>
+        <span>CAMPUS VIRTUAL // MAPA ESQUEMÁTICO EVO LABS</span>
       </div>
 
-      <div className="absolute top-4 right-6 font-mono-tech text-[10px] text-zinc-600">
-        LAT: -34.6037 // LON: -58.3816 // ESTADO: ACTIVO
+      <div className="evo-world-ambient__axis-right absolute top-4 right-6 font-mono-tech text-[10px] text-zinc-600">
+        ENTORNO DIGITAL // SIN GEOLOCALIZACIÓN
       </div>
 
       {/* Perimeter Fans & Intake Vents */}

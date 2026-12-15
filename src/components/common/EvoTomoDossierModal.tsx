@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   BookOpen,
@@ -31,6 +31,7 @@ import { EvoPerformanceMetrologyLab } from '../labs/tomo07/EvoPerformanceMetrolo
 import { EvoCodeEngineeringLab } from '../labs/tomo09/EvoCodeEngineeringLab.tsx';
 import { EvoAiSystemsLab } from '../labs/tomo10/EvoAiSystemsLab';
 import { useEvoAccess } from '../../auth/EvoAccessContext';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 
 export interface ForensicBenchTarget {
   tomoId: string;
@@ -1138,6 +1139,10 @@ export const EvoTomoDossierModal: React.FC<EvoTomoDossierModalProps> = ({
   const [isTomoLabOpen, setIsTomoLabOpen] = useState<boolean>(false);
   const [isExamOpen, setIsExamOpen] = useState<boolean>(false);
   const { canAccess, openUpgradeModal, isFreeUser } = useEvoAccess();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogOpen = Boolean(isOpen && tomoId && !isExamOpen && !isBootLabOpen && !isTomoLabOpen);
+  useEvoDialogA11y(dialogOpen, onClose, dialogRef, closeButtonRef);
 
   // Reset to 'ficha' whenever the modal opens or tomoId changes
   useEffect(() => {
@@ -1291,7 +1296,7 @@ export const EvoTomoDossierModal: React.FC<EvoTomoDossierModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 lg:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Ficha pedagógica ${tomoId}`} tabIndex={-1} className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 lg:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none">
       <div
         className="w-full max-w-5xl rounded-2xl border shadow-2xl overflow-hidden font-mono-tech relative flex flex-col max-h-[94vh] transition-all"
         style={{
@@ -1372,7 +1377,9 @@ export const EvoTomoDossierModal: React.FC<EvoTomoDossierModalProps> = ({
             </div>
 
             <button
+              ref={closeButtonRef}
               type="button"
+              aria-label="Cerrar ficha pedagógica"
               onClick={onClose}
               className="p-1.5 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer transition-colors"
               title="Cerrar ventana"

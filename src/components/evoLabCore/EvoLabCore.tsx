@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Machine, EvoCase } from './types';
 import { MachineAdapter } from './services/machineAdapter';
+import { EVO_PHYSICAL_MACHINE_UPDATED_EVENT } from '../../services/hardwareRecordStorage';
 import { EvoCaseRepository } from './services/caseRepository';
 import { HardwareComponent, HardwareCatalogProvider } from './services/hardwareCatalog';
 import { EvoHardwareDiscoveryModal } from './components/EvoHardwareDiscoveryModal';
@@ -43,6 +44,7 @@ import { EvoLabCoreBottleneckView } from './views/EvoLabCoreBottleneckView';
 import { EvoLabCoreOptimizationView } from './views/EvoLabCoreOptimizationView';
 import { EvoLabCoreUpgradeView } from './views/EvoLabCoreUpgradeView';
 import { useLabAestheticMode } from '../../utils/labAestheticMode';
+import { useOptionalEvoOperating } from '../../evoLab/EvoOperatingContext';
 
 interface EvoLabCoreProps {
   onNavigateToTomo?: (tomoId: '01' | '02' | '03' | '04') => void;
@@ -73,6 +75,9 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
   initialMission,
 }) => {
   const { isElite } = useLabAestheticMode();
+  const operating = useOptionalEvoOperating();
+  const hasOperatingContext = Boolean(operating);
+  const importDetectedToWorkspace = operating?.importDetectedMachine;
 
   // Phase state: strictly starts at SELECT_PC ("¿QUÉ PC QUERÉS EVALUAR?") unless specified
   const [corePhase, setCorePhase] = useState<CorePhase>(initialPhase || 'SELECT_PC');
@@ -87,7 +92,11 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
   }, [initialMission]);
 
   // Active Machine Entity
-  const [activeMachine, setActiveMachine] = useState<Machine>(() => MachineAdapter.createBlankMachine());
+  const [activeMachine, setActiveMachine] = useState<Machine>(() => operating?.activeMachine || MachineAdapter.createBlankMachine());
+
+  useEffect(() => {
+    if (operating) setActiveMachine(operating.activeMachine);
+  }, [operating?.activeMachine]);
 
   // Lab Bench Baseline State
   const [baselineSnapshot, setBaselineSnapshot] = useState<BaselineSnapshot | null>(null);
@@ -125,7 +134,8 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
 
   const handleApplyIntegrityMachine = () => {
     if (liveScanResult && liveScanResult.machine) {
-      handleUpdateMachine(liveScanResult.machine);
+      if (liveScanResult.machine.isDetected) handleImportDetected(liveScanResult.machine);
+      else handleUpdateMachine(liveScanResult.machine);
       setShowIntegrityModal(false);
       setCorePhase('BUILD_PC');
     }
@@ -135,21 +145,23 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
     // Listen to global hardware detected events and centralized EvoDataCore updates
     const handleHardwareUpdated = () => {
       const refreshed = MachineAdapter.loadExistingMachine();
-      setActiveMachine(refreshed);
+      if (!refreshed.isDetected) return;
+      if (importDetectedToWorkspace) importDetectedToWorkspace(refreshed);
+      else setActiveMachine(refreshed);
     };
 
     const unsubscribeDataCore = EvoDataCore.subscribe('EVO_HARDWARE_UPDATED', (hwSnap) => {
-      if (hwSnap.canonicalMachine && hwSnap.agentConnected) {
+      if (!hasOperatingContext && hwSnap.canonicalMachine && hwSnap.agentConnected) {
         setActiveMachine((prev) => (prev.isDetected || !prev.cpu.model || prev.cpu.model === 'UNKNOWN' ? hwSnap.canonicalMachine! : prev));
       }
     });
 
-    window.addEventListener('evo_hardware_updated', handleHardwareUpdated);
+    window.addEventListener(EVO_PHYSICAL_MACHINE_UPDATED_EVENT, handleHardwareUpdated);
     return () => {
-      window.removeEventListener('evo_hardware_updated', handleHardwareUpdated);
+      window.removeEventListener(EVO_PHYSICAL_MACHINE_UPDATED_EVENT, handleHardwareUpdated);
       unsubscribeDataCore();
     };
-  }, []);
+  }, [hasOperatingContext, importDetectedToWorkspace]);
 
   const handleOpenCaseHistory = () => {
     setCaseHistory(EvoCaseRepository.getAllCases());
@@ -157,23 +169,43 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
   };
 
   const handleUpdateMachine = (updated: Machine) => {
-    setActiveMachine(updated);
-    EvoCaseRepository.setActiveMachine(updated);
-
-    // Save in multiple saved machines list
-    try {
-      const raw = localStorage.getItem('evo_lab_core_saved_machines_v1');
-      const list: Machine[] = raw ? JSON.parse(raw) : [];
-      const idx = list.findIndex((m) => m.id === updated.id);
-      if (idx >= 0) {
-        list[idx] = updated;
-      } else {
-        list.unshift(updated);
-      }
-      localStorage.setItem('evo_lab_core_saved_machines_v1', JSON.stringify(list));
-    } catch (err) {
-      console.warn('Failed to save to machine list:', err);
+    if (operating) {
+      const saved = operating.saveMachineDraft(updated);
+      setActiveMachine(saved.draft);
+      return;
     }
+    setActiveMachine(updated);
+    // Guarded: only PHYSICAL detected inventory may use the legacy active key.
+    EvoCaseRepository.setActiveMachine(updated);
+  };
+
+  const handleImportDetected = (detected: Machine) => {
+    if (operating) {
+      const record = operating.importDetectedMachine(detected);
+      setActiveMachine(record.draft);
+      MachineAdapter.saveActiveMachine(record.draft);
+    } else {
+      handleUpdateMachine(detected);
+    }
+  };
+
+  const handleSelectWorkspaceMachine = (selected: Machine) => {
+    if (operating) {
+      const existing = operating.machines.find(record => record.ref.machineId === selected.id);
+      if (existing) {
+        operating.selectMachine(selected.id);
+        setActiveMachine(existing.draft);
+      } else if (selected.isDetected) {
+        handleImportDetected(selected);
+      } else {
+        // Legacy virtual not yet indexed: create a new isolated workspace identity.
+        const fresh = operating.createVirtualMachine(selected.alias || 'PC virtual importada');
+        const saved = operating.saveMachineDraft({ ...selected, id: fresh.ref.machineId, isDetected: false });
+        setActiveMachine(saved.draft);
+      }
+      return;
+    }
+    handleUpdateMachine(selected);
   };
 
   // Run Baseline Snapshot on bench ignition
@@ -182,7 +214,8 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
     setTimeout(() => {
       const snap = BaselineEngine.captureBaseline(activeMachine);
       const latestDataCoreSnap = EvoDataCore.getMonitorState().latestSnapshot;
-      if (activeMachine.isDetected && latestDataCoreSnap) {
+      const mayBridgeRealTelemetry = operating ? operating.mode === 'REAL' : activeMachine.isDetected;
+      if (mayBridgeRealTelemetry && latestDataCoreSnap) {
         const bridged = captureBaselineFromDataCore(latestDataCoreSnap);
         if (bridged.liveReadings.length > 0) {
           snap.readings = [...snap.readings, ...bridged.liveReadings];
@@ -194,18 +227,18 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
   };
 
   return (
-    <div className="w-full min-h-screen bg-[#07090e] text-[#f4f4f6] font-mono-tech select-none pb-24">
+    <div className="evo-core-root w-full min-h-[60vh] bg-[#07090e] text-[#f4f4f6] font-mono-tech pb-24">
       {/* Top Studio Control Bar */}
       <div
-        className="w-full border-b border-zinc-800/80 sticky top-18 z-40"
+        className="evo-core-topbar w-full border-b border-zinc-800/80 sticky top-[66px] z-40"
         style={{
           background: 'rgba(11, 14, 20, 0.94)',
           backdropFilter: 'blur(16px)',
         }}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="evo-core-topbar__inner max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Logo & Facility Title */}
-          <div className="flex items-center gap-3">
+          <div className="evo-core-brand flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400/20 to-cyan-400/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.25)] shrink-0">
               <Cpu className="w-5 h-5" />
             </div>
@@ -219,13 +252,13 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400 font-sans-editorial">
-                Laboratorio pericial de arquitectura, diagnóstico, telemetría y pruebas de carga.
+                Arquitectura, diagnóstico, telemetría y pruebas con procedencia.
               </p>
             </div>
           </div>
 
           {/* Right Action Bar */}
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="evo-core-actions flex items-center gap-2 shrink-0 flex-wrap">
 
             {/* PERMANENT "CAMBIAR PC" BUTTON */}
             {corePhase !== 'SELECT_PC' && (
@@ -269,7 +302,7 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
               title="Comparar /api/telemetry/live-scan contra componentes permitidos (discrepancias marcadas como UNKNOWN)"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>AUDITAR SILICIO LIVE</span>
+              <span>VERIFICAR INVENTARIO LIVE</span>
             </button>
 
             {/* Master Hardware Ingestion & Coverage Dashboard Button */}
@@ -299,7 +332,7 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
               <button
                 type="button"
                 onClick={onExitToWorld}
-                className="px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 text-xs font-bold transition-all cursor-pointer"
+                className="evo-core-exit px-3 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 text-xs font-bold transition-all cursor-pointer"
               >
                 SALIR AL MAPA
               </button>
@@ -309,23 +342,27 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
       </div>
 
       {/* MAIN CONTENT AREA BY CORE PHASE */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-8">
+      <div className="evo-core-main max-w-7xl mx-auto px-4 sm:px-8 pt-4 sm:pt-8">
         {/* ================================================================== */}
         {/* PHASE 1: SELECT_PC ("¿QUÉ PC QUERÉS EVALUAR?")                      */}
         {/* ================================================================== */}
         {corePhase === 'SELECT_PC' && (
           <EvoMachineIntakeScreen
             onImportThisPc={(detected) => {
-              handleUpdateMachine(detected);
+              handleImportDetected(detected);
               setCorePhase('BUILD_PC');
             }}
             onCreateNewPc={() => {
-              const fresh = MachineAdapter.createBlankMachine('PC en Construcción');
-              handleUpdateMachine(fresh);
+              if (operating) {
+                const fresh = operating.createVirtualMachine('PC en Construcción');
+                setActiveMachine(fresh.draft);
+              } else {
+                handleUpdateMachine(MachineAdapter.createBlankMachine('PC en Construcción'));
+              }
               setCorePhase('BUILD_PC');
             }}
             onSelectSavedMachine={(selected) => {
-              handleUpdateMachine(selected);
+              handleSelectWorkspaceMachine(selected);
               setCorePhase('BUILD_PC');
             }}
           />
@@ -480,7 +517,7 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
                         {isElite && <span className="text-emerald-500/60">DIMM_REAL</span>}
                       </div>
                       <span className="text-white font-bold">
-                        {activeMachine.ram.sizeGb}GB {activeMachine.ram.type}
+                        {activeMachine.ram.sizeGb ?? 'UNKNOWN'}GB {activeMachine.ram.type}
                       </span>
                     </div>
 
@@ -800,7 +837,7 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
         isOpen={showMachineSelectorModal}
         onClose={() => setShowMachineSelectorModal(false)}
         onSelectMachine={(m) => {
-          handleUpdateMachine(m);
+          handleSelectWorkspaceMachine(m);
           setCorePhase('BUILD_PC');
         }}
         onOpenGlobalAutoDetectModal={onOpenGlobalAutoDetectModal}
@@ -820,14 +857,17 @@ export const EvoLabCore: React.FC<EvoLabCoreProps> = ({
         onClose={() => setShowDiscoveryModal(false)}
         onComponentIncorporated={(comp) => {
           const item = HardwareCatalogProvider.toBuildItem(comp);
-          const updated: Machine = { ...activeMachine };
+          const updated: Machine = typeof structuredClone === 'function' ? structuredClone(activeMachine) : JSON.parse(JSON.stringify(activeMachine));
+          const blank = MachineAdapter.createBlankMachine();
+          // Replacing a model invalidates dependent SKU specs instead of retaining
+          // cores/socket/VRAM from a different physical component.
           if (item.subsystem === 'motherboard') {
-            updated.motherboard.model = item.model;
+            updated.motherboard = { ...blank.motherboard, model: item.model, provenance: 'USER_ENTERED', source: 'DISCOVERY_USER_SELECTION' };
           } else if (item.subsystem === 'cpu') {
-            updated.cpu.model = item.model;
+            updated.cpu = { ...blank.cpu, model: item.model, provenance: 'USER_ENTERED', source: 'DISCOVERY_USER_SELECTION' };
           } else if (item.subsystem === 'gpu') {
-            updated.gpu.model = item.model;
-          }
+            updated.gpu = { ...blank.gpu, model: item.model, provenance: 'USER_ENTERED', source: 'DISCOVERY_USER_SELECTION' };
+          } else return;
           handleUpdateMachine(updated);
         }}
       />

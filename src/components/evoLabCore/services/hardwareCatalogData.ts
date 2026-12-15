@@ -1,13 +1,15 @@
 // ============================================================================
-// EVO LABS DIGITAL COMPUTER LAB — EXTENSIVE VERIFIED HARDWARE CATALOG DATA
-// Sources: Tier 1 Official Manufacturer Specs (Intel ARK, AMD, NVIDIA,
+// EVO LABS DIGITAL COMPUTER LAB — LOCAL HARDWARE REFERENCE SNAPSHOT (UNVERIFIED)
+// Legacy textual citations only: NOT live-fetched or revalidated in this build.
+// Do not promote to MANUFACTURER_VERIFIED without a primary URL and field evidence.
+// Original citation labels: (Intel ARK, AMD, NVIDIA,
 // ASUS, MSI, Gigabyte, ASRock, Kingston, Corsair, G.Skill, Crucial, Samsung,
 // WD, Seasonic, Noctua, Thermalright, DeepCool, Logitech, etc.)
 // ============================================================================
 
 import { HardwareComponent } from './hardwareCatalog';
 
-export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
+const RAW_LOCAL_HARDWARE_DATASET: HardwareComponent[] = [
   // ==========================================================================
   // MOTHERBOARDS (AM5, LGA1700, AM4, LGA1851)
   // ==========================================================================
@@ -23,9 +25,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['B760M ASUS', 'ASUS B760M-A', 'PRIME B760M D4'],
     sources: ['ASUS Official Product Specifications (asus.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 145,
   },
   {
     id: 'mb-msi-pro-b650-p-wifi',
@@ -39,9 +38,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['MSI B650-P', 'B650 PRO', 'MSI AM5 PRO'],
     sources: ['MSI Tech Specs & CPU Support List'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 179,
   },
   {
     id: 'mb-asus-tuf-gaming-b650-plus-wifi',
@@ -55,9 +51,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['TUF B650', 'ASUS TUF B650-PLUS', 'B650 PLUS WIFI'],
     sources: ['ASUS Official Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 199,
   },
   {
     id: 'mb-gigabyte-b650-aorus-elite-ax',
@@ -71,9 +64,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['AORUS B650', 'B650 Aorus Elite'],
     sources: ['Gigabyte Official Ark Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 219,
   },
   {
     id: 'mb-asrock-b650m-hdv-m2',
@@ -87,9 +77,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['ASRock B650M', 'B650M HDV'],
     sources: ['ASRock Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 119,
   },
   {
     id: 'mb-msi-mag-z790-tomahawk-wifi',
@@ -103,9 +90,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Z790 Tomahawk', 'MSI Z790', 'Tomahawk DDR5'],
     sources: ['MSI Global Technical Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 269,
   },
   {
     id: 'mb-asus-prime-b760-plus-d4',
@@ -119,9 +103,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Prime B760 ATX', 'B760 Plus DDR4'],
     sources: ['ASUS Official Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 149,
   },
   {
     id: 'mb-gigabyte-b550m-ds3h-ac',
@@ -135,9 +116,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['B550M DS3H', 'Gigabyte B550M'],
     sources: ['Gigabyte Motherboard Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 99,
   },
   {
     id: 'mb-msi-b550-a-pro',
@@ -151,9 +129,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['MSI B550', 'B550-A PRO'],
     sources: ['MSI Official Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 119,
   },
   {
     id: 'mb-asus-rog-strix-x870e-e',
@@ -167,9 +142,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['ROG X870E', 'X870E-E', 'STRIX X870E'],
     sources: ['ASUS ROG Official Product Page'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 499,
   },
 
   // ==========================================================================
@@ -187,9 +159,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['7800X3D', 'Ryzen 7800X3D', 'R7 7800X3D'],
     sources: ['AMD Product Master Sheet (amd.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 380,
   },
   {
     id: 'cpu-amd-ryzen-7-9800x3d',
@@ -203,9 +172,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['9800X3D', 'Ryzen 9800X3D', 'R7 9800X3D'],
     sources: ['AMD Product Master Sheet (amd.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 479,
   },
   {
     id: 'cpu-amd-ryzen-5-7600',
@@ -219,9 +185,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Ryzen 7600', 'R5 7600', 'Ryzen 5 7600 Non-X'],
     sources: ['AMD Official Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 195,
   },
   {
     id: 'cpu-amd-ryzen-5-7600x',
@@ -235,9 +198,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Ryzen 7600X', 'R5 7600X'],
     sources: ['AMD Official Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 219,
   },
   {
     id: 'cpu-amd-ryzen-9-7950x',
@@ -251,9 +211,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Ryzen 7950X', 'R9 7950X'],
     sources: ['AMD Master Specs'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 529,
   },
   {
     id: 'cpu-amd-ryzen-7-5700x3d',
@@ -267,9 +224,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['5700X3D', 'Ryzen 5700X3D'],
     sources: ['AMD Technical Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 209,
   },
   {
     id: 'cpu-amd-ryzen-5-5600',
@@ -283,9 +237,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Ryzen 5600', 'R5 5600'],
     sources: ['AMD Product Database'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 129,
   },
   {
     id: 'cpu-intel-core-i5-13400f',
@@ -299,9 +250,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i5 13400F', 'Core i5-13400F', '13400F'],
     sources: ['Intel ARK Specification Database (ark.intel.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 185,
   },
   {
     id: 'cpu-intel-core-i5-14600k',
@@ -315,9 +263,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i5 14600K', 'Core i5-14600K', '14600K'],
     sources: ['Intel ARK Database'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 299,
   },
   {
     id: 'cpu-intel-core-i7-14700k',
@@ -331,9 +276,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i7 14700K', 'Core i7-14700K', '14700K'],
     sources: ['Intel ARK Database'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 389,
   },
   {
     id: 'cpu-intel-core-i9-14900k',
@@ -347,9 +289,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i9 14900K', 'Core i9-14900K', '14900K'],
     sources: ['Intel ARK Database'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 549,
   },
   {
     id: 'cpu-intel-core-i3-12100',
@@ -363,9 +302,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i3 12100', 'Core i3-12100'],
     sources: ['Intel ARK Database'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 99,
   },
 
   // ==========================================================================
@@ -379,13 +315,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'GV-N5070GAMING OC-12GD',
     category: 'gpu',
     specsSummary: '12GB GDDR7 • 192-bit • 250W TGP • PCIe 5.0 x16 • Conector 12V-2x6 • Largo: 300mm • Fuente recomendada: 650W',
-    specifications: { chipModel: 'RTX 5070', boardPartner: 'Gigabyte', vramGb: 12, memoryType: 'GDDR7', busWidthBits: 192, powerW: 250, pcieGen: 'PCIe 5.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 650, lengthMm: 300, slotWidth: 2.5 },
+    specifications: { isDedicated: true, chipModel: 'RTX 5070', boardPartner: 'Gigabyte', vramGb: 12, memoryType: 'GDDR7', busWidthBits: 192, powerW: 250, pcieGen: 'PCIe 5.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 650, lengthMm: 300, slotWidth: 2.5 },
     aliases: ['RTX 5070', 'GV-N5070GAMING OC-12GD', 'Gigabyte RTX 5070', '5070 Gaming OC'],
     sources: ['Gigabyte Official Product Specifications (gigabyte.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 649,
   },
   {
     id: 'gpu-nvidia-geforce-rtx-5080',
@@ -395,13 +328,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RTX 5080 FE',
     category: 'gpu',
     specsSummary: '16GB GDDR7 • 256-bit • 400W TGP • PCIe 5.0 x16 • Conector 12V-2x6 • Largo: 304mm • Fuente recomendada: 750W',
-    specifications: { chipModel: 'RTX 5080', boardPartner: 'NVIDIA Founders', vramGb: 16, memoryType: 'GDDR7', busWidthBits: 256, powerW: 400, pcieGen: 'PCIe 5.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 750, lengthMm: 304 },
+    specifications: { isDedicated: true, chipModel: 'RTX 5080', boardPartner: 'NVIDIA Founders', vramGb: 16, memoryType: 'GDDR7', busWidthBits: 256, powerW: 400, pcieGen: 'PCIe 5.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 750, lengthMm: 304 },
     aliases: ['RTX 5080', 'GeForce RTX 5080'],
     sources: ['NVIDIA Blackwell Architecture Whitepaper (nvidia.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 999,
   },
   {
     id: 'gpu-nvidia-geforce-rtx-5090',
@@ -411,13 +341,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RTX 5090 FE',
     category: 'gpu',
     specsSummary: '32GB GDDR7 • 512-bit • 600W TGP • PCIe 5.0 x16 • Conector 12V-2x6 • Largo: 304mm • Fuente recomendada: 1000W',
-    specifications: { chipModel: 'RTX 5090', boardPartner: 'NVIDIA Founders', vramGb: 32, memoryType: 'GDDR7', busWidthBits: 512, powerW: 600, pcieGen: 'PCIe 5.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 1000, lengthMm: 304 },
+    specifications: { isDedicated: true, chipModel: 'RTX 5090', boardPartner: 'NVIDIA Founders', vramGb: 32, memoryType: 'GDDR7', busWidthBits: 512, powerW: 600, pcieGen: 'PCIe 5.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 1000, lengthMm: 304 },
     aliases: ['RTX 5090', 'GeForce RTX 5090'],
     sources: ['NVIDIA Official Technical Sheet (nvidia.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 1999,
   },
   {
     id: 'gpu-nvidia-geforce-rtx-4070-super',
@@ -427,13 +354,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RTX 4070 SUPER',
     category: 'gpu',
     specsSummary: '12GB GDDR6X • 192-bit • 220W TGP • PCIe 4.0 x16 • Conector 12V-2x6 / 8-pin • Largo: 242mm • Fuente recomendada: 650W',
-    specifications: { chipModel: 'RTX 4070 SUPER', boardPartner: 'NVIDIA', vramGb: 12, memoryType: 'GDDR6X', busWidthBits: 192, powerW: 220, pcieGen: 'PCIe 4.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 650, lengthMm: 242 },
+    specifications: { isDedicated: true, chipModel: 'RTX 4070 SUPER', boardPartner: 'NVIDIA', vramGb: 12, memoryType: 'GDDR6X', busWidthBits: 192, powerW: 220, pcieGen: 'PCIe 4.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 650, lengthMm: 242 },
     aliases: ['RTX 4070 Super', '4070 Super'],
     sources: ['NVIDIA Spec Sheet (nvidia.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 599,
   },
   {
     id: 'gpu-nvidia-geforce-rtx-4070-ti-super',
@@ -443,13 +367,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RTX 4070 Ti SUPER',
     category: 'gpu',
     specsSummary: '16GB GDDR6X • 256-bit • 285W TGP • PCIe 4.0 x16 • Conector 12V-2x6 • Largo: 285mm • Fuente recomendada: 750W',
-    specifications: { chipModel: 'RTX 4070 Ti SUPER', boardPartner: 'NVIDIA', vramGb: 16, memoryType: 'GDDR6X', busWidthBits: 256, powerW: 285, pcieGen: 'PCIe 4.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 750, lengthMm: 285 },
+    specifications: { isDedicated: true, chipModel: 'RTX 4070 Ti SUPER', boardPartner: 'NVIDIA', vramGb: 16, memoryType: 'GDDR6X', busWidthBits: 256, powerW: 285, pcieGen: 'PCIe 4.0', connectors: '1x 16-pin 12V-2x6', recommendedPsuW: 750, lengthMm: 285 },
     aliases: ['RTX 4070 Ti Super', '4070 Ti Super'],
     sources: ['NVIDIA Spec Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 799,
   },
   {
     id: 'gpu-nvidia-geforce-rtx-4060',
@@ -459,13 +380,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RTX 4060',
     category: 'gpu',
     specsSummary: '8GB GDDR6 • 128-bit • 115W TGP • PCIe 4.0 x8 • 1x 8-pin PCIe • Largo: 210mm • Fuente recomendada: 550W',
-    specifications: { chipModel: 'RTX 4060', boardPartner: 'NVIDIA', vramGb: 8, memoryType: 'GDDR6', busWidthBits: 128, powerW: 115, pcieGen: 'PCIe 4.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 550, lengthMm: 210 },
+    specifications: { isDedicated: true, chipModel: 'RTX 4060', boardPartner: 'NVIDIA', vramGb: 8, memoryType: 'GDDR6', busWidthBits: 128, powerW: 115, pcieGen: 'PCIe 4.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 550, lengthMm: 210 },
     aliases: ['RTX 4060', '4060 8GB'],
     sources: ['NVIDIA Spec Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 299,
   },
   {
     id: 'gpu-amd-radeon-rx-7800-xt',
@@ -475,13 +393,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RX 7800 XT',
     category: 'gpu',
     specsSummary: '16GB GDDR6 • 256-bit • 263W TBP • PCIe 4.0 x16 • 2x 8-pin PCIe • Largo: 267mm • Fuente recomendada: 700W',
-    specifications: { chipModel: 'RX 7800 XT', boardPartner: 'AMD', vramGb: 16, memoryType: 'GDDR6', busWidthBits: 256, powerW: 263, pcieGen: 'PCIe 4.0', connectors: '2x 8-pin PCIe', recommendedPsuW: 700, lengthMm: 267 },
+    specifications: { isDedicated: true, chipModel: 'RX 7800 XT', boardPartner: 'AMD', vramGb: 16, memoryType: 'GDDR6', busWidthBits: 256, powerW: 263, pcieGen: 'PCIe 4.0', connectors: '2x 8-pin PCIe', recommendedPsuW: 700, lengthMm: 267 },
     aliases: ['RX 7800 XT', '7800 XT', 'Radeon 7800XT'],
     sources: ['AMD Radeon Master Sheet (amd.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 499,
   },
   {
     id: 'gpu-amd-radeon-rx-7900-xtx',
@@ -491,13 +406,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'RX 7900 XTX',
     category: 'gpu',
     specsSummary: '24GB GDDR6 • 384-bit • 355W TBP • PCIe 4.0 x16 • 2x/3x 8-pin PCIe • Largo: 287mm • Fuente recomendada: 800W',
-    specifications: { chipModel: 'RX 7900 XTX', boardPartner: 'AMD', vramGb: 24, memoryType: 'GDDR6', busWidthBits: 384, powerW: 355, pcieGen: 'PCIe 4.0', connectors: '2x 8-pin PCIe', recommendedPsuW: 800, lengthMm: 287 },
+    specifications: { isDedicated: true, chipModel: 'RX 7900 XTX', boardPartner: 'AMD', vramGb: 24, memoryType: 'GDDR6', busWidthBits: 384, powerW: 355, pcieGen: 'PCIe 4.0', connectors: '2x 8-pin PCIe', recommendedPsuW: 800, lengthMm: 287 },
     aliases: ['RX 7900 XTX', '7900 XTX'],
     sources: ['AMD Radeon Master Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 929,
   },
   {
     id: 'gpu-intel-arc-b580',
@@ -507,13 +419,10 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'ARC B580',
     category: 'gpu',
     specsSummary: '12GB GDDR6 • 192-bit • 190W TBP • PCIe 4.0 x8 • 1x 8-pin PCIe • XeSS AI Upscaling • Fuente recomendada: 600W',
-    specifications: { chipModel: 'Arc B580', boardPartner: 'Intel Limited Edition', vramGb: 12, memoryType: 'GDDR6', busWidthBits: 192, powerW: 190, pcieGen: 'PCIe 4.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 600, lengthMm: 250 },
+    specifications: { isDedicated: true, chipModel: 'Arc B580', boardPartner: 'Intel Limited Edition', vramGb: 12, memoryType: 'GDDR6', busWidthBits: 192, powerW: 190, pcieGen: 'PCIe 4.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 600, lengthMm: 250 },
     aliases: ['Arc B580', 'Intel B580', 'Battlemage B580'],
     sources: ['Intel ARK Specification Database (ark.intel.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 249,
   },
 
   // ==========================================================================
@@ -531,9 +440,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['KF556C40BBAK2-32', 'Kingston DDR5 5600', 'Fury Beast 32GB DDR5'],
     sources: ['Kingston Technology Official Datasheet (kingston.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 119,
   },
   {
     id: 'ram-corsair-vengeance-32gb-6000-cl30',
@@ -547,9 +453,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['CMK32GX5M2B6000C30', 'Corsair DDR5 6000 CL30', 'Vengeance DDR5 32GB'],
     sources: ['Corsair Technical Specifications (corsair.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 115,
   },
   {
     id: 'ram-gskill-trident-z5-neo-32gb-6000-cl30',
@@ -563,9 +466,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Trident Z5 Neo', 'G.Skill DDR5 6000', 'F5-6000J3038F16GX2-TZ5NR'],
     sources: ['G.Skill Official Specification Page'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 125,
   },
   {
     id: 'ram-corsair-vengeance-lpx-16gb-3200-cl16',
@@ -579,9 +479,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['CMK16GX4M2B3200C16', 'Corsair LPX 16GB DDR4', 'Vengeance LPX 3200'],
     sources: ['Corsair Tech Specs'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 42,
   },
   {
     id: 'ram-crucial-pro-64gb-5600-cl46',
@@ -595,9 +492,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['CP2K32G56C46U5', 'Crucial Pro DDR5 64GB'],
     sources: ['Crucial Micron Technical Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 185,
   },
 
   // ==========================================================================
@@ -615,9 +509,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Samsung 990 Pro', '990 Pro 2TB', 'MZ-V9P2T0B'],
     sources: ['Samsung Semiconductor Datasheet (semiconductor.samsung.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 175,
   },
   {
     id: 'ssd-wd-black-sn850x-1tb',
@@ -631,9 +522,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['WD SN850X', 'SN850X 1TB', 'WD Black SN850X'],
     sources: ['Western Digital Product Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 95,
   },
   {
     id: 'ssd-wd-black-sn770-1tb',
@@ -647,9 +535,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['WD SN770', 'SN770 1TB'],
     sources: ['Western Digital Product Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 79,
   },
   {
     id: 'ssd-crucial-t700-1tb-gen5',
@@ -663,9 +548,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Crucial Gen5', 'T700 1TB'],
     sources: ['Crucial Official Specification'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 169,
   },
 
   // ==========================================================================
@@ -683,9 +565,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Seasonic GX-850', 'Focus GX 850', 'Seasonic 850W Gold'],
     sources: ['Seasonic Official Product Specifications (seasonic.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 149,
   },
   {
     id: 'psu-corsair-rm850x',
@@ -699,9 +578,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['RM850x', 'Corsair 850W Gold'],
     sources: ['Corsair Spec Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 139,
   },
   {
     id: 'psu-corsair-rm750e-atx3',
@@ -715,9 +591,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['RM750e', 'Corsair RM750e'],
     sources: ['Corsair Official Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 99,
   },
   {
     id: 'psu-be-quiet-pure-power-12-m-850w',
@@ -731,9 +604,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Pure Power 12 M', 'be quiet 850W'],
     sources: ['be quiet! Technical Data Sheet (bequiet.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 135,
   },
   {
     id: 'psu-cooler-master-mwe-650-bronze',
@@ -747,9 +617,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['MWE 650', 'Cooler Master 650W'],
     sources: ['Cooler Master Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 65,
   },
 
   // ==========================================================================
@@ -767,9 +634,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['DeepCool AK620 Digital', 'AK620 Digital', 'AK620'],
     sources: ['DeepCool Official Product Specifications (deepcool.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 79,
   },
   {
     id: 'cooler-thermalright-peerless-assassin-120-se',
@@ -783,9 +647,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Peerless Assassin 120 SE', 'PA120 SE', 'Thermalright 120'],
     sources: ['Thermalright Official Spec Sheet (thermalright.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 36,
   },
   {
     id: 'cooler-arctic-liquid-freezer-iii-360',
@@ -799,9 +660,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Liquid Freezer III 360', 'Arctic 360', 'Freezer III'],
     sources: ['ARCTIC Product Manual & Technical Spec (arctic.de)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 110,
   },
   {
     id: 'cooler-noctua-nh-d15-chromax',
@@ -815,9 +673,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['NH-D15', 'Noctua D15', 'Noctua chromax'],
     sources: ['Noctua Product Datasheet (noctua.at)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 119,
   },
 
   // ==========================================================================
@@ -835,9 +690,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['O11 Dynamic EVO', 'Lian Li O11', 'O11 EVO'],
     sources: ['Lian Li Official Specifications (lian-li.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 159,
   },
   {
     id: 'case-fractal-design-north',
@@ -851,9 +703,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Fractal North', 'Fractal Design North'],
     sources: ['Fractal Design Product Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 139,
   },
   {
     id: 'case-corsair-4000d-airflow',
@@ -867,9 +716,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Corsair 4000D', '4000D Airflow'],
     sources: ['Corsair Spec Sheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 104,
   },
   {
     id: 'case-asus-prime-ap201',
@@ -883,9 +729,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['ASUS AP201', 'Prime AP201'],
     sources: ['ASUS Official Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 79,
   },
 
   // ==========================================================================
@@ -903,9 +746,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Arctic P12', 'P12 PWM PST', 'Arctic P12 5-Pack'],
     sources: ['ARCTIC Product Sheet (arctic.de)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 35,
   },
   {
     id: 'fan-noctua-nf-a12x25-pwm',
@@ -919,9 +759,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Noctua A12x25', 'NF-A12x25'],
     sources: ['Noctua Official Datasheet (noctua.at)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 34,
   },
 
   // ==========================================================================
@@ -939,9 +776,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Elgato 4K60 Pro', '4K60 Pro MK.2'],
     sources: ['Elgato Official Specifications (elgato.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 249,
   },
   {
     id: 'exp-tplink-archer-txe75e-wifi6e',
@@ -955,9 +789,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Archer TXE75E', 'TP-Link Wi-Fi 6E PCIe'],
     sources: ['TP-Link Official Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 59,
   },
 
   // ==========================================================================
@@ -974,9 +805,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['PG27AQN', 'ROG Swift 360Hz 1440p'],
     sources: ['ASUS ROG Official Product Page'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 849,
   },
   {
     id: 'periph-mon-lg-ultragear-27gr95qe',
@@ -989,9 +817,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['LG 27GR95QE', 'LG 240Hz OLED'],
     sources: ['LG Electronics Official Specs'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 799,
   },
   {
     id: 'periph-kb-logitech-g-pro-x-tkl',
@@ -1004,9 +829,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Logitech G Pro X TKL', 'Pro X Keyboard'],
     sources: ['Logitech G Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 199,
   },
   {
     id: 'periph-mouse-logitech-superlight-2',
@@ -1019,9 +841,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Superlight 2', 'G Pro X Superlight 2', 'Logitech Superlight'],
     sources: ['Logitech G Official Specifications (logitechg.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 159,
   },
   {
     id: 'periph-audio-hyperx-cloud-iii',
@@ -1034,9 +853,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Cloud III Wireless', 'HyperX Cloud 3'],
     sources: ['HyperX Official Specs'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 149,
   },
   {
     id: 'periph-mic-shure-sm7b',
@@ -1049,9 +865,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Shure SM7B', 'SM7B'],
     sources: ['Shure Official Product Guide (shure.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 399,
   },
   {
     id: 'periph-cam-logitech-brio-4k',
@@ -1064,9 +877,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Logitech Brio', 'Brio 4K'],
     sources: ['Logitech Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 169,
   },
   {
     id: 'periph-ups-apc-back-ups-pro-1500',
@@ -1079,9 +889,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['APC 1500VA', 'Back-UPS Pro 1500', 'APC BR1500G'],
     sources: ['APC Schneider Electric Specifications (apc.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 229,
   },
   {
     id: 'periph-storage-samsung-t7-shield-2tb',
@@ -1094,9 +901,6 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Samsung T7 Shield', 'T7 Shield 2TB'],
     sources: ['Samsung Official Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
-    estimatedPriceUsd: 179,
   },
 
   // ==========================================================================
@@ -1114,13 +918,8 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['12th Gen Intel Core i3-1220P', 'i3-1220P', 'Core i3-1220P', 'Intel(R) Core(TM) i3-1220P'],
     sources: ['Intel ARK Specification Database (ark.intel.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'CURRENT',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
     replaceability: 'SOLDERED',
-    estimatedPriceUsd: 0,
   },
 
   // ==========================================================================
@@ -1138,12 +937,8 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Ryzen 3600', 'R5 3600'],
     sources: ['AMD Official Specifications (amd.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
     lifecycle: 'LEGACY',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 89,
   },
   {
     id: 'cpu-intel-core-i7-10700k',
@@ -1157,12 +952,8 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i7 10700K', 'Core i7-10700K'],
     sources: ['Intel ARK Database (ark.intel.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
     lifecycle: 'LEGACY',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 199,
   },
   {
     id: 'cpu-intel-core-i5-9400f',
@@ -1176,12 +967,7 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['i5 9400F', 'Core i5-9400F'],
     sources: ['Intel ARK Database'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'DISCONTINUED',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 75,
   },
   {
     id: 'mb-msi-b450-tomahawk-max',
@@ -1195,12 +981,8 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['B450 Tomahawk', 'MSI B450 Tomahawk Max'],
     sources: ['MSI Global Technical Specification'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
     lifecycle: 'LEGACY',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 89,
   },
   {
     id: 'mb-asus-prime-b460m-a',
@@ -1214,12 +996,7 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Prime B460M-A', 'ASUS B460M'],
     sources: ['ASUS Official Specifications'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'DISCONTINUED',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 79,
   },
   {
     id: 'gpu-msi-gtx-1060-gaming-x-6g',
@@ -1229,16 +1006,11 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: 'GTX 1060 GAMING X 6G',
     category: 'gpu',
     specsSummary: '6GB GDDR5 • 192-bit • 120W TDP • PCIe 3.0 x16 • 1x 8-pin PCIe • Twin Frozr VI • Largo: 277mm • Fuente recomendada: 400W',
-    specifications: { chipModel: 'GTX 1060', boardPartner: 'MSI', vramGb: 6, memoryType: 'GDDR5', busWidthBits: 192, powerW: 120, pcieGen: 'PCIe 3.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 400, lengthMm: 277 },
+    specifications: { isDedicated: true, chipModel: 'GTX 1060', boardPartner: 'MSI', vramGb: 6, memoryType: 'GDDR5', busWidthBits: 192, powerW: 120, pcieGen: 'PCIe 3.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 400, lengthMm: 277 },
     aliases: ['GTX 1060 6GB', 'MSI GTX 1060', 'GeForce GTX 1060 6GB'],
     sources: ['MSI Official Specifications Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'DISCONTINUED',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 95,
   },
   {
     id: 'gpu-sapphire-rx-580-nitro-plus-8gb',
@@ -1248,16 +1020,11 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     partNumber: '11265-01-20G',
     category: 'gpu',
     specsSummary: '8GB GDDR5 • 256-bit • 225W TDP • PCIe 3.0 x16 • 1x 8-pin + 1x 6-pin PCIe • Dual-X • Largo: 260mm • Fuente recomendada: 500W',
-    specifications: { chipModel: 'RX 580', boardPartner: 'Sapphire', vramGb: 8, memoryType: 'GDDR5', busWidthBits: 256, powerW: 225, pcieGen: 'PCIe 3.0', connectors: '1x 8-pin + 1x 6-pin PCIe', recommendedPsuW: 500, lengthMm: 260 },
+    specifications: { isDedicated: true, chipModel: 'RX 580', boardPartner: 'Sapphire', vramGb: 8, memoryType: 'GDDR5', busWidthBits: 256, powerW: 225, pcieGen: 'PCIe 3.0', connectors: '1x 8-pin + 1x 6-pin PCIe', recommendedPsuW: 500, lengthMm: 260 },
     aliases: ['RX 580 8GB', 'Sapphire RX 580', 'Nitro+ RX 580'],
     sources: ['Sapphire Tech Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'DISCONTINUED',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 85,
   },
   {
     id: 'gpu-asus-dual-rtx-3060-12g-v2',
@@ -1268,16 +1035,11 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     revision: 'V2',
     category: 'gpu',
     specsSummary: '12GB GDDR6 • 192-bit • 170W TGP • PCIe 4.0 x16 • 1x 8-pin PCIe • Ventiladores Axial-tech • Largo: 200mm (Compacta) • Fuente recomendada: 650W',
-    specifications: { chipModel: 'RTX 3060', boardPartner: 'ASUS', vramGb: 12, memoryType: 'GDDR6', busWidthBits: 192, powerW: 170, pcieGen: 'PCIe 4.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 650, lengthMm: 200 },
+    specifications: { isDedicated: true, chipModel: 'RTX 3060', boardPartner: 'ASUS', vramGb: 12, memoryType: 'GDDR6', busWidthBits: 192, powerW: 170, pcieGen: 'PCIe 4.0', connectors: '1x 8-pin PCIe', recommendedPsuW: 650, lengthMm: 200 },
     aliases: ['ASUS RTX 3060', 'DUAL-RTX3060-O12G-V2', 'RTX 3060 12GB'],
     sources: ['ASUS Official Specifications (asus.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'CURRENT',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 289,
   },
   {
     id: 'gpu-base-geforce-rtx-4070',
@@ -1286,16 +1048,13 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     model: 'GeForce RTX 4070 (Modelo Base)',
     category: 'gpu',
     specsSummary: '12GB GDDR6X • 192-bit • 200W TGP • PCIe 4.0 x16 • [BASE_MODEL: Las dimensiones físicas exactas dependen del ensamblador OEM]',
-    specifications: { chipModel: 'RTX 4070', vramGb: 12, memoryType: 'GDDR6X', busWidthBits: 192, powerW: 200, pcieGen: 'PCIe 4.0', recommendedPsuW: 600 },
+    specifications: { isDedicated: true, chipModel: 'RTX 4070', vramGb: 12, memoryType: 'GDDR6X', busWidthBits: 192, powerW: 200, pcieGen: 'PCIe 4.0', recommendedPsuW: 600 },
     aliases: ['RTX 4070 Base', 'RTX 4070 Genérica'],
     sources: ['NVIDIA Reference Architecture Specs'],
     retrievedAt: '2025-01-10T00:00:00Z',
     confidence: 95,
-    status: 'VERIFIED',
     kind: 'BASE_MODEL',
-    lifecycle: 'CURRENT',
     verificationStatus: 'SECONDARY_VERIFIED',
-    estimatedPriceUsd: 549,
   },
   {
     id: 'ram-kingston-valuram-8gb-ddr3-1600',
@@ -1309,12 +1068,7 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['KVR16N11/8', 'Kingston DDR3 8GB 1600'],
     sources: ['Kingston Official ValueRAM Datasheet'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'DISCONTINUED',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 19,
   },
   {
     id: 'ssd-samsung-870-evo-1tb-sata',
@@ -1328,11 +1082,21 @@ export const VERIFIED_HARDWARE_DATASET: HardwareComponent[] = [
     aliases: ['Samsung 870 EVO', '870 EVO 1TB', 'MZ-77E1T0B'],
     sources: ['Samsung Semiconductor Datasheet (semiconductor.samsung.com)'],
     retrievedAt: '2025-01-10T00:00:00Z',
-    confidence: 100,
-    status: 'VERIFIED',
     kind: 'EXACT_SKU',
-    lifecycle: 'CURRENT',
-    verificationStatus: 'MANUFACTURER_VERIFIED',
-    estimatedPriceUsd: 89,
   },
 ];
+
+/**
+ * Offline editorial snapshot. Specs remain queryable as declared reference data,
+ * but are UNVERIFIED and carry neither calibrated confidence nor live prices.
+ */
+export const LOCAL_HARDWARE_SNAPSHOT: HardwareComponent[] = RAW_LOCAL_HARDWARE_DATASET.map(component => ({
+  ...component,
+  lifecycle: 'UNKNOWN',
+  replaceability: component.replaceability || 'UNKNOWN',
+  confidence: null,
+  status: 'LOCAL_SNAPSHOT',
+  verificationStatus: component.conflictingSources?.length ? 'CONFLICTING_DATA' : 'UNVERIFIED',
+  estimatedPriceUsd: undefined,
+  sources: component.sources.map(source => `Referencia textual de snapshot no revalidada: ${source}`),
+}));

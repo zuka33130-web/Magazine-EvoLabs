@@ -1,0 +1,97 @@
+{
+  "scope": "Full Academy UI in Chromium; synthetic auth/Firestore fixture; OWNER/flags are NOT a handoff bypass; SIMULATION_VALIDATED only; zero physical certification",
+  "checks": [
+    "Deep-link legacy canonicalizado + BEGINNER secuencial + mobile sin overflow + Tutor A1 y glosario contextual",
+    "Check FAILED → refuerzo → PASSED → persistencia tras reload; aplicación aún obligatoria",
+    "Aplicación 70% → refuerzo estructurado → corrección → PASSED 100",
+    "Lab A efecto incorrecto → crítico FAILED pese a 85% → misma secuencia controlada → recuperación",
+    "Draft de mesa: prefijo A + runHash + seed restaurados tras reload; siguiente brazo B",
+    "Lab G REAL sin agente: acción deshabilitada fail-closed; permanece SIMULATED",
+    "Lab H confusor declarado → 100 método / INCONCLUSIVE no elegible → protocolo limpio nuevo",
+    "Lab I MULTI_ARM UI ejecuta A/B/C/A2 con parámetros y métricas diferenciadas",
+    "18 estudios + 18 checks + 18 aplicaciones + 9 experimentos completados por UI en BEGINNER, todos PASSED 100",
+    "Pasaporte V2: UNKNOWN justificado → READY, sin machineId físico",
+    "Examen bancario real UI: 18 ítems únicos (3 SEQUENCE), 100%, replay OK y retorno examOrigin → Capstone",
+    "Examen V2 sin flags de lectura clásica: Completion → Academy, Home → Academy y Biblioteca → Academy; Tomo 02 sigue cerrado",
+    "Capstone V2 restaurado: PROGRESAR abre portada y lector Tomo 02 m03; skip-link permanece oculto sin foco",
+    "Capstone V2 UI VERIFIED 100 → 12/12 → Tomo 02 + handoff JSON + replay de toda evidencia persistida + mobile",
+    "Handoff íntegro propaga a Completion/Biblioteca/Home: VER CIERRE Academy y CONTINUAR MISIÓN abre Tomo 02",
+    "Mi EVO + Dossier V2: 12 SIMULATED/0 REAL, examen COMPREHENSION_ONLY, JSON local sin defaults y Escape accesible",
+    "Tamper de score en localStorage + reload: replay rechaza y revoca Tomo 02/capstone",
+    "Tras tamper: Home, Completion, Mi EVO y Dossier revocan el cierre aunque el examen V2 íntegro siga aprobado",
+    "Capstone V2 revocado permanece visible tras reload como PENDING_VALIDATION y desenlaza el Lab alterado",
+    "Draft Capstone corrupto (causalSequence=null) se descarta sin pageerror ni promover evidencia",
+    "0 pageerror durante todo el recorrido"
+  ],
+  "lessons": [
+    "lesson:tomo-01:a-information-units",
+    "lesson:tomo-01:a-system-evidence",
+    "lesson:tomo-01:b-cpu-execution",
+    "lesson:tomo-01:b-clock-power-thermal",
+    "lesson:tomo-01:c-memory-architecture",
+    "lesson:tomo-01:c-timings-pressure",
+    "lesson:tomo-01:d-gpu-pipeline-memory",
+    "lesson:tomo-01:d-frametime-display",
+    "lesson:tomo-01:e-storage-stack",
+    "lesson:tomo-01:e-smart-endurance",
+    "lesson:tomo-01:f-board-uefi",
+    "lesson:tomo-01:f-pcie-topology",
+    "lesson:tomo-01:g-windows-mental-model",
+    "lesson:tomo-01:g-cim-powershell",
+    "lesson:tomo-01:h-measurement-causality",
+    "lesson:tomo-01:h-diagnostic-recovery",
+    "lesson:tomo-01:i-passport-architecture",
+    "lesson:tomo-01:i-capstone-handoff"
+  ],
+  "labs": [
+    "practice:tomo-01:system-units-evidence",
+    "practice:tomo-01:cpu-power-thermal",
+    "practice:tomo-01:memory-bandwidth-pressure",
+    "practice:tomo-01:gpu-frametime-pacing",
+    "practice:tomo-01:storage-queues-health",
+    "practice:tomo-01:uefi-pcie-topology",
+    "practice:tomo-01:cim-powershell-inventory",
+    "practice:tomo-01:causal-ab-recovery",
+    "practice:tomo-01:integral-4k-handoff"
+  ],
+  "examQuestionIds": [
+    "t01v2_d03",
+    "t01v2_h01",
+    "t01v2_f04",
+    "t01v2_e02",
+    "t01v2_a01",
+    "t01v2_g04",
+    "t01v2_b01",
+    "t01v2_g01",
+    "t01v2_d04",
+    "t01v2_c01",
+    "t01v2_b02",
+    "t01v2_i05",
+    "t01v2_h05",
+    "t01v2_c05",
+    "t01v2_f02",
+    "t01v2_e05",
+    "t01v2_i04",
+    "t01v2_a05"
+  ],
+  "sequenceQuestionIds": [
+    "t01v2_i05",
+    "t01v2_h05",
+    "t01v2_a05"
+  ],
+  "tools": [
+    "?tool=med-frametime-analyzer + CSV ;/comillas/coma decimal + 1% Low/P99 + USER_REPORTED + JSON + error fail-closed + mobile",
+    "Alias hw-04 → RAM; cálculo DERIVED score=null no acredita Lab C; ramToolDraft + protocolo coexisten y restauran tras reload"
+  ],
+  "sector00": [
+    "Modal recibe Pasaporte V2: 16 GiB AGENT_REPORTED + discrepancia 32 GB USER_ENTERED visible",
+    "Misión 00 hidrata 4/4 Windows; edición manual queda como discrepancia y no rebaja autoridad; baseline RAM intacto; mobile sin overflow"
+  ],
+  "output": "docs/education/verification/tomo01-academy-browser-summary.json (ephemeral run directory: /tmp/evo-tomo01-release)",
+  "passed": true,
+  "reproduce": {
+    "build": "npm run build",
+    "command": "LD_LIBRARY_PATH=/tmp/al2023/lib CHROMIUM_PATH=/tmp/chromium npm run evo:tomo01:browser",
+    "note": "Chromium path/LD_LIBRARY_PATH are sandbox-specific; omit when using a regular Playwright installation."
+  }
+}

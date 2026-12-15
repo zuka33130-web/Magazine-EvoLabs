@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   EVO_MASTER_TOOLS_CATALOG,
+  EVO_INDEPENDENT_TOOLS_CATALOG,
   EvoToolDefinition,
   EvoToolCategory,
 } from '../../data/evoToolsData';
@@ -31,9 +32,12 @@ import { normalizeVisibleStatus } from '../../utils/statusNormalizer';
 import { getToolOwnerSection } from '../../data/evoOwnershipMap';
 import { EvoLatencyCalculator } from '../tools/EvoLatencyCalculator';
 import { EvoPcBuildArchitect } from '../tools/EvoPcBuildArchitect';
+import { EvoStatusPill, EvoTaskStrip } from '../system/EvoPrimitives';
 
 interface EvoPublicToolsCatalogProps {
   onExecuteToolAction: (tool: EvoToolDefinition) => void;
+  onOpenLabs?: () => void;
+  contextLabel?: string;
 }
 
 const HISTORIC_TOOL_NAMES: Record<string, string> = {
@@ -111,7 +115,7 @@ const TOOL_VISUAL_MAP: Record<string, { icon: React.ElementType; accent: string 
 };
 
 export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
-  onExecuteToolAction,
+  onExecuteToolAction, onOpenLabs, contextLabel = 'Portal público',
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | EvoToolCategory>('ALL');
@@ -123,7 +127,7 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
   };
 
   const canonicalTools = useMemo(() => {
-    return EVO_MASTER_TOOLS_CATALOG.filter((t) => t.id !== 'diag-boot-seq');
+    return EVO_INDEPENDENT_TOOLS_CATALOG;
   }, []);
 
   const filteredTools = useMemo(() => {
@@ -159,10 +163,12 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
   ], [canonicalTools]);
 
   return (
-    <div className="max-w-[1240px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-10 space-y-10 font-mono-tech select-none text-zinc-100">
+    <div className="max-w-[1240px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8 font-mono-tech text-zinc-100">
       
+      <EvoTaskStrip location={`${contextLabel} / Herramientas`} objective="Encontrá el instrumental adecuado para tu hipótesis." next="Revisá entradas, salida y alcance antes de ejecutar." status={<EvoStatusPill tone="success">{canonicalTools.length} utilidades</EvoStatusPill>} />
+
       {/* HEADER DE HERRAMIENTAS */}
-      <div className="space-y-3 text-center sm:text-left border-b border-zinc-800/80 pb-6">
+      <div className="evo-public-catalog-hero space-y-3 text-center sm:text-left">
         <div className="flex items-center justify-center sm:justify-start gap-2">
           <Gauge className="w-4 h-4 text-emerald-400" />
           <span className="text-[11px] font-mono-tech tracking-widest text-emerald-400 uppercase font-bold">
@@ -187,8 +193,8 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0 font-bold">
           <span className="text-zinc-500 uppercase text-[10px]">VER:</span>
-          <span className="text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">LABORATORIOS</span>
-          <span className="text-purple-400 bg-purple-950/60 px-2 py-0.5 rounded border border-purple-800/60">ANALIZAR MI PC</span>
+          <button type="button" onClick={onOpenLabs} className="text-emerald-300 bg-emerald-950/60 px-3 py-1.5 rounded border border-emerald-700/70 hover:border-emerald-400 cursor-pointer">LABORATORIOS</button>
+          <button type="button" onClick={() => { const tool = EVO_MASTER_TOOLS_CATALOG.find(item => item.id === 'diag-autodetect-pc'); if (tool) onExecuteToolAction(tool); }} className="text-purple-300 bg-purple-950/60 px-3 py-1.5 rounded border border-purple-700/70 hover:border-purple-400 cursor-pointer">ANALIZAR MI PC</button>
         </div>
       </div>
 
@@ -279,7 +285,7 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
           return (
             <div
               key={tool.id}
-              className="p-5 rounded-2xl bg-zinc-950 border border-zinc-800/80 hover:border-zinc-700 transition-all flex flex-col justify-between shadow-lg group"
+              className="evo-catalog-card p-5 flex flex-col justify-between group"
             >
               <div className="space-y-4">
                 {/* Cabecera con categoría discreta y estado */}
@@ -317,7 +323,7 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
 
                 {/* Acordeón de Detalles Técnicos (Oculto por defecto) */}
                 {isExpanded && (
-                  <div className="pt-3 pb-1 space-y-3 border-t border-zinc-900 text-xs text-zinc-400 font-mono-tech animate-fadeIn">
+                  <div id={`tool-details-${tool.id}`} className="pt-3 pb-1 space-y-3 border-t border-zinc-900 text-xs text-zinc-400 font-mono-tech animate-fadeIn">
                     <div>
                       <span className="text-zinc-500 text-[10px] uppercase font-bold block mb-1">
                         ¿Cuándo usarla?
@@ -353,6 +359,8 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
               <div className="pt-4 mt-4 border-t border-zinc-900/80 flex items-center justify-between gap-3">
                 <button
                   type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={`tool-details-${tool.id}`}
                   onClick={() => toggleCard(tool.id)}
                   className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1 font-bold uppercase transition-colors cursor-pointer py-1"
                 >
@@ -363,8 +371,15 @@ export const EvoPublicToolsCatalog: React.FC<EvoPublicToolsCatalogProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (tool.id === 'med-latency-calc') setActiveToolModal('latency');
-                    else if (tool.id === 'opt-build-architect') setActiveToolModal('build');
+                    // Estas dos herramientas tienen ejecución pública local: no apilar el gate de acceso.
+                    if (tool.id === 'med-latency-calc') {
+                      setActiveToolModal('latency');
+                      return;
+                    }
+                    if (tool.id === 'opt-build-architect') {
+                      setActiveToolModal('build');
+                      return;
+                    }
                     onExecuteToolAction(tool);
                   }}
                   className="py-2.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-black text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-[0_0_15px_rgba(52,211,153,0.15)] flex items-center gap-1.5"

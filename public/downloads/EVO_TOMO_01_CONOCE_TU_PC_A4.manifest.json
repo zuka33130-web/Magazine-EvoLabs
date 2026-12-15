@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "publication": "EVO LABS · Tomo 01 · Conocé tu PC: de cero a laboratorio",
+  "editorialCutoff": "2026-12-12",
+  "pdf": {
+    "path": "/downloads/EVO_TOMO_01_CONOCE_TU_PC_A4.pdf",
+    "bytes": 4870407,
+    "sha256": "1b995aaa08c6569771232f9c098affeed401b1ba6b6b1a98a5cba726a2688c15",
+    "pages": 46,
+    "pageSize": "A4 210×297 mm",
+    "blankWorkbook": true
+  },
+  "cover": {
+    "path": "/covers/tomo-01-editorial.webp",
+    "bytes": 123054,
+    "sha256": "16310e1c85a1d9c6e02350f0ad7e29ea14f1c93ccf63d5e43611218a3d40528d",
+    "pixels": [
+      840,
+      1260
+    ]
+  },
+  "preflight": {
+    "status": "PASS",
+    "tagged": true,
+    "outlineEntries": 46,
+    "links": {
+      "total": 87,
+      "uri": 46,
+      "internal": 41
+    },
+    "visualMaxMeanAbsDiff": 1.28,
+    "footerIntrusions": 0
+  },
+  "physicalWindowsHardwareValidated": false
+}

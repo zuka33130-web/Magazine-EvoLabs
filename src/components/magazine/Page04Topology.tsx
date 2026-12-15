@@ -28,10 +28,14 @@ export const Page04Topology: React.FC = () => {
       </div>
 
       {/* Main Narrative Introduction */}
-      <div className="mb-4 text-xs sm:text-sm text-zinc-300 font-sans-editorial leading-relaxed max-w-4xl">
+      <div className="mb-4 grid grid-cols-1 sm:grid-cols-[1.2fr_0.8fr] gap-3 items-center text-xs sm:text-sm text-zinc-300 font-sans-editorial leading-relaxed">
         <p className="magazine-dropcap text-zinc-200">
-          Una placa madre no es simplemente una base de plástico donde atornillar componentes: es una compleja red de autopistas de cobre de impedancia controlada. La cercanía física al socket del procesador y el número de carriles PCIe dedicados determinan si un componente opera con latencia de nanosegundos o si debe hacer fila en el cuello de botella del chipset.
+          Una placa madre no es simplemente una base de plástico donde atornillar componentes: es una red de pistas y enlaces eléctricos. La topología concreta depende del procesador y del modelo de placa: algunas conexiones salen directamente de la CPU y otras pasan por el chipset. La foto es una referencia visual; no representa el cableado exacto de todos los equipos.
         </p>
+        <figure className="relative overflow-hidden rounded-lg border border-yellow-400/30 bg-black/40">
+          <img src="/src/assets/images/cap_01_silicon_1789531835511.jpg" alt="Primer plano de una placa madre y sus componentes" loading="lazy" className="w-full h-28 sm:h-32 object-cover" />
+          <figcaption className="px-2 py-1 text-[8px] font-mono-tech text-zinc-400">SILICIO // RECURSO VISUAL DEL ARCHIVO EVO LABS</figcaption>
+        </figure>
       </div>
 
       {/* Main Architectural Schematic / Technical Cutaway */}
@@ -44,7 +48,7 @@ export const Page04Topology: React.FC = () => {
             </span>
           </div>
           <span className="text-[10px] font-mono-tech text-zinc-500">
-            SOCKET LGA / AM5 // CHIPSET DMI 4.0 / PCIe x4
+            EJEMPLO DE TOPOLOGÍA // VARÍA POR PLATAFORMA
           </span>
         </div>
 
@@ -72,11 +76,11 @@ export const Page04Topology: React.FC = () => {
             <div className="p-3 bg-black/60 border border-zinc-800 rounded text-[10px] font-mono-tech space-y-1.5">
               <div className="flex justify-between items-center text-zinc-300 border-b border-zinc-800/80 pb-1">
                 <span>LÍNEAS PCIE DIRECTAS:</span>
-                <span className="text-yellow-400 font-bold">16x GPU + 4x NVMe M.2</span>
+                <span className="text-yellow-400 font-bold">CARRILES SEGÚN CPU / PLACA</span>
               </div>
               <div className="flex justify-between items-center text-zinc-400">
                 <span>ENLACE AL CHIPSET:</span>
-                <span className="text-zinc-200">DMI 4.0 x8 / PCIe 4.0 x4</span>
+                <span className="text-zinc-200">DMI O PCIe // GENERACIÓN VARIABLE</span>
               </div>
             </div>
           </div>
@@ -88,11 +92,11 @@ export const Page04Topology: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[10px] font-mono-tech text-yellow-400 font-bold">CANAL A / B</span>
-                  <span className="text-[9px] font-mono-tech text-zinc-500">128-BIT TOTAL</span>
+                  <span className="text-[9px] font-mono-tech text-zinc-500">CANALES SEGÚN IMC</span>
                 </div>
                 <h5 className="font-display font-bold text-xs sm:text-sm text-zinc-100 uppercase">MEMORIA RAM DDR5</h5>
                 <p className="text-[11px] text-zinc-300 font-sans-editorial leading-relaxed mt-1">
-                  Conexión directa punto a punto con el IMC. Si falta un módulo, se pierde la mitad del ancho de banda instantáneamente.
+                  La RAM se conecta al controlador de memoria integrado (IMC). Un canal sin poblar puede reducir el ancho de banda disponible; el modo exacto depende de la plataforma y la distribución de módulos.
                 </p>
               </div>
               <span className="text-[9px] font-mono-tech text-yellow-300/90 bg-yellow-400/10 border border-yellow-400/30 px-2 py-1 rounded mt-2 inline-block">

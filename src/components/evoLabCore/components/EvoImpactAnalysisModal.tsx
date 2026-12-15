@@ -3,7 +3,7 @@
 // Principle: "IMPACT ANALYSIS: ANTES DE REEMPLAZAR, EXPLICAR QUÉ AFECTA. NO BORRAR SILENCIOSAMENTE."
 // ============================================================================
 
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   AlertTriangle,
   XCircle,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { ComponentImpactAssessment } from '../types';
+import { useEvoDialogA11y } from '../../system/useEvoDialogA11y';
 
 interface EvoImpactAnalysisModalProps {
   isOpen: boolean;
@@ -28,6 +29,10 @@ export const EvoImpactAnalysisModal: React.FC<EvoImpactAnalysisModalProps> = ({
   assessment,
   onConfirmChange,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(Boolean(isOpen && assessment), onClose, dialogRef, closeButtonRef);
+
   if (!isOpen || !assessment) return null;
 
   const hasBreaking = assessment.affectedSubsystems.some(
@@ -35,7 +40,7 @@ export const EvoImpactAnalysisModal: React.FC<EvoImpactAnalysisModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 font-mono-tech animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Análisis de impacto de reemplazo" tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4 font-mono-tech animate-in fade-in duration-200">
       <div className="relative w-full max-w-xl bg-[#0d1017] border border-amber-500/50 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
         {/* Header */}
         <div className="p-6 border-b border-zinc-800 bg-[#121622] flex items-start justify-between gap-4">
@@ -55,7 +60,9 @@ export const EvoImpactAnalysisModal: React.FC<EvoImpactAnalysisModalProps> = ({
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
+            aria-label="Cerrar"
             onClick={onClose}
             className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer shrink-0 border border-zinc-800"
           >

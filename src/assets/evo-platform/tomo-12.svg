@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1050" role="img" aria-label="Motor de videojuegos, geometría tridimensional, trayectorias y colisiones">
+<defs>
+ <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#070914"/><stop offset=".6" stop-color="#0e1430"/><stop offset="1" stop-color="#05070d"/></linearGradient>
+ <linearGradient id="face1" x2="1" y2="1"><stop stop-color="#60a5fa" stop-opacity=".42"/><stop offset="1" stop-color="#172554" stop-opacity=".6"/></linearGradient>
+ <linearGradient id="face2" x2="1" y2="1"><stop stop-color="#c084fc" stop-opacity=".35"/><stop offset="1" stop-color="#2e1065" stop-opacity=".65"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#2997ff" stop-opacity=".32"/><stop offset="1" stop-color="#2997ff" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse"><path d="M42 0H0V42" fill="none" stroke="#93c5fd" stroke-opacity=".055"/></pattern>
+ <filter id="glow"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="840" height="1050" fill="url(#bg)"/><rect width="840" height="1050" fill="url(#grid)"/><ellipse cx="420" cy="480" rx="390" ry="400" fill="url(#halo)"/>
+<g stroke="#3b82f6" stroke-opacity=".28" fill="none"><path d="M420 610 40 940M420 610 160 940M420 610 290 940M420 610v330M420 610l130 330M420 610l260 330M420 610l380 330"/><path d="M335 670h170M260 720h320M180 780h480M95 855h650M40 940h760"/></g>
+<path d="M420 610 40 940h760Z" fill="#15234c" fill-opacity=".18"/>
+<g transform="translate(420 440)">
+ <path d="M0-190 160-98 0-5-160-98Z" fill="url(#face1)" stroke="#8fc4ff" stroke-width="3"/>
+ <path d="M-160-98 0-5v190l-160-95Z" fill="url(#face2)" stroke="#668be8" stroke-width="3"/>
+ <path d="M0-5 160-98V92L0 185Z" fill="#10214a" fill-opacity=".85" stroke="#60a5fa" stroke-width="3"/>
+ <g fill="none" stroke="#b9d9ff" stroke-opacity=".35"><path d="M0-190v185M-160-98 0 5 160-98M-80-144v190M80-144v190M-160-50 0 45 160-50M-160 0 0 95 160 0"/></g>
+ <ellipse cx="0" cy="5" rx="245" ry="142" fill="none" stroke="#c084fc" stroke-width="3" stroke-dasharray="10 9" filter="url(#glow)"/>
+</g>
+<path d="M120 520Q250 170 600 270T720 590" fill="none" stroke="#ffc82e" stroke-width="4" stroke-dasharray="12 9" filter="url(#glow)"/><path d="m700 560 20 30-36 2" fill="none" stroke="#ffc82e" stroke-width="4"/>
+<g fill="#07101f" stroke="#ffc82e" stroke-width="3"><circle cx="120" cy="520" r="13"/><circle cx="600" cy="270" r="13"/></g>
+<g transform="translate(210 700)"><path d="m0-35 30 17v35L0 35-30 17v-35Z" fill="#ffc82e" fill-opacity=".25" stroke="#ffc82e" stroke-width="3"/><circle r="7" fill="#fff1a8"/></g>
+<path d="M100 925h640" stroke="#60a5fa" stroke-opacity=".25"/><path d="M100 925h250" stroke="#60a5fa" stroke-width="3"/>
+</svg>

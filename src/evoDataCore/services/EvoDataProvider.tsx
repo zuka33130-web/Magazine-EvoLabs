@@ -9,6 +9,8 @@ import { EvoDataContext, type EvoDataContextValue } from './EvoDataContext';
 import type { CacheableCategory } from '../storage/telemetryStore';
 import type { DataCategory } from '../types/provenance.types';
 import type { EvoDataCoreConfig, EvoDataMonitorState } from '../types/system.types';
+import { EvoOperatingProvider } from '../../evoLab/EvoOperatingProvider';
+import { EvoLearningProvider } from '../../education/EvoLearningProvider';
 
 export interface EvoDataProviderProps {
   children: React.ReactNode;
@@ -134,6 +136,13 @@ export const EvoDataProvider: React.FC<EvoDataProviderProps> = ({
       getNetwork: (opts) => core.getNetwork(opts),
       getServices: (opts) => core.getServices(opts),
       getSnapshot: (opts) => core.getSnapshot(opts),
+      getTelemetryHistory: () => core.getTelemetryHistory(),
+      getSnapshotHistory: () => core.getSnapshotHistory(),
+      applyServiceExperiment: async (serviceName, action, options) => {
+        const response = await core.applyServiceExperiment(serviceName, action, options);
+        syncState();
+        return response;
+      },
       checkConnection,
       pairAgent,
       disconnectAgent,
@@ -146,6 +155,7 @@ export const EvoDataProvider: React.FC<EvoDataProviderProps> = ({
       autoRefreshEnabled,
       refresh,
       core,
+      syncState,
       checkConnection,
       pairAgent,
       disconnectAgent,
@@ -154,5 +164,9 @@ export const EvoDataProvider: React.FC<EvoDataProviderProps> = ({
     ]
   );
 
-  return <EvoDataContext.Provider value={value}>{children}</EvoDataContext.Provider>;
+  return (
+    <EvoDataContext.Provider value={value}>
+      <EvoOperatingProvider><EvoLearningProvider>{children}</EvoLearningProvider></EvoOperatingProvider>
+    </EvoDataContext.Provider>
+  );
 };

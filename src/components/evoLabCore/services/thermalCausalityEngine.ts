@@ -1,551 +1,295 @@
-// ============================================================================
-// EVO LABS DIGITAL COMPUTER LAB — THERMAL CAUSALITY & DEGRADATION ENGINE
-// Principle: "NO ANALIZAR SÓLO QUÉ FALLÓ, SINO POR QUÉ TERMINÓ FALLANDO.
-//              ESTUDIAR LA MACHINE COMO SISTEMA. CAUSA RAÍZ VS FACTORES VS CONSECUENCIA."
-// ============================================================================
+// Thermal investigation planner. Inventory ratings and questionnaires are not a
+// physical thermal test and must never manufacture a diagnosis or health score.
 
 import {
-  Machine,
-  ThermalCausalReport,
-  ThermalCausalNode,
-  ThermalCertaintyLevel,
-  GuidedThermalQuestion,
-  DirectedThermalTest,
   BuildComponentItem,
+  DirectedThermalTest,
+  EpistemicProvenance,
+  GuidedThermalQuestion,
+  Machine,
+  ThermalCausalNode,
+  ThermalCausalReport,
 } from '../types';
 
 export interface PreBuildThermalRisk {
-  isRisky: boolean;
+  /** Tri-state: null means that physical risk was not evaluated. */
+  isRisky: boolean | null;
   severity: 'CRITICAL_RISK' | 'HIGH_RISK' | 'MODERATE_WARNING' | 'BALANCED_SAFE' | 'UNKNOWN_INSUFFICIENT_DATA';
   title: string;
   summary: string;
+  /** Cooler marketing W minus CPU TDP is not a physical headroom. Always null here. */
   coolingHeadroomW: number | null;
-  airflowIndex: number | null; // 0-100 or null if UNKNOWN
+  airflowIndex: number | null;
   bottlenecks: string[];
   recommendations: string[];
 }
 
+type ObservedThermalResult = NonNullable<DirectedThermalTest['observedResult']>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function booleanOrNull(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function explicitPositive(value: number | null | undefined, provenance: EpistemicProvenance | undefined): number | null {
+  return provenance && provenance !== 'UNKNOWN' && typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function display(value: number | null, unit = ''): string {
+  return value === null ? 'UNKNOWN' : `${value}${unit}`;
+}
+
+/**
+ * Accepts only attributed measurements. A bare object in completedTests (or a
+ * truthy flag) is not evidence and leaves the protocol PENDING.
+ */
+function parseMeasuredResult(input: unknown): ObservedThermalResult | null {
+  if (!isRecord(input)) return null;
+  const nested = isRecord(input.observedResult) ? input.observedResult : input;
+  const provenance = input.provenance ?? nested.provenance;
+  const source = input.source ?? nested.source;
+  if ((provenance !== 'MEASURED' && provenance !== 'CALIBRATED') || typeof source !== 'string' || !source.trim() || /^UNKNOWN$/i.test(source.trim())) {
+    return null;
+  }
+  const result: ObservedThermalResult = {
+    peakTempC: finiteOrNull(nested.peakTempC),
+    ambientTempC: finiteOrNull(nested.ambientTempC),
+    throttlingDetected: booleanOrNull(nested.throttlingDetected),
+    fanSaturationPct: finiteOrNull(nested.fanSaturationPct),
+    clockRetentionPct: finiteOrNull(nested.clockRetentionPct),
+    vrmTempC: finiteOrNull(nested.vrmTempC),
+    provenance,
+    source: source.trim(),
+    recordedAt: typeof input.recordedAt === 'string' ? input.recordedAt : undefined,
+  };
+  const hasObservation = result.peakTempC !== null || result.throttlingDetected !== null || result.clockRetentionPct !== null || result.fanSaturationPct !== null;
+  return hasObservation ? result : null;
+}
+
+function question(
+  id: string,
+  text: string,
+  factorId: string,
+  options: { label: string; value: string; note: string }[],
+  answers: Record<string, string>,
+): GuidedThermalQuestion {
+  return {
+    id,
+    question: text,
+    selectedAnswer: answers[id],
+    options: options.map(option => ({
+      label: option.label,
+      value: option.value,
+      // Kept for schema compatibility; subjective answers carry no numeric probability.
+      causalWeight: { factorId, certaintyDelta: 0, note: option.note },
+    })),
+  };
+}
+
 export class ThermalCausalityEngine {
-  /**
-   * Evaluates the thermal design, history, and causal failure tree of a Machine.
-   * Strictly refuses to invent TDP, cooler capacity, fan count, or PSU wattage when provenance === 'UNKNOWN' or value <= 0.
-   */
   static analyzeMachineThermalCausality(
     machine: Machine,
     answers: Record<string, string> = {},
-    completedTests: Record<string, any> = {}
+    completedTests: Record<string, unknown> = {},
   ): ThermalCausalReport {
-    const cpuTdpW = machine.cpu?.provenance !== 'UNKNOWN' && (machine.cpu?.tdpW ?? 0) > 0 ? machine.cpu.tdpW : null;
-    const coolerCapW = machine.cooling?.provenance !== 'UNKNOWN' && (machine.cooling?.tdpCapacityW ?? 0) > 0 ? machine.cooling.tdpCapacityW : null;
-    const isDedicatedGpu = machine.gpu?.isDedicated ?? false;
-    const gpuPowerW =
-      machine.gpu?.provenance !== 'UNKNOWN'
-        ? (isDedicatedGpu ? ((machine.gpu?.powerW ?? 0) > 0 ? machine.gpu.powerW : null) : 15)
-        : null;
-    const hasCaseModel = Boolean(
-      machine.chassis?.provenance !== 'UNKNOWN' &&
-      machine.chassis?.model &&
-      machine.chassis.model !== 'UNKNOWN'
-    );
-    const caseModel = hasCaseModel ? machine.chassis!.model.toLowerCase() : '';
-    const fanCount = machine.fans?.provenance !== 'UNKNOWN' && (machine.fans?.count ?? 0) > 0 ? machine.fans!.count : null;
-    const psuWattageW = machine.psu?.provenance !== 'UNKNOWN' && (machine.psu?.wattageW ?? 0) > 0 ? machine.psu.wattageW : null;
+    const cpuTdpW = explicitPositive(machine.cpu?.tdpW, machine.cpu?.provenance);
+    const coolerCapW = explicitPositive(machine.cooling?.tdpCapacityW, machine.cooling?.provenance);
+    const gpuPowerW = explicitPositive(machine.gpu?.powerW, machine.gpu?.provenance);
+    const psuWattageW = explicitPositive(machine.psu?.wattageW, machine.psu?.provenance);
+    const fanCount = machine.fans?.provenance !== 'UNKNOWN' && Number.isInteger(machine.fans?.count) && (machine.fans?.count ?? -1) >= 0
+      ? machine.fans!.count
+      : null;
 
-    // Airflow restriction evaluation (only when chassis model is actually known)
-    const isCaseRestrictive =
-      hasCaseModel &&
-      (caseModel.includes('h510') ||
-        caseModel.includes('ciego') ||
-        caseModel.includes('solid') ||
-        caseModel.includes('quiet') ||
-        caseModel.includes('genérico') ||
-        caseModel.includes('silence'));
-
-    const coolingHeadroomW = coolerCapW !== null && cpuTdpW !== null ? coolerCapW - cpuTdpW : null;
-
-    // 1. Identify Root Cause Hypothesis (only compute deficits when both TDP and cooler are known)
-    let primaryRootCause: ThermalCausalNode;
-    if (coolingHeadroomW === null) {
-      primaryRootCause = {
-        id: 'rc-thermal-data-unknown',
-        kind: 'ROOT_CAUSE',
-        subsystem: 'cooling',
-        title: 'Datos Térmicos Insuficientes (Disipador o TDP UNKNOWN)',
-        description:
-          'No es posible calcular déficit o margen térmico porque la capacidad del disipador o el TDP real del procesador figuran como UNKNOWN.',
-        certainty: 'POSSIBLE',
-        evidence: [
-          `TDP de CPU: ${cpuTdpW !== null ? `${cpuTdpW}W` : 'UNKNOWN'}.`,
-          `Capacidad de disipador: ${coolerCapW !== null ? `${coolerCapW}W` : 'UNKNOWN'}.`,
-        ],
-      };
-    } else if (coolingHeadroomW < 0) {
-      primaryRootCause = {
-        id: 'rc-cooler-deficit',
-        kind: 'ROOT_CAUSE',
-        subsystem: 'cooling',
-        title: 'Sistema de Refrigeración Subdimensionado (Déficit Térmico Físico)',
-        description: `El disipador instalado (${coolerCapW}W de capacidad nominal) es incapaz de evacuar los ${cpuTdpW}W de TDP sostenido del procesador bajo cargas completas.`,
-        certainty: 'HIGHLY_PROBABLE',
-        evidence: [
-          `Capacidad de disipador: ${coolerCapW}W frente a consumo pico de CPU: ${cpuTdpW}W.`,
-          `Margen térmico negativo: ${coolingHeadroomW}W de déficit.`,
-        ],
-      };
-    } else if (coolingHeadroomW < 30) {
-      primaryRootCause = {
-        id: 'rc-cooler-marginal',
-        kind: 'ROOT_CAUSE',
-        subsystem: 'cooling',
-        title: 'Margen de Disipación Críticamente Ajustado',
-        description: `El cooler opera al límite térmico (${coolerCapW}W vs ${cpuTdpW}W). Cualquier incremento de temperatura ambiente o suciedad satura el bloque disipador.`,
-        certainty: 'PROBABLE',
-        evidence: [
-          `Margen térmico de apenas ${coolingHeadroomW}W.`,
-          `Falta de tolerancia para transitorios de potencia (PL2 / boost prolongado).`,
-        ],
-      };
-    } else if (isCaseRestrictive && fanCount !== null && fanCount <= 1) {
-      primaryRootCause = {
-        id: 'rc-airflow-choke',
-        kind: 'ROOT_CAUSE',
-        subsystem: 'case',
-        title: 'Asfixia de Flujo de Aire en Gabinete (Airflow Deficient)',
-        description: 'El chasis no suministra renovación volumétrica de aire fresco. La energía térmica disipada por la GPU y CPU recircula internamente.',
-        certainty: 'HIGHLY_PROBABLE',
-        evidence: [
-          `Gabinete restrictivo con panel frontal ciego.`,
-          `Únicamente ${fanCount} ventilador instalado${gpuPowerW !== null ? ` para un calor total de ~${cpuTdpW! + gpuPowerW}W` : ''}.`,
-        ],
-      };
-    } else {
-      primaryRootCause = {
-        id: 'rc-normal-wear',
-        kind: 'ROOT_CAUSE',
-        subsystem: 'cooling',
-        title: 'Degradación de Interfaz Térmica o Mantenimiento Físico',
-        description: 'La capacidad teórica del hardware es balanceada; la causa más probable converge hacia pasta térmica resecada, pérdida de tensión de anclaje o polvo.',
-        certainty: 'POSSIBLE',
-        evidence: [
-          `Dimensionamiento teórico en equilibrio (+${coolingHeadroomW}W de margen).`,
-          `Requiere corroborar estado físico de la pasta térmica y aletas de radiador.`,
-        ],
-      };
-    }
-
-    // 2. Identify Contributing Factors (only when backed by known values)
-    const contributingFactors: ThermalCausalNode[] = [];
-
-    if (fanCount !== null && fanCount <= 1) {
-      contributingFactors.push({
-        id: 'cf-fans-insufficient',
-        kind: 'CONTRIBUTING_FACTOR',
-        subsystem: 'fans',
-        title: 'Caudal de Ventilación Insuficiente (Presión Negativa / Estancamiento)',
-        description: `Solo cuenta con ${fanCount} ventilador en el chasis. La tasa de intercambio térmico (CFM) es insuficiente para evacuar el calor acumulado.`,
-        certainty: 'HIGHLY_PROBABLE',
-        evidence: [
-          cpuTdpW !== null && (gpuPowerW !== null || !isDedicatedGpu)
-            ? `${fanCount} ventilador para disipar ${cpuTdpW + (isDedicatedGpu ? (gpuPowerW ?? 0) : 0)}W de potencia térmica.`
-            : `${fanCount} ventilador declarado en chasis.`,
-        ],
-      });
-    }
-
-    if (isDedicatedGpu && gpuPowerW !== null && gpuPowerW >= 220) {
-      contributingFactors.push({
-        id: 'cf-gpu-heat-dump',
-        kind: 'CONTRIBUTING_FACTOR',
-        subsystem: 'gpu',
-        title: 'Transferencia de Calor Radiante de GPU a CPU',
-        description: `La placa de video disipa ${gpuPowerW}W dentro del volumen del gabinete, elevando la temperatura de aire interno que aspira el disipador del procesador.`,
-        certainty: 'PROBABLE',
-        evidence: [`GPU de alto consumo (${gpuPowerW}W TDP) compartiendo la misma cámara de aire.`],
-      });
-    }
-
-    if (isCaseRestrictive) {
-      contributingFactors.push({
-        id: 'cf-case-restriction',
-        kind: 'CONTRIBUTING_FACTOR',
-        subsystem: 'case',
-        title: 'Panel Frontal Restrictivo / Admisión Obstruida',
-        description: 'El diseño del gabinete carece de malla mesh permeable, forzando a los ventiladores a trabajar contra resistencia estática elevada.',
-        certainty: 'HIGHLY_PROBABLE',
-        evidence: [`Modelo de chasis identificado con admisión lateral angosta o panel cerrado.`],
-      });
-    }
-
-    // Process Guided Inquiry Answers
-    if (answers['dust_buildup'] === 'heavy') {
-      contributingFactors.push({
-        id: 'cf-dust-blanket',
-        kind: 'CONTRIBUTING_FACTOR',
-        subsystem: 'cooling',
-        title: 'Manta Aislante de Polvo en Disipador y Filtros',
-        description: 'La acumulación de polvo actúa como aislante térmico en las aletas de aluminio, reduciendo el coeficiente de convección en más del 40%.',
-        certainty: 'CONFIRMED',
-        evidence: ['Confirmado por inspección técnica del operador.'],
-      });
-    }
-
-    if (answers['thermal_paste_age'] === 'over_2_years') {
-      contributingFactors.push({
-        id: 'cf-paste-pumpout',
-        kind: 'CONTRIBUTING_FACTOR',
-        subsystem: 'cooling',
-        title: 'Degradación de Pasta Térmica (Pump-out y Resecamiento)',
-        description: 'El compuesto térmico ha superado su vida útil recomendada. La pérdida de solventes genera micro-burbujas de aire de alta resistencia térmica.',
-        certainty: 'HIGHLY_PROBABLE',
-        evidence: ['Más de 2 años sin renovación de compuesto térmico.'],
-      });
-    }
-
-    if (answers['cabinet_placement'] === 'enclosed_furniture') {
-      contributingFactors.push({
-        id: 'cf-enclosed-desk',
-        kind: 'CONTRIBUTING_FACTOR',
-        subsystem: 'case',
-        title: 'Ubicación en Mueble Cerrado (Bucle de Recirculación Térmica)',
-        description: 'El chasis toma aire caliente que él mismo expulsó por la parte posterior, elevando la temperatura ambiente local a más de 38°C.',
-        certainty: 'CONFIRMED',
-        evidence: ['Ubicación física confirmada en cavidad cerrada sin ventilación trasera.'],
-      });
-    }
-
-    // 3. Identify Consequences
-    const consequences: ThermalCausalNode[] = [
-      {
-        id: 'cq-thermal-throttling',
-        kind: 'CONSEQUENCE',
-        subsystem: 'cpu',
-        title: 'Thermal Throttling Frecuente (PROCHOT a 95°C-100°C)',
-        description: 'El microprocesador se ve forzado a reducir su multiplicador de reloj y voltaje VID para evitar el apagado catastrófico.',
-        certainty: coolingHeadroomW !== null && coolingHeadroomW <= 0 ? 'HIGHLY_PROBABLE' : 'PROBABLE',
-        evidence: ['Comportamiento térmico deducido de la relación potencia/disipación cuando los límites son alcanzados.'],
-      },
-      {
-        id: 'cq-fan-saturation',
-        kind: 'CONSEQUENCE',
-        subsystem: 'fans',
-        title: 'Saturación Acústica de Ventiladores al 100% PWM',
-        description: 'Los ventiladores operan continuamente a velocidad máxima, provocando desgaste acelerado de los rodamientos y ruido excesivo.',
-        certainty: 'PROBABLE',
-        evidence: ['Curva de BIOS forzada a 100% por superar umbral crítico de 80°C.'],
-      },
-      {
-        id: 'cq-vrm-thermal-stress',
-        kind: 'CONSEQUENCE',
-        subsystem: 'motherboard',
-        title: 'Estrés Térmico en Fases de Poder (VRM)',
-        description: 'Las etapas de potencia MOSFET del motherboard reciben aire caliente del disipador de CPU, operando a más de 95°C y degradando los capacitores sólidos.',
-        certainty: 'POSSIBLE',
-        evidence: ['Ausencia de flujo de aire fresco directo sobre los disipadores de VRM.'],
-      },
-      {
-        id: 'cq-unexpected-shutdowns',
-        kind: 'CONSEQUENCE',
-        subsystem: 'kernel',
-        title: 'Apagados de Emergencia por Disparo Térmico (Thermal Trip)',
-        description: 'Al superar los 105°C en el silicio, el hardware corta la señal POWER_OK para evitar la destrucción física del encapsulado.',
-        certainty: coolingHeadroomW !== null && coolingHeadroomW < -20 ? 'HIGHLY_PROBABLE' : 'POSSIBLE',
-        evidence: ['Déficit térmico severo cuando supera la capacidad de compensación del throttling.'],
-      },
-    ];
-
-    // Causal Chain
-    const causalChain = [
-      {
-        step: 1,
-        stage: coolingHeadroomW === null ? 'ESPECIFICACIÓN TÉRMICA PENDIENTE (UNKNOWN)' : 'DISEÑO TÉRMICO Y DISIPACIÓN BASE',
-        description: primaryRootCause.description,
-        nodeKind: 'ROOT_CAUSE' as const,
-      },
-      {
-        step: 2,
-        stage: 'FACTORES AGRAVANTES EN CASO REAL',
-        description: contributingFactors.length > 0 ? contributingFactors.map((c) => c.title).join(' • ') : 'Factores ambientales normales.',
-        nodeKind: 'CONTRIBUTING_FACTOR' as const,
-      },
-      {
-        step: 3,
-        stage: 'TEMPERATURA SOSTENIDA ELEVADA',
-        description: 'El calor acumulado supera la tasa de disipación convectiva. El silicio opera continuamente sobre los 85°C-95°C.',
-        nodeKind: 'CONSEQUENCE' as const,
-      },
-      {
-        step: 4,
-        stage: 'SATURACIÓN DE VENTILADORES',
-        description: 'Curvas de ventilación al 100% sin margen para enfriar el bloque disipador.',
-        nodeKind: 'CONSEQUENCE' as const,
-      },
-      {
-        step: 5,
-        stage: 'THERMAL THROTTLING & CAÍDA DE RELOJ',
-        description: 'Pérdida perceptible de FPS, tartamudeo (stuttering) y tiempos de render prolongados.',
-        nodeKind: 'CONSEQUENCE' as const,
-      },
-      {
-        step: 6,
-        stage: 'ESTRÉS ACUMULADO & FALLA ACTUAL',
-        description: 'Degradación térmica de pasta, soldaduras BGA o disparo de protección PROCHOT/Thermal Trip.',
-        nodeKind: 'CONSEQUENCE' as const,
-      },
-    ];
-
-    // Guided Inspection Questions Definition
     const guidedInquiry: GuidedThermalQuestion[] = [
-      {
-        id: 'inq_instability_time',
-        question: '¿La inestabilidad o caída de rendimiento aparece después de 10 a 20 minutos de uso intenso?',
-        options: [
-          { label: 'Sí, al principio funciona bien y luego empieza a fallar / apagar', value: 'yes_after_time', causalWeight: { factorId: 'rc-cooler-deficit', certaintyDelta: 20, note: 'Confirma saturación térmica progresiva del bloque de cobre/aluminio.' } },
-          { label: 'No, falla instantáneamente al abrir el juego o encender', value: 'instant', causalWeight: { factorId: 'rc-cooler-deficit', certaintyDelta: -10, note: 'Orienta hacia falla eléctrica de PSU o cortocircuito más que térmica.' } },
-          { label: 'Ocurre de forma completamente aleatoria en reposo', value: 'idle_random', causalWeight: { factorId: 'rc-cooler-deficit', certaintyDelta: -15, note: 'Orienta hacia software, drivers o memoria RAM inestable.' } },
-        ],
-        selectedAnswer: answers['inq_instability_time'],
-      },
-      {
-        id: 'inq_fan_saturation',
-        question: '¿Los ventiladores trabajan permanentemente a máxima velocidad (ruido constante de turbina)?',
-        options: [
-          { label: 'Sí, se ponen al 100% de inmediato y nunca bajan', value: 'always_100', causalWeight: { factorId: 'cq-fan-saturation', certaintyDelta: 25, note: 'Saturación confirmada de curva de refrigeración.' } },
-          { label: 'Suben y bajan de velocidad con normalidad', value: 'normal_curve', causalWeight: { factorId: 'cq-fan-saturation', certaintyDelta: -10, note: 'Curva PWM responde adecuadamente.' } },
-          { label: 'Giran muy despacio o casi no se escuchan', value: 'too_slow', causalWeight: { factorId: 'rc-cooler-deficit', certaintyDelta: 15, note: 'Posible falla en lectura de sensor o curva mal configurada en BIOS.' } },
-        ],
-        selectedAnswer: answers['inq_fan_saturation'],
-      },
-      {
-        id: 'dust_buildup',
-        question: '¿Existe acumulación visible de polvo en los filtros frontales o aletas del cooler?',
-        options: [
-          { label: 'Sí, capa visible y espesa de polvo o pelusas', value: 'heavy', causalWeight: { factorId: 'cf-dust-blanket', certaintyDelta: 30, note: 'Aislamiento térmico por suciedad comprobado.' } },
-          { label: 'Leve polvillo superficial', value: 'light', causalWeight: { factorId: 'cf-dust-blanket', certaintyDelta: 5, note: 'Impacto marginal.' } },
-          { label: 'Completamente limpio / recién soplado', value: 'clean', causalWeight: { factorId: 'cf-dust-blanket', certaintyDelta: -20, note: 'Descarta suciedad como factor contribuyente.' } },
-        ],
-        selectedAnswer: answers['dust_buildup'],
-      },
-      {
-        id: 'thermal_paste_age',
-        question: '¿Hace cuánto tiempo que no se renueva la pasta térmica del procesador?',
-        options: [
-          { label: 'Más de 2 años (o nunca se cambió desde fábrica)', value: 'over_2_years', causalWeight: { factorId: 'cf-paste-pumpout', certaintyDelta: 25, note: 'Degradación por envejecimiento de polímeros térmicos.' } },
-          { label: 'Entre 6 meses y 1 año', value: '1_year', causalWeight: { factorId: 'cf-paste-pumpout', certaintyDelta: 5, note: 'Vida útil promedio aceptable.' } },
-          { label: 'Menos de 3 meses / pasta nueva de calidad', value: 'fresh', causalWeight: { factorId: 'cf-paste-pumpout', certaintyDelta: -25, note: 'Descarta pasta térmica degradada.' } },
-        ],
-        selectedAnswer: answers['thermal_paste_age'],
-      },
-      {
-        id: 'case_panel_type',
-        question: '¿Qué tipo de panel frontal posee el gabinete?',
-        options: [
-          { label: 'Panel ciego de plástico / vidrio cerrado con rejillas laterales angostas', value: 'closed_glass', causalWeight: { factorId: 'cf-case-restriction', certaintyDelta: 25, note: 'Restricción física severa de flujo.' } },
-          { label: 'Malla metálica perforada (Mesh) abierta', value: 'mesh_front', causalWeight: { factorId: 'cf-case-restriction', certaintyDelta: -25, note: 'Excelente entrada de aire fresco.' } },
-          { label: 'Gabinete abierto / banco de pruebas abierto', value: 'open_bench', causalWeight: { factorId: 'cf-case-restriction', certaintyDelta: -30, note: 'Sin resistencia de flujo de chasis.' } },
-        ],
-        selectedAnswer: answers['case_panel_type'],
-      },
-      {
-        id: 'cabinet_placement',
-        question: '¿Dónde está ubicada físicamente la computadora?',
-        options: [
-          { label: 'Dentro de un mueble / hueco de escritorio cerrado por los costados y atrás', value: 'enclosed_furniture', causalWeight: { factorId: 'cf-enclosed-desk', certaintyDelta: 30, note: 'Recirculación de aire viciado comprobada.' } },
-          { label: 'Sobre el escritorio o suelo con al menos 15-20cm de espacio libre alrededor', value: 'open_space', causalWeight: { factorId: 'cf-enclosed-desk', certaintyDelta: -20, note: 'Buena renovación de aire ambiente.' } },
-          { label: 'Cerca de un radiador de calefacción o ventana al sol', value: 'near_heat_source', causalWeight: { factorId: 'cf-enclosed-desk', certaintyDelta: 20, note: 'Temperatura ambiente elevada inducida.' } },
-        ],
-        selectedAnswer: answers['cabinet_placement'],
-      },
-      {
-        id: 'temp_recovery_speed',
-        question: 'Al cerrar el juego o carga pesada, ¿la temperatura desciende de inmediato a ~45°C?',
-        options: [
-          { label: 'Sí, baja rápidamente en 10-15 segundos', value: 'fast_recovery', causalWeight: { factorId: 'rc-airflow-choke', certaintyDelta: -15, note: 'Indica buen contacto con disipador, limitación de airflow de caja.' } },
-          { label: 'No, permanece caliente durante varios minutos (calor atrapado)', value: 'slow_heat_soak', causalWeight: { factorId: 'rc-airflow-choke', certaintyDelta: 25, note: 'Heat-soaking evidente por falta de ventiladores de extracción.' } },
-        ],
-        selectedAnswer: answers['temp_recovery_speed'],
-      },
+      question('inq_instability_time', '¿Cuándo aparece el síntoma respecto del inicio de la carga?', 'rc-thermal-unknown', [
+        { label: 'Después de un periodo bajo carga sostenida', value: 'yes_after_time', note: 'Dato temporal para investigar; compatible con varias causas térmicas y no térmicas.' },
+        { label: 'Inmediatamente al iniciar carga o encender', value: 'instant', note: 'No descarta temperatura; requiere registrar logs, potencia y secuencia de arranque.' },
+        { label: 'También en reposo o sin patrón', value: 'idle_random', note: 'Ampliar investigación a memoria, drivers, energía y almacenamiento.' },
+      ], answers),
+      question('inq_fan_saturation', '¿Qué comportamiento acústico se observa? (el ruido no equivale a % PWM/RPM)', 'cf-fan-observation', [
+        { label: 'Ruido alto sostenido, sin tacómetro', value: 'always_loud_unmeasured', note: 'Observación subjetiva; medir PWM y RPM antes de atribuir saturación.' },
+        { label: 'Varía con la carga', value: 'normal_curve', note: 'No certifica caudal ni ausencia de límite térmico.' },
+        { label: 'No se percibe cambio / UNKNOWN', value: 'unknown', note: 'Registrar RPM/PWM reales con instrumentación compatible.' },
+      ], answers),
+      question('dust_buildup', '¿Se inspeccionaron visualmente filtros y aletas?', 'cf-dust-observed', [
+        { label: 'Obstrucción visible importante', value: 'heavy', note: 'Confirma presencia reportada de residuo, no su delta térmico ni causalidad.' },
+        { label: 'Polvo superficial leve', value: 'light', note: 'Documentar con foto; no asignar porcentaje de pérdida.' },
+        { label: 'Sin obstrucción visible', value: 'clean', note: 'Una inspección visual no descarta montaje, pasta o sensores.' },
+      ], answers),
+      question('thermal_paste_age', '¿Existe registro de instalación del cooler/interfaz térmica?', 'cf-mount-unknown', [
+        { label: 'Fecha o historial desconocido / más de 2 años', value: 'over_2_years', note: 'La edad sola no demuestra pump-out, resecamiento ni mala resistencia térmica.' },
+        { label: 'Instalación reciente documentada', value: 'fresh', note: 'Conservar compuesto, presión de montaje y resultado del ensayo.' },
+      ], answers),
+      question('case_panel_type', '¿Qué construcción frontal tiene el gabinete (por observación/ficha, no por su nombre)?', 'cf-case-front-observed', [
+        { label: 'Panel mayormente cerrado con aberturas laterales', value: 'closed_glass', note: 'Candidato para ensayo A/B; la geometría sola no cuantifica restricción.' },
+        { label: 'Malla perforada / abierto', value: 'mesh_front', note: 'No garantiza caudal: filtros, fans y presión siguen UNKNOWN.' },
+        { label: 'Banco abierto', value: 'open_bench', note: 'Contexto del ensayo; no equivale a un gabinete cerrado.' },
+      ], answers),
+      question('cabinet_placement', '¿Dónde está ubicada la PC durante el síntoma?', 'cf-placement-observed', [
+        { label: 'Cavidad cerrada o escape obstruido', value: 'enclosed_furniture', note: 'Medir aire de admisión y comparar en espacio libre; no asumir 38 °C.' },
+        { label: 'Espacio ventilado documentado', value: 'open_space', note: 'Registrar temperatura ambiente real junto a la admisión.' },
+        { label: 'Junto a fuente de calor / sol directo', value: 'near_heat_source', note: 'Controlar esta variable antes del A/B.' },
+      ], answers),
     ];
 
-    // Directed Tests Definition
-    const directedTests: DirectedThermalTest[] = [
+    const testInputs: { id: string; title: string; targetSubsystem: DirectedThermalTest['targetSubsystem']; durationSeconds: number; instructions: string; expectedMetric: string; targetNodeId: string }[] = [
       {
         id: 'test_cpu_sustained_stress',
-        title: 'Prueba de Carga Térmica Sostenida de CPU (Rampa a 100% TDP)',
+        title: 'Protocolo externo: carga sostenida de CPU con sensores y reloj efectivo',
         targetSubsystem: 'cooling',
-        durationSeconds: 180,
-        instructions: 'Aplica carga de cálculo con instrucciones vectoriales AVX durante 3 minutos y monitorea la pendiente de temperatura y velocidad de fans.',
-        expectedMetric: 'T_delta < 45°C sobre ambiente; reloj nominal sostenido sin PROCHOT.',
-        observedResult: completedTests['test_cpu_sustained_stress'],
-        hypothesisImpact: {
-          targetNodeId: 'rc-cooler-deficit',
-          newCertainty: 'CONFIRMED',
-          verdict: 'Si la CPU supera los 95°C y hace throttling en menos de 90 segundos, se confirma cooler subdimensionado.',
-        },
-        status: completedTests['test_cpu_sustained_stress'] ? 'COMPLETED' : 'PENDING',
+        durationSeconds: 900,
+        instructions: 'Fuera de la web: registrar ambiente, carga, potencia de CPU, temperatura por sensor identificado, reloj efectivo y flags de límite hasta estabilizar. La web no aplica AVX ni lee PROCHOT.',
+        expectedMetric: 'Serie temporal con fuente/unidades y criterio específico del SKU; no existe un delta °C universal de aprobado.',
+        targetNodeId: 'rc-thermal-unknown',
       },
       {
         id: 'test_airflow_delta_panel',
-        title: 'Prueba de Diagnóstico Diferencial de Gabinete (Panel Lateral Abierto vs Cerrado)',
+        title: 'Protocolo A/B: panel cerrado vs abierto con una sola variable',
         targetSubsystem: 'case',
-        durationSeconds: 120,
-        instructions: 'Compara la temperatura máxima de CPU y GPU bajo carga con el panel lateral puesto frente al panel retirado.',
-        expectedMetric: 'Diferencia ≤ 4°C entre cerrado y abierto.',
-        observedResult: completedTests['test_airflow_delta_panel'],
-        hypothesisImpact: {
-          targetNodeId: 'cf-case-restriction',
-          newCertainty: 'CONFIRMED',
-          verdict: 'Si al retirar el panel la temperatura desciende más de 10°C, se confirma que el gabinete estrangula la ventilación.',
-        },
-        status: completedTests['test_airflow_delta_panel'] ? 'COMPLETED' : 'PENDING',
+        durationSeconds: 900,
+        instructions: 'Repetir la misma carga y ambiente comparable con panel cerrado y abierto; guardar ambas series de CPU/GPU y RPM. Un único pico no constituye A/B.',
+        expectedMetric: 'Dos series atribuidas, mediana/plateaus y dispersión; el efecto depende del diseño y la carga.',
+        targetNodeId: 'cf-case-front-observed',
       },
       {
         id: 'test_fan_saturation_curve',
-        title: 'Prueba de Respuesta y Saturación Acústica de Ventiladores',
+        title: 'Protocolo: correspondencia PWM ordenado vs RPM de tacómetro',
         targetSubsystem: 'fans',
-        durationSeconds: 60,
-        instructions: 'Evalúa la correlación entre el ciclo de trabajo PWM de la placa base y las RPM reales leídas por el tacómetro.',
-        expectedMetric: 'Ventiladores alcanzan RPM nominales sin roces ni saturación prematura.',
-        observedResult: completedTests['test_fan_saturation_curve'],
+        durationSeconds: 300,
+        instructions: 'Registrar PWM solicitado y RPM reales en varios puntos, identificando cada fan. El ruido percibido no reemplaza el tacómetro.',
+        expectedMetric: 'Pares PWM/RPM con fuente y tolerancias del ventilador; no se deduce desgaste de rodamientos.',
+        targetNodeId: 'cf-fan-observation',
+      },
+    ];
+
+    const directedTests: DirectedThermalTest[] = testInputs.map(definition => {
+      const observedResult = parseMeasuredResult(completedTests[definition.id]);
+      const confirmsThermalEvent = definition.id === 'test_cpu_sustained_stress'
+        && observedResult?.peakTempC !== null
+        && observedResult?.ambientTempC !== null
+        && observedResult?.clockRetentionPct !== null
+        && observedResult?.throttlingDetected === true;
+      return {
+        id: definition.id,
+        title: definition.title,
+        targetSubsystem: definition.targetSubsystem,
+        durationSeconds: definition.durationSeconds,
+        instructions: definition.instructions,
+        expectedMetric: definition.expectedMetric,
+        observedResult: observedResult ?? undefined,
+        status: observedResult ? 'COMPLETED' : 'PENDING',
         hypothesisImpact: {
-          targetNodeId: 'cq-fan-saturation',
-          newCertainty: 'CONFIRMED',
-          verdict: 'Verifica si la curva de ventilación está agotando el régimen útil de los ventiladores.',
+          targetNodeId: definition.targetNodeId,
+          newCertainty: confirmsThermalEvent ? 'CONFIRMED' : 'POSSIBLE',
+          verdict: confirmsThermalEvent
+            ? 'La medición adjunta acredita un evento de throttling en esa ejecución; todavía debe aislarse cooler, montaje, ambiente, airflow, límite de potencia o sensor.'
+            : 'Resultado ausente o sin procedencia MEASURED/CALIBRATED + fuente: no modifica la certeza ni confirma una causa física.',
         },
-        status: completedTests['test_fan_saturation_curve'] ? 'COMPLETED' : 'PENDING',
-      },
-    ];
+      };
+    });
 
-    // Compute Overall Certainty
-    let overallCertainty: ThermalCertaintyLevel = primaryRootCause.certainty;
-    const answeredCount = Object.keys(answers).length;
-    if (answeredCount >= 4 && primaryRootCause.certainty === 'HIGHLY_PROBABLE') {
-      overallCertainty = 'CONFIRMED';
+    const cpuTest = directedTests[0];
+    const measuredCpu = cpuTest.observedResult;
+    const thermalEventConfirmed = cpuTest.hypothesisImpact.newCertainty === 'CONFIRMED' && Boolean(measuredCpu);
+    const metricsMeasured: Record<string, string | number> = {};
+    if (measuredCpu) {
+      if (measuredCpu.peakTempC !== null) metricsMeasured.peakTempC = measuredCpu.peakTempC;
+      if (measuredCpu.ambientTempC !== null) metricsMeasured.ambientTempC = measuredCpu.ambientTempC;
+      if (measuredCpu.clockRetentionPct !== null) metricsMeasured.clockRetentionPct = measuredCpu.clockRetentionPct;
+      if (measuredCpu.fanSaturationPct !== null) metricsMeasured.fanSaturationPct = measuredCpu.fanSaturationPct;
     }
 
-    // Prevention Roadmap ("¿CÓMO EVITAMOS QUE VUELVA A PASAR?")
-    const needCoolerUpgrade = coolingHeadroomW !== null && coolingHeadroomW < 20;
-    const needMoreFans = fanCount !== null && fanCount < 3;
-    const preventionRoadmap = [
-      {
-        action: coolingHeadroomW === null
-          ? 'Registrar modelo y capacidad TDP de disipador/CPU para calcular el margen térmico real'
-          : needCoolerUpgrade
-          ? 'Actualizar a disipador de doble torre (Dual Tower) o AIO 240/360mm'
-          : 'Reemplazar pasta térmica por compuesto cerámico de 12.5 W/m-K',
-        priority: 'CRITICAL' as const,
-        expectedDeltaC: needCoolerUpgrade ? '-14°C a -20°C bajo carga plena' : '-6°C a -10°C',
-        estimatedCostUsd: needCoolerUpgrade ? 45 : coolingHeadroomW === null ? 0 : 8,
-        rationale: coolingHeadroomW === null
-          ? 'Sin TDP o capacidad nominal del cooler declarados no es posible determinar si existe déficit térmico.'
-          : 'Restaura el margen térmico positivo del silicio sobre el disipador.',
-      },
-      {
-        action: fanCount === null
-          ? 'Inspeccionar visualmente y registrar cantidad y tamaño de ventiladores del gabinete'
-          : needMoreFans
-          ? 'Instalar 2 ventiladores frontales PWM de 120mm para presión positiva'
-          : 'Invertir ventilador trasero a orientación de extracción directa',
-        priority: 'HIGH' as const,
-        expectedDeltaC: '-7°C a -12°C en temperatura interna de caja',
-        estimatedCostUsd: needMoreFans ? 18 : 0,
-        rationale: 'Garantiza ingreso continuo de aire fresco desde el frente y expulsión del calor de la GPU.',
-      },
-      {
-        action: 'Reubicar el gabinete con 20cm de separación respecto a paredes o muebles cerrados',
-        priority: 'RECOMMENDED' as const,
-        expectedDeltaC: '-4°C a -6°C en temperatura de admisión',
-        estimatedCostUsd: 0,
-        rationale: 'Evita la recirculación de aire caliente viciado de escape.',
-      },
-      {
-        action: 'Ajustar curva de ventilación en BIOS: 50% PWM hasta 65°C y rampa a 100% solo por encima de 85°C',
-        priority: 'RECOMMENDED' as const,
-        expectedDeltaC: 'Mitiga fatiga mecánica de ventiladores y ruido innecesario',
-        estimatedCostUsd: 0,
-        rationale: 'Reduce la saturación auditiva sin comprometer la seguridad térmica del encapsulado.',
-      },
-    ];
+    const primaryRootCause: ThermalCausalNode = thermalEventConfirmed && measuredCpu
+      ? {
+          id: 'rc-thermal-event-observed',
+          kind: 'ROOT_CAUSE',
+          subsystem: 'cooling',
+          title: 'Evento de throttling térmico observado; mecanismo físico aún no aislado',
+          description: `El ensayo atribuido reporta throttling con pico ${measuredCpu.peakTempC} °C y ambiente ${measuredCpu.ambientTempC} °C. Acredita el evento en esa corrida, no que el cooler esté subdimensionado ni una degradación histórica.`,
+          certainty: 'CONFIRMED',
+          evidence: [`${measuredCpu.source} · ${measuredCpu.provenance}`, 'Causalidad específica pendiente de ensayos A/B de montaje, potencia y airflow.'],
+          metricsMeasured,
+        }
+      : {
+          id: 'rc-thermal-unknown',
+          kind: 'ROOT_CAUSE',
+          subsystem: 'cooling',
+          title: 'Causa térmica primaria NO DETERMINADA',
+          description: 'No hay un ensayo térmico atribuido que confirme un evento y aísle su causa. TDP, watts comerciales del cooler, cantidad de fans y nombre del gabinete no se restan ni se convierten en diagnóstico.',
+          certainty: 'POSSIBLE',
+          evidence: [
+            `Referencia CPU declarada: ${display(cpuTdpW, ' W')}; capacidad comercial cooler: ${display(coolerCapW, ' W')} (escalas no normalizadas).`,
+            `GPU power declarado: ${display(gpuPowerW, ' W')}; fans: ${fanCount ?? 'UNKNOWN'}; PSU rating: ${display(psuWattageW, ' W')}. Ninguno acredita temperatura ni causa.`,
+          ],
+        };
 
-    // Machine Health Model (null when underlying physical parameters are UNKNOWN)
-    let thermalHealthScore: number | null = null;
-    if (coolingHeadroomW !== null) {
-      thermalHealthScore = 85;
-      if (coolingHeadroomW < -20) thermalHealthScore = 30;
-      else if (coolingHeadroomW < 0) thermalHealthScore = 50;
-      else if (coolingHeadroomW < 25) thermalHealthScore = 68;
+    const contributingFactors: ThermalCausalNode[] = [];
+    const addObservation = (condition: boolean, id: string, subsystem: ThermalCausalNode['subsystem'], title: string, description: string, evidence: string) => {
+      if (condition) contributingFactors.push({ id, kind: 'CONTRIBUTING_FACTOR', subsystem, title, description, certainty: 'POSSIBLE', evidence: [evidence, 'Observación declarada; magnitud y contribución causal requieren ensayo.'] });
+    };
+    addObservation(answers.dust_buildup === 'heavy' || answers.dust_buildup === 'light', 'cf-dust-observed', 'cooling', 'Residuo visible declarado en filtros/aletas', 'Candidato a intervenir y volver a medir; no se asigna porcentaje de aislamiento.', `Respuesta dust_buildup=${answers.dust_buildup}.`);
+    addObservation(answers.cabinet_placement === 'enclosed_furniture' || answers.cabinet_placement === 'near_heat_source', 'cf-placement-observed', 'case', 'Ubicación/admisión a controlar', 'La recirculación o fuente externa debe comprobarse midiendo aire de admisión y un A/B de ubicación.', `Respuesta cabinet_placement=${answers.cabinet_placement}.`);
+    addObservation(answers.case_panel_type === 'closed_glass', 'cf-case-front-observed', 'case', 'Panel frontal cerrado declarado', 'Hipótesis de restricción para el A/B de panel; no se infiere por modelo comercial.', 'Respuesta case_panel_type=closed_glass.');
+    addObservation(answers.thermal_paste_age === 'over_2_years', 'cf-mount-unknown', 'cooling', 'Historial de interfaz/montaje antiguo o desconocido', 'La antigüedad no demuestra degradación; inspeccionar montaje y comparar antes/después.', 'Respuesta thermal_paste_age=over_2_years.');
 
-      if (isCaseRestrictive && fanCount !== null && fanCount <= 1) {
-        thermalHealthScore -= 15;
-      }
-      thermalHealthScore = Math.max(20, Math.min(100, thermalHealthScore));
-    }
-
-    const currentHealthScore = thermalHealthScore !== null ? Math.max(20, Math.min(100, thermalHealthScore + 5)) : null;
-
-    const powerHealthScore =
-      psuWattageW !== null && cpuTdpW !== null && (gpuPowerW !== null || !isDedicatedGpu)
-        ? Math.max(30, Math.min(100, psuWattageW >= cpuTdpW + (gpuPowerW ?? 15) + 150 ? 90 : 60))
-        : null;
+    const consequences: ThermalCausalNode[] = thermalEventConfirmed && measuredCpu ? [{
+      id: 'cq-observed-throttling',
+      kind: 'CONSEQUENCE',
+      subsystem: 'cpu',
+      title: 'Reducción de reloj/límite térmico reportado en la corrida',
+      description: `Retención de reloj registrada: ${display(measuredCpu.clockRetentionPct, ' %')}. No se extrapola a FPS, PWM, VRM, apagados ni daño BGA sin sus propias mediciones.`,
+      certainty: 'CONFIRMED',
+      evidence: [`${measuredCpu.source} · flag throttlingDetected=true`],
+      metricsMeasured,
+    }] : [];
 
     return {
       machineId: machine.id,
-      overallVerdict: `Causa Primaria: ${primaryRootCause.title}`,
-      overallCertainty,
+      overallVerdict: thermalEventConfirmed
+        ? 'Evento térmico acreditado en una corrida; causa física primaria todavía NO AISLADA.'
+        : 'INCONCLUSO: sin ensayo térmico atribuido no se emite causa primaria, temperatura histórica ni estado de salud.',
+      overallCertainty: thermalEventConfirmed ? 'CONFIRMED' : 'POSSIBLE',
       primaryRootCause,
       contributingFactors,
       consequences,
-      causalChain,
-      historicalTelemetryStatus: 'NOT_AVAILABLE_RECONSTRUCTED',
+      causalChain: [
+        { step: 1, stage: 'INVENTARIO Y SÍNTOMA DECLARADO', description: primaryRootCause.description, nodeKind: 'ROOT_CAUSE' },
+        { step: 2, stage: 'ENSAYO BASE INSTRUMENTADO', description: 'Capturar series de ambiente, temperatura, potencia, reloj efectivo y flags con fuente identificada.', nodeKind: 'CONTRIBUTING_FACTOR' },
+        { step: 3, stage: 'AISLAMIENTO DE UNA VARIABLE', description: 'Comparar montaje, límite de potencia, panel o fans por separado bajo carga reproducible.', nodeKind: 'CONTRIBUTING_FACTOR' },
+        { step: 4, stage: 'ATRIBUCIÓN ACOTADA', description: 'Sólo reportar como CONFIRMED el evento/cambio efectivamente medido; no extrapolar a degradación o salud global.', nodeKind: 'CONSEQUENCE' },
+      ],
+      historicalTelemetryStatus: 'NOT_AVAILABLE',
       reconstructionBasis: [
-        `TDP nominal CPU (${cpuTdpW !== null ? `${cpuTdpW}W` : 'UNKNOWN'}) vs Capacidad Cooler (${coolerCapW !== null ? `${coolerCapW}W` : 'UNKNOWN'}).`,
-        `Carga térmica de GPU (${gpuPowerW !== null ? `${gpuPowerW}W` : 'UNKNOWN'}) y gabinete (${hasCaseModel ? machine.chassis!.model : 'UNKNOWN'}).`,
-        `Conteo de ventiladores de chasis (${fanCount !== null ? fanCount : 'UNKNOWN'}) y fuente PSU (${psuWattageW !== null ? `${psuWattageW}W` : 'UNKNOWN'}).`,
+        'No se reconstruye historial térmico a partir de inventario.',
+        `Referencias declaradas: CPU ${display(cpuTdpW, ' W')}; cooler ${display(coolerCapW, ' W')}; GPU ${display(gpuPowerW, ' W')}; PSU ${display(psuWattageW, ' W')}. No se calcula headroom con estas escalas.`,
       ],
       guidedInquiry,
       directedTests,
-      preventionRoadmap,
+      preventionRoadmap: [
+        { action: 'Documentar ambiente, montaje, carga y capturar baseline térmico con sensores identificados.', priority: 'HIGH', expectedDeltaC: 'UNKNOWN', estimatedCostUsd: null, rationale: 'Sin baseline reproducible no puede cuantificarse beneficio ni riesgo.' },
+        { action: 'Si hay residuo u obstrucción declarada, corregir sólo esa condición y repetir el mismo protocolo.', priority: 'RECOMMENDED', expectedDeltaC: 'UNKNOWN', estimatedCostUsd: null, rationale: 'El delta y el costo dependen de la unidad; no se prometen °C genéricos.' },
+        { action: 'Evaluar cooler/fans/límites de potencia sólo después de aislar la variable y consultar especificaciones del SKU.', priority: 'RECOMMENDED', expectedDeltaC: 'UNKNOWN', estimatedCostUsd: null, rationale: 'Evita compras o curvas PWM universales sin evidencia.' },
+      ],
       healthModel: {
-        currentHealthScore,
-        thermalHealthScore,
-        powerHealthScore,
-        coolingHeadroomW,
-        upgradeHeadroom:
-          coolingHeadroomW === null
-            ? 'UNKNOWN'
-            : coolingHeadroomW > 40 && (fanCount === null || fanCount >= 3)
-            ? 'HIGH'
-            : coolingHeadroomW > 10
-            ? 'MODERATE'
-            : 'RESTRICTED',
-        workloadSuitability:
-          thermalHealthScore === null
-            ? 'UNKNOWN'
-            : thermalHealthScore >= 70
-            ? 'OPTIMAL'
-            : thermalHealthScore >= 50
-            ? 'ACCEPTABLE'
-            : 'THERMALLY_CHOKED',
-        longTermRisk:
-          thermalHealthScore === null
-            ? 'UNKNOWN'
-            : thermalHealthScore < 45
-            ? 'CRITICAL_DEGRADATION'
-            : thermalHealthScore < 65
-            ? 'ELEVATED'
-            : 'BALANCED_STABLE',
-        riskAnalysisNote:
-          thermalHealthScore === null
-            ? 'Métricas térmicas o de potencia en estado UNKNOWN. No se emite puntaje ni diagnóstico sobre valores inexistentes.'
-            : thermalHealthScore < 60
-            ? 'Riesgo elevado de envejecimiento prematuro de soldaduras BGA y fatiga térmica en VRM debido a operación continuada al límite de disipación.'
-            : 'Configuración térmicamente controlada con margen seguro para cargas de trabajo continuas.',
+        currentHealthScore: null,
+        thermalHealthScore: null,
+        powerHealthScore: null,
+        coolingHeadroomW: null,
+        upgradeHeadroom: 'UNKNOWN',
+        workloadSuitability: 'UNKNOWN',
+        longTermRisk: 'UNKNOWN',
+        riskAnalysisNote: 'No existe un score de salud/headroom validado a partir de ratings o cuestionario. Una corrida con throttling tampoco cuantifica envejecimiento BGA/VRM ni margen seguro.',
       },
     };
   }
 
-  /**
-   * Pre-build Design Thermal Risk Analysis (Used in Universal PC Builder BEFORE buying)
-   */
   static assessPreBuildThermalRisk(components: {
     cpu?: BuildComponentItem;
     cooling?: BuildComponentItem;
@@ -553,91 +297,19 @@ export class ThermalCausalityEngine {
     fans?: BuildComponentItem;
     gpu?: BuildComponentItem;
   }): PreBuildThermalRisk {
-    const { cpu, cooling, case: caseItem, fans, gpu } = components;
-
-    const cpuMatch = cpu?.specsSummary.match(/(\d+)\s*W\s*TDP/i);
-    const coolerMatch = cooling?.specsSummary.match(/(\d+)\s*W/i);
-    const gpuMatch = gpu?.specsSummary.match(/(\d+)\s*W/i);
-
-    const cpuTdpW = cpuMatch ? parseInt(cpuMatch[1], 10) : null;
-    const coolerCapW = coolerMatch ? parseInt(coolerMatch[1], 10) : null;
-    const gpuPowerW = gpuMatch ? parseInt(gpuMatch[1], 10) : null;
-    const caseModel = caseItem?.model?.toLowerCase() || '';
-
-    const isRestrictiveCase =
-      Boolean(caseModel) &&
-      (caseModel.includes('h510') ||
-        caseModel.includes('ciego') ||
-        caseModel.includes('solid') ||
-        caseModel.includes('genérico'));
-
-    const coolingHeadroomW = coolerCapW !== null && cpuTdpW !== null ? coolerCapW - cpuTdpW : null;
-    const bottlenecks: string[] = [];
-    const recommendations: string[] = [];
-
-    let isRisky = false;
-    let severity: PreBuildThermalRisk['severity'] =
-      coolingHeadroomW === null ? 'UNKNOWN_INSUFFICIENT_DATA' : 'BALANCED_SAFE';
-
-    if (coolingHeadroomW !== null && cpuTdpW !== null && coolerCapW !== null) {
-      if (coolingHeadroomW < 0) {
-        isRisky = true;
-        severity = 'CRITICAL_RISK';
-        bottlenecks.push(`Cooler subdimensionado (${coolerCapW}W < ${cpuTdpW}W de CPU).`);
-        recommendations.push(`Elegir un disipador de mayor capacidad (mínimo ${cpuTdpW + 35}W TDP).`);
-      } else if (coolingHeadroomW < 25 && cpuTdpW >= 105) {
-        isRisky = true;
-        severity = 'HIGH_RISK';
-        bottlenecks.push(`Margen térmico muy estrecho (+${coolingHeadroomW}W) para un procesador de alto consumo.`);
-        recommendations.push('Recomendado disipador de doble torre o líquida 240mm para evitar throttling.');
-      }
-    } else {
-      recommendations.push('Especificá el TDP nominal de la CPU y la capacidad en Watts del disipador para calcular el margen térmico.');
-    }
-
-    if (isRestrictiveCase && gpuPowerW !== null && gpuPowerW >= 220) {
-      isRisky = true;
-      if (severity !== 'CRITICAL_RISK') severity = 'HIGH_RISK';
-      bottlenecks.push(`Gabinete con flujo restringido alojando una GPU de ${gpuPowerW}W.`);
-      recommendations.push('Seleccionar un gabinete con frontal Mesh para permitir entrada de aire frío.');
-    }
-
-    if (!fans && gpuPowerW !== null && gpuPowerW >= 200) {
-      bottlenecks.push('No se han especificado ventiladores de chasis adicionales.');
-      recommendations.push('Incorporar al menos 2 ventiladores frontales y 1 trasero.');
-    }
-
-    let airflowIndex: number | null = null;
-    if (coolingHeadroomW !== null) {
-      airflowIndex = 75;
-      if (isRestrictiveCase) airflowIndex -= 30;
-      if (coolingHeadroomW < 0) airflowIndex -= 25;
-      if (gpuPowerW !== null && gpuPowerW >= 250) airflowIndex -= 10;
-      airflowIndex = Math.max(15, Math.min(100, airflowIndex));
-    }
-
+    const recommendations = [
+      'Verificar especificación oficial del cooler para el socket, altura del gabinete y límites de potencia del SKU concreto; no comparar W comerciales con TDP como si fueran la misma magnitud.',
+      'Documentar ventilación incluida, filtros, GPU y ambiente previsto; planificar un ensayo sostenido posterior al armado.',
+    ];
+    if (!components.cooling || !components.cpu) recommendations.unshift('Seleccionar CPU y cooler con fichas completas; faltan componentes para revisar siquiera el montaje mecánico.');
     return {
-      isRisky,
-      severity,
-      title:
-        severity === 'UNKNOWN_INSUFFICIENT_DATA'
-          ? 'MARGEN TÉRMICO PENDIENTE DE ESPECIFICACIÓN (UNKNOWN)'
-          : severity === 'CRITICAL_RISK'
-          ? 'RIESGO TÉRMICO CRÍTICO DETECTADO EN EL DISEÑO'
-          : severity === 'HIGH_RISK'
-          ? 'ADVERTENCIA: MARGEN TÉRMICO CRÍTICAMENTE AJUSTADO'
-          : 'DISEÑO TÉRMICO EN EQUILIBRIO',
-      summary:
-        severity === 'UNKNOWN_INSUFFICIENT_DATA'
-          ? 'Faltan datos nominales (TDP de CPU o capacidad en Watts del cooler) para emitir un cálculo térmico.'
-          : severity === 'CRITICAL_RISK'
-          ? `La configuración es eléctricamente compatible, pero el disipador (${coolerCapW}W) no podrá sostener al procesador (${cpuTdpW}W). Provocará thermal throttling y posibles apagados.`
-          : severity === 'HIGH_RISK'
-          ? `El sistema funcionará, pero con poco margen de disipación ante cargas prolongadas de gaming o render.`
-          : 'Capacidades de disipación y flujo de aire acordes a los componentes seleccionados.',
-      coolingHeadroomW,
-      airflowIndex,
-      bottlenecks,
+      isRisky: null,
+      severity: 'UNKNOWN_INSUFFICIENT_DATA',
+      title: 'DESEMPEÑO TÉRMICO NO EVALUADO (UNKNOWN)',
+      summary: 'El inventario/pre-build no ejecuta un ensayo térmico. No se declara equilibrio, riesgo, throttling ni apagados restando watts comerciales, por cantidad de fans o por el nombre del gabinete.',
+      coolingHeadroomW: null,
+      airflowIndex: null,
+      bottlenecks: [],
       recommendations,
     };
   }

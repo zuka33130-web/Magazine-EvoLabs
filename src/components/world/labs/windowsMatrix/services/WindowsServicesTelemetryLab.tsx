@@ -60,16 +60,23 @@ import {
   EvoDataCore,
   type ServicesCategorySnapshot,
 } from '../../../../../evoDataCore';
+import {
+  createClientTransactionId,
+  getSharedServiceTransactionJournal,
+  type ServiceTransactionAdapter,
+  type ServiceTransactionRecord,
+} from '../../../../../observability/serviceTransactionJournal';
+import ServiceTransactionRecoveryPanel from '../../../../../observability/ServiceTransactionRecoveryPanel';
 
 function mapServicesSnapshotToAgent(snapshot: ServicesCategorySnapshot): AgentWindowsService[] {
   return snapshot.items.map((item) => ({
     name: item.name,
     displayName: item.displayName,
-    state: item.state.value ?? 'Unknown',
-    startMode: item.startMode.value ?? 'Unknown',
-    processId: item.processId.value ?? 0,
-    startName: item.startName.value ?? 'Unknown',
-    workingSetMb: item.workingSetMb.value ?? 0,
+    state: item.state.validity === 'VALID' ? item.state.value ?? 'UNKNOWN' : 'UNKNOWN',
+    startMode: item.startMode.validity === 'VALID' ? item.startMode.value ?? 'UNKNOWN' : 'UNKNOWN',
+    processId: item.processId.validity === 'VALID' ? item.processId.value : null,
+    startName: item.startName.validity === 'VALID' ? item.startName.value ?? 'UNKNOWN' : 'UNKNOWN',
+    workingSetMb: item.workingSetMb.validity === 'VALID' ? item.workingSetMb.value : null,
     experimentAllowed: item.experimentAllowed,
   }));
 }
@@ -87,7 +94,7 @@ interface DependencyChainNode {
   isParent?: boolean;
   isTarget?: boolean;
   isChild?: boolean;
-  state: 'RUNNING' | 'STOPPED' | 'AFFECTED';
+  state: 'RUNNING' | 'STOPPED' | 'AFFECTED' | 'UNKNOWN';
 }
 
 interface PendingRealAction {
@@ -134,16 +141,22 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
   const [agentHealth, setAgentHealth] = useState<AgentHealth | null>(null);
   const [isCheckingAgent, setIsCheckingAgent] = useState<boolean>(false);
   const [realServices, setRealServices] = useState<AgentWindowsService[]>([]);
-  const [realAllowlist, setRealAllowlist] = useState<string[]>([]);
   const [isLoadingRealServices, setIsLoadingRealServices] = useState<boolean>(false);
   const [selectedRealServiceName, setSelectedRealServiceName] = useState<string>('SysMain');
-
-  // Map storing initial state of real services before any experiment
-  const [initialRealStateMap, setInitialRealStateMap] = useState<Record<string, 'RUNNING' | 'STOPPED'>>({});
 
   // Confirmation Modal for Real PC Experiments
   const [pendingRealAction, setPendingRealAction] = useState<PendingRealAction | null>(null);
   const [isExecutingRealAction, setIsExecutingRealAction] = useState<boolean>(false);
+  const [realOperationError, setRealOperationError] = useState<string | null>(null);
+  const [realOperationNote, setRealOperationNote] = useState<string | null>(null);
+  const transactionJournal = useMemo(() => getSharedServiceTransactionJournal(), []);
+  const [journalPending, setJournalPending] = useState(() => {
+    try { return transactionJournal.getPending().length > 0; } catch { return true; }
+  });
+  const serviceAdapter = useMemo<ServiceTransactionAdapter>(() => ({
+    getServices: () => EvoDataCore.getServices({ forceRefresh: true }),
+    apply: (serviceName, action, options) => EvoDataCore.applyServiceExperiment(serviceName, action, options),
+  }), []);
 
   // Check Agent Connection (Strictly: health.status === 'OK' && health.isWindows === true)
   const checkAgentConnection = async () => {
@@ -166,25 +179,14 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
     setIsLoadingRealServices(true);
     try {
       const snap = await EvoDataCore.getServices({ forceRefresh });
-      if (snap && snap.items.length > 0) {
-        const mapped = mapServicesSnapshotToAgent(snap);
-        setRealServices(mapped);
-
-        setInitialRealStateMap((prev) => {
-          const updated = { ...prev };
-          mapped.forEach((s) => {
-            const normalizedName = s.name.toLowerCase();
-            if (!updated[normalizedName]) {
-              updated[normalizedName] = s.state.toLowerCase() === 'running' ? 'RUNNING' : 'STOPPED';
-            }
-          });
-          return updated;
-        });
-
-        if (snap.experimentAllowlist && Array.isArray(snap.experimentAllowlist)) {
-          setRealAllowlist(snap.experimentAllowlist);
-        }
+      if (snap.error) {
+        setRealServices([]);
+        setRealOperationError(snap.error);
+        return;
       }
+      const mapped = mapServicesSnapshotToAgent(snap);
+      setRealServices(mapped);
+      setRealOperationError(null);
     } catch (err) {
       console.error('Error fetching real services via EvoDataCore:', err);
     } finally {
@@ -195,6 +197,14 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
   useEffect(() => {
     checkAgentConnection();
   }, []);
+
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (isExecutingRealAction || journalPending) { event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [isExecutingRealAction, journalPending]);
 
   const isRealAgentActive = Boolean(
     agentHealth && agentHealth.status === 'OK' && agentHealth.isWindows === true
@@ -321,17 +331,28 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
     // 1. Upstream Parents (Dependencies)
     if (activeSvc.dependencies && activeSvc.dependencies.length > 0) {
       activeSvc.dependencies.forEach((dep) => {
+        if (engineMode === 'REAL_PC') {
+          const reported = realServices.find(item => item.name.toLowerCase() === dep.toLowerCase());
+          const reportedState = reported?.state.toLowerCase();
+          chain.push({
+            name: dep,
+            role: 'Dependencia de catálogo · estado CIM si está enumerada',
+            isParent: true,
+            state: reportedState === 'running' ? 'RUNNING' : reportedState === 'stopped' ? 'STOPPED' : 'UNKNOWN'
+          });
+          return;
+        }
         const parentSvc = servicesState.find(
           (s) =>
             s.serviceName.toLowerCase() === dep.toLowerCase() ||
             s.id.toLowerCase().includes(dep.toLowerCase())
         );
-        const isParentRunning = parentSvc ? parentSvc.state === 'RUNNING' : true;
+        const isParentRunning = parentSvc ? parentSvc.state === 'RUNNING' : false;
         chain.push({
           name: dep,
           role: 'Servicio Base Requerido (Upstream)',
           isParent: true,
-          state: isParentRunning ? 'RUNNING' : 'STOPPED'
+          state: isParentRunning ? 'RUNNING' : parentSvc ? 'STOPPED' : 'UNKNOWN'
         });
       });
     } else {
@@ -339,7 +360,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
         name: 'NT Kernel / SCM Core',
         role: 'Subsistema raíz de Windows NT',
         isParent: true,
-        state: 'RUNNING'
+        state: engineMode === 'REAL_PC' ? 'UNKNOWN' : 'RUNNING'
       });
     }
 
@@ -348,7 +369,11 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
       name: activeSvc.serviceName,
       role: activeSvc.displayName,
       isTarget: true,
-      state: isTargetRunning ? 'RUNNING' : 'STOPPED'
+      state: isTargetRunning
+        ? 'RUNNING'
+        : engineMode === 'REAL_PC' && selectedRealService?.state.toLowerCase() !== 'stopped'
+          ? 'UNKNOWN'
+          : 'STOPPED'
     });
 
     // 3. Downstream Consumers (Dependents / Apps)
@@ -358,7 +383,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
           name: dep,
           role: 'Consumidor / Subsistema dependiente (Downstream)',
           isChild: true,
-          state: isTargetRunning ? 'RUNNING' : 'AFFECTED'
+          state: engineMode === 'REAL_PC' ? (isTargetRunning ? 'UNKNOWN' : 'AFFECTED') : isTargetRunning ? 'RUNNING' : 'AFFECTED'
         });
       });
     } else {
@@ -366,12 +391,12 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
         name: 'Aplicaciones de Usuario',
         role: 'Clientes de API en Modo Usuario',
         isChild: true,
-        state: isTargetRunning ? 'RUNNING' : 'AFFECTED'
+        state: engineMode === 'REAL_PC' ? (isTargetRunning ? 'UNKNOWN' : 'AFFECTED') : isTargetRunning ? 'RUNNING' : 'AFFECTED'
       });
     }
 
     return chain;
-  }, [engineMode, referenceService, selectedService, selectedRealService, servicesState]);
+  }, [engineMode, referenceService, selectedService, selectedRealService, servicesState, realServices]);
 
   // Stop simulated service
   const handleSimulateStop = (svcId: string) => {
@@ -443,37 +468,29 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
     setActiveTestResult(null);
   };
 
-  // Rollback real service via EvoDataCore
-  const handleRollbackRealService = async (serviceName: string) => {
-    const initial = initialRealStateMap[serviceName.toLowerCase()] || 'RUNNING';
-    const action = initial === 'RUNNING' ? 'START' : 'STOP';
-
-    try {
-      const res = await EvoDataCore.applyServiceExperiment(serviceName, action);
-      if (res && res.success) {
-        await loadRealServices();
-        setTelemetryDelta(null);
-      }
-    } catch (err: any) {
-      alert(`FALLO AL RESTAURAR: ${err?.message || 'Error en EVO Agent.'}`);
-    }
-  };
-
   // Request real action confirmation
   const handleRequestRealAction = (rSvc: AgentWindowsService, action: 'STOP' | 'START') => {
+    if (journalPending || isExecutingRealAction) return;
+    const currentState = rSvc.state.toLowerCase();
+    if ((action === 'STOP' && currentState !== 'running') || (action === 'START' && currentState !== 'stopped')) {
+      setRealOperationError(`SERVICE_STATE_NOT_ACTIONABLE: ${rSvc.state || 'UNKNOWN'}. Releé CIM antes de solicitar una acción.`);
+      return;
+    }
     const ref = WINDOWS_SERVICES_DATABASE.find(
       (s) => s.serviceName.toLowerCase() === rSvc.name.toLowerCase()
     );
 
     const risk = ref ? ref.functionalRisk : 'ALTO';
-    const dependencies = ref ? ref.dependencies : ['Servicios del kernel NT'];
+    const dependencies = ref ? ref.dependencies : ['REFERENCE NO DISPONIBLE'];
     const lostFunctionality = ref
       ? ref.telemetryImpact.lostFunctionality
-      : 'Pérdida de la función del servicio en Windows.';
+      : 'Pérdida temporal de la función del servicio (referencia general, no medida en este host).';
     const sideEffect = ref
       ? ref.telemetryImpact.potentialSideEffect
-      : 'Posibles errores en cascada.';
+      : 'Efecto funcional concreto UNKNOWN sin prueba en este host.';
 
+    setRealOperationError(null);
+    setRealOperationNote(null);
     setPendingRealAction({
       serviceName: rSvc.name,
       displayName: rSvc.displayName,
@@ -485,79 +502,90 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
     });
   };
 
-  // Confirm and execute real service action via Agent
+  // Reversible REAL micro-experiment: write-ahead PREPARED, leased change,
+  // working-set observation, then mandatory lease rollback + CIM verification.
   const handleConfirmRealAction = async () => {
-    if (!pendingRealAction) return;
+    const request = pendingRealAction;
+    if (!request || isExecutingRealAction || journalPending) return;
     setIsExecutingRealAction(true);
+    setRealOperationError(null);
+    setRealOperationNote(null);
+    setTelemetryDelta(null);
+    const clientTransactionId = createClientTransactionId('matrix');
+    const targetSvc = realServices.find(s => s.name.toLowerCase() === request.serviceName.toLowerCase());
+    const ramBefore = targetSvc?.workingSetMb ?? null;
+    let ramAfter: number | null = null;
+    let observed = false;
+    let terminal: ServiceTransactionRecord | null = null;
+    const operationErrors: string[] = [];
 
     try {
-      const targetSvc = realServices.find(
-        (s) => s.name.toLowerCase() === pendingRealAction.serviceName.toLowerCase()
-      );
-      const ramBefore = targetSvc ? targetSvc.workingSetMb : 0;
-
-      const res = await EvoDataCore.applyServiceExperiment(
-        pendingRealAction.serviceName,
-        pendingRealAction.action
-      );
-
-      if (res && res.success) {
-        await loadRealServices();
-
-        const latestSnap = await EvoDataCore.getServices();
-        const latestInventory = mapServicesSnapshotToAgent(latestSnap);
-        const updatedSvc = latestInventory.find(
-          (s) => s.name.toLowerCase() === pendingRealAction.serviceName.toLowerCase()
-        );
-        const ramAfter = updatedSvc ? updatedSvc.workingSetMb : 0;
-        const ramDelta = ramAfter - ramBefore;
-
+      const started = await transactionJournal.start({
+        serviceName: request.serviceName,
+        action: request.action,
+        owner: 'MATRIX_SERVICES',
+        leaseMs: 30_000,
+        clientTransactionId,
+        expectedInitialState: targetSvc?.state,
+        expectedInitialStartMode: targetSvc?.startMode,
+      }, serviceAdapter);
+      setJournalPending(true);
+      transactionJournal.markPhase(clientTransactionId, 'OBSERVING');
+      await new Promise(resolve => window.setTimeout(resolve, 1800));
+      const duringSnapshot = await EvoDataCore.getServices({ forceRefresh: true });
+      if (duringSnapshot.error) throw new Error(duringSnapshot.error);
+      const duringInventory = mapServicesSnapshotToAgent(duringSnapshot);
+      setRealServices(duringInventory);
+      const updated = duringInventory.find(s => s.name.toLowerCase() === request.serviceName.toLowerCase());
+      ramAfter = updated?.workingSetMb ?? null;
+      observed = true;
+    } catch (error) {
+      operationErrors.push(error instanceof Error ? error.message : String(error));
+    } finally {
+      try {
+        const pending = transactionJournal.get(clientTransactionId);
+        if (pending) {
+          if (pending.phase === 'RESTORED') terminal = pending;
+          else {
+            const restored = await transactionJournal.restore(pending, serviceAdapter);
+            terminal = restored.record;
+          }
+        }
+      } catch (error) {
+        operationErrors.push(`ROLLBACK: ${error instanceof Error ? error.message : String(error)}`);
+        try { terminal = transactionJournal.get(clientTransactionId); } catch { /* panel surfaces storage failure */ }
+      }
+      setJournalPending(Boolean(terminal && terminal.phase !== 'RESTORED'));
+      await loadRealServices(true);
+      if (observed && terminal?.phase === 'RESTORED') {
+        const ramDelta = ramBefore !== null && ramAfter !== null ? +(ramAfter - ramBefore).toFixed(1) : null;
+        const workingSetText = ramDelta === null
+          ? 'Working Set BEFORE/DURING UNKNOWN; no se calcula delta ni RAM liberada.'
+          : request.action === 'STOP'
+            ? `Delta descriptivo de Working Set del servicio durante B: ${ramDelta.toFixed(1)} MB. No equivale a RAM total liberada ni prueba mejora sostenida.`
+            : `Working Set reportado durante START: ${ramAfter} MB; el servicio volvió a su estado inicial al terminar.`;
         setTelemetryDelta({
           metricType: 'SYSTEM_REPORTED',
-          serviceName: res.serviceName,
-          before: {
-            ramUsedMb: ramBefore,
-            cpuIdlePercent: -1,
-            runningProcesses: -1,
-            runningServices: -1,
-            diskQueueLength: -1
-          },
-          after: {
-            ramUsedMb: ramAfter,
-            cpuIdlePercent: -1,
-            runningProcesses: -1,
-            runningServices: -1,
-            diskQueueLength: -1
-          },
-          delta: {
-            ramMb: +ramDelta.toFixed(1),
-            cpuPercent: 0,
-            processes: 0,
-            services: 0
-          },
-          whatYouGained:
-            pendingRealAction.action === 'STOP'
-              ? `Memoria de proceso (WorkingSet) reportada por SO: -${Math.abs(ramDelta).toFixed(1)} MB`
-              : `Servicio iniciado en SO. Memoria asignada: ${ramAfter} MB`,
-          whatYouLost:
-            pendingRealAction.action === 'STOP'
-              ? pendingRealAction.lostFunctionality
-              : 'Ninguna (Restaurado)',
-          whatBroke:
-            pendingRealAction.action === 'STOP'
-              ? pendingRealAction.sideEffect
-              : 'Ninguna (Operativo)',
-          riskEvaluation: pendingRealAction.risk,
+          serviceName: request.serviceName,
+          before: { ramUsedMb: ramBefore, cpuIdlePercent: null, runningProcesses: null, runningServices: null, diskQueueLength: null },
+          after: { ramUsedMb: ramAfter, cpuIdlePercent: null, runningProcesses: null, runningServices: null, diskQueueLength: null },
+          delta: { ramMb: ramDelta, cpuPercent: null, processes: null, services: null },
+          whatYouGained: workingSetText,
+          whatYouLost: request.action === 'STOP'
+            ? `Durante B (referencia de catálogo): ${request.lostFunctionality}`
+            : 'Ninguna durante B; al finalizar se restauró el estado inicial STOPPED.',
+          whatBroke: request.action === 'STOP'
+            ? `Riesgo potencial de referencia, no fallo medido: ${request.sideEffect}`
+            : 'No se ejecutó una prueba funcional REAL; efecto funcional UNKNOWN.',
+          riskEvaluation: request.risk,
           scientificConclusion: 'NO HAY DATOS SUFICIENTES (INCONCLUSO)',
-          rollbackCommand:
-            pendingRealAction.action === 'STOP'
-              ? `Start-Service -Name "${res.serviceName}"`
-              : `Stop-Service -Name "${res.serviceName}"`
+          rollbackCommand: request.action === 'STOP'
+            ? `Start-Service -Name "${request.serviceName}"`
+            : `Stop-Service -Name "${request.serviceName}"`
         });
+        setRealOperationNote(`RESTORED verificado por ${terminal.terminalVerification}. Estado inicial ${terminal.initialState} / StartMode ${terminal.initialStartMode}. TX ${terminal.clientTransactionId}.`);
       }
-    } catch (err: any) {
-      alert(`FALLO EN ACCIÓN REAL: ${err?.message || 'Error en EVO Agent.'}`);
-    } finally {
+      if (operationErrors.length) setRealOperationError(operationErrors.join(' · '));
       setIsExecutingRealAction(false);
       setPendingRealAction(null);
     }
@@ -858,10 +886,11 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
           )}
 
           <div className="flex items-center p-1 bg-black/60 rounded-xl border border-cyan-950 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setEngineMode('SIMULATED');
+              <button
+                type="button"
+                disabled={isExecutingRealAction}
+                onClick={() => {
+                  setEngineMode('SIMULATED');
                 setTelemetryDelta(null);
               }}
               className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
@@ -875,6 +904,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
 
             <button
               type="button"
+              disabled={isExecutingRealAction}
               onClick={async () => {
                 setEngineMode('REAL_PC');
                 setTelemetryDelta(null);
@@ -942,6 +972,17 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
         </div>
       )}
 
+      {engineMode === 'REAL_PC' && <div className="space-y-2">
+        <ServiceTransactionRecoveryPanel
+          journal={transactionJournal}
+          adapter={serviceAdapter}
+          onPendingChange={setJournalPending}
+          onReconciled={async () => { await loadRealServices(true); }}
+        />
+        {realOperationError && <div role="alert" className="p-3 rounded-xl border border-rose-500/50 bg-rose-950/25 text-rose-200 text-xs font-bold">{realOperationError}</div>}
+        {realOperationNote && <div role="status" className="p-3 rounded-xl border border-emerald-500/40 bg-emerald-950/20 text-emerald-200 text-[11px]">{realOperationNote}</div>}
+      </div>}
+
       {/* Confirmation Modal for Real PC Actions */}
       {pendingRealAction && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -995,7 +1036,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                 </p>
                 <p>
                   <strong className="text-emerald-400 font-mono">PLAN DE ROLLBACK: </strong>
-                  Restablecer servicio con acción inversa ({pendingRealAction.action === 'STOP' ? 'START' : 'STOP'}) sin modificar StartupType.
+                  EVO escribirá PREPARED antes del POST, observará Working Set durante ~1,8 s y ejecutará {pendingRealAction.action === 'STOP' ? 'START' : 'STOP'} con el lease para volver al estado/StartMode inicial. El agente auto-restaurará aunque se cierre la pestaña; no se modifica StartupType.
                 </p>
               </div>
             </div>
@@ -1351,7 +1392,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                       <div className="text-right font-mono text-[10.5px] shrink-0">
                         <span className="text-zinc-400 block">{rSvc.startMode}</span>
                         <span className="text-emerald-400 text-[10px]">
-                          {rSvc.workingSetMb} MB | PID: {rSvc.processId || 'N/A'}
+                          {rSvc.workingSetMb === null ? 'UNKNOWN' : `${rSvc.workingSetMb} MB`} | PID: {rSvc.processId ?? 'UNKNOWN'}
                         </span>
                       </div>
                     </div>
@@ -1636,13 +1677,13 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                 <div className="p-2.5 rounded bg-black/60 border border-zinc-900">
                   <span className="text-zinc-500 text-[10px] block">PID PROCESO:</span>
                   <span className="text-emerald-400 font-bold">
-                    {selectedRealService.processId > 0 ? selectedRealService.processId : 'UNKNOWN'}
+                    {selectedRealService.processId !== null && selectedRealService.processId > 0 ? selectedRealService.processId : selectedRealService.processId === 0 ? '0 (sin proceso)' : 'UNKNOWN'}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded bg-black/60 border border-zinc-900">
                   <span className="text-zinc-500 text-[10px] block">RAM DE PROCESO:</span>
-                  <span className="text-emerald-400 font-bold">{selectedRealService.workingSetMb} MB</span>
+                  <span className="text-emerald-400 font-bold">{selectedRealService.workingSetMb === null ? 'UNKNOWN' : `${selectedRealService.workingSetMb} MB`}</span>
                 </div>
               </div>
 
@@ -1653,20 +1694,26 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                     <button
                       type="button"
                       onClick={() => handleRequestRealAction(selectedRealService, 'STOP')}
+                      disabled={journalPending || isExecutingRealAction}
                       className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
                     >
                       <Power className="w-3.5 h-3.5" />
                       <span>[ SOLICITAR STOP EN PC REAL ]</span>
                     </button>
-                  ) : (
+                  ) : selectedRealService.state.toLowerCase() === 'stopped' ? (
                     <button
                       type="button"
                       onClick={() => handleRequestRealAction(selectedRealService, 'START')}
-                      className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                      disabled={journalPending || isExecutingRealAction}
+                      className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>[ SOLICITAR START EN PC REAL ]</span>
                     </button>
+                  ) : (
+                    <div className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-amber-300 text-[11px] font-bold">
+                      ESTADO {selectedRealService.state || 'UNKNOWN'} · SIN ACCIÓN HASTA CONFIRMAR RUNNING/STOPPED
+                    </div>
                   )
                 ) : (
                   <div className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-500 text-[11px] font-bold flex items-center gap-1.5">
@@ -1717,7 +1764,9 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                           ? node.isTarget
                             ? 'bg-cyan-950/40 border-cyan-400 text-white shadow-[0_0_12px_rgba(6,182,212,0.25)] ring-1 ring-cyan-400'
                             : 'bg-black/60 border-zinc-800 text-zinc-200'
-                          : 'bg-rose-950/30 border-rose-500/50 text-rose-300 opacity-90'
+                          : node.state === 'UNKNOWN'
+                            ? 'bg-amber-950/20 border-amber-500/35 text-amber-200'
+                            : 'bg-rose-950/30 border-rose-500/50 text-rose-300 opacity-90'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -1725,7 +1774,9 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                           className={`w-2 h-2 rounded-full ${
                             node.state === 'RUNNING'
                               ? 'bg-emerald-400 shadow-[0_0_6px_#10B981]'
-                              : 'bg-rose-500 shadow-[0_0_6px_#F43F5E]'
+                              : node.state === 'UNKNOWN'
+                                ? 'bg-amber-400'
+                                : 'bg-rose-500 shadow-[0_0_6px_#F43F5E]'
                           }`}
                         />
                         <div>
@@ -1744,10 +1795,12 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                         className={`text-[9px] font-bold px-2 py-0.5 rounded ${
                           node.state === 'RUNNING'
                             ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40'
-                            : 'bg-rose-950 text-rose-300 border border-rose-500/40'
+                            : node.state === 'UNKNOWN'
+                              ? 'bg-amber-950 text-amber-300 border border-amber-500/40'
+                              : 'bg-rose-950 text-rose-300 border border-rose-500/40'
                         }`}
                       >
-                        {node.state === 'RUNNING' ? 'ACTIVO' : 'AFECTADO'}
+                        {node.state === 'RUNNING' ? 'ACTIVO' : node.state === 'STOPPED' ? 'DETENIDO' : node.state === 'UNKNOWN' ? 'UNKNOWN' : 'AFECTADO (REF.)'}
                       </span>
                     </div>
 
@@ -1872,7 +1925,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
             <div className="p-4 sm:p-5 rounded-2xl bg-black/80 border-2 border-cyan-400/80 shadow-2xl space-y-3.5">
               <div className="flex items-center justify-between border-b border-cyan-950 pb-2">
                 <span className="font-bold text-white text-xs uppercase tracking-wider">
-                  TELEMETRÍA A/B // IMPACTO PERICIAL DEL CAMBIO
+                  {telemetryDelta.metricType === 'SIMULATED' ? 'TELEMETRÍA SIMULADA // EFECTO MODELADO' : 'OBSERVACIÓN REAL ACOTADA // BEFORE → DURANTE B → RESTORED'}
                 </span>
                 <span className="px-2 py-0.5 rounded bg-cyan-400 text-black text-[9px] font-black uppercase">
                   {telemetryDelta.metricType}
@@ -1884,22 +1937,22 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                 <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
                   <span className="text-[10px] text-zinc-400 block uppercase">ANTES</span>
                   <div className="text-white font-bold">
-                    {telemetryDelta.before.ramUsedMb >= 0 ? `${telemetryDelta.before.ramUsedMb} MB` : 'UNKNOWN'}
+                    {telemetryDelta.before.ramUsedMb === null ? 'UNKNOWN' : `${telemetryDelta.before.ramUsedMb} MB`}
                   </div>
                   <div className="text-[9.5px] text-zinc-500">RAM PROCESO</div>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800">
-                  <span className="text-[10px] text-zinc-400 block uppercase">DESPUÉS</span>
+                  <span className="text-[10px] text-zinc-400 block uppercase">{telemetryDelta.metricType === 'SIMULATED' ? 'DESPUÉS (SIM.)' : 'DURANTE B'}</span>
                   <div className="text-cyan-300 font-bold">
-                    {telemetryDelta.after.ramUsedMb >= 0 ? `${telemetryDelta.after.ramUsedMb} MB` : 'UNKNOWN'}
+                    {telemetryDelta.after.ramUsedMb === null ? 'UNKNOWN' : `${telemetryDelta.after.ramUsedMb} MB`}
                   </div>
                   <div className="text-[9.5px] text-zinc-500">RAM PROCESO</div>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-cyan-950/40 border border-cyan-400">
                   <span className="text-[10px] text-cyan-400 block uppercase font-bold">DELTA</span>
-                  <div className="text-emerald-400 font-bold">{telemetryDelta.delta.ramMb} MB</div>
+                  <div className="text-emerald-400 font-bold">{telemetryDelta.delta.ramMb === null ? 'UNKNOWN' : `${telemetryDelta.delta.ramMb > 0 ? '+' : ''}${telemetryDelta.delta.ramMb} MB`}</div>
                   <div className="text-[9.5px] text-cyan-300">DIFERENCIA</div>
                 </div>
               </div>
@@ -1920,7 +1973,7 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
               {/* Conclusion & Action Buttons: Functional Test & Rollback */}
               <div className="pt-2.5 border-t border-cyan-950 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                 <div className="flex items-center gap-2">
-                  <span className="text-zinc-400 text-[11px]">CONCLUSIÓN DETERMINISTA:</span>
+                  <span className="text-zinc-400 text-[11px]">{telemetryDelta.metricType === 'SIMULATED' ? 'RESULTADO DEL MODELO:' : 'LECTURA DESCRIPTIVA:'}</span>
                   <span
                     className={`px-2.5 py-0.5 rounded font-black text-[10.5px] ${
                       telemetryDelta.scientificConclusion === 'EMPEORÓ'
@@ -1935,20 +1988,16 @@ export const WindowsServicesTelemetryLab: React.FC<WindowsServicesTelemetryLabPr
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
+                  {telemetryDelta.metricType === 'SIMULATED' ? <button
                     type="button"
-                    onClick={() => {
-                      if (engineMode === 'SIMULATED') {
-                        handleRollbackService(selectedService.id);
-                      } else {
-                        handleRollbackRealService(telemetryDelta.serviceName);
-                      }
-                    }}
+                    onClick={() => handleRollbackService(selectedService.id)}
                     className="px-3 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10.5px] font-bold cursor-pointer flex items-center gap-1"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>REVERTIR AL ESTADO INICIAL</span>
-                  </button>
+                    <span>REVERTIR SIMULACIÓN</span>
+                  </button> : <span className="px-3 py-1 rounded-lg bg-emerald-950/40 text-emerald-300 border border-emerald-500/40 text-[10.5px] font-bold flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> ESTADO INICIAL YA RESTAURADO + CIM VERIFICADO
+                  </span>}
                 </div>
               </div>
             </div>

@@ -67,13 +67,13 @@ export const Page18Chapter04MurosTermicos: React.FC = () => {
             <div>
               <div className="flex justify-between items-center text-xs font-mono-tech mb-2 border-b border-zinc-800/80 pb-2">
                 <span className="text-zinc-400 font-bold uppercase">MURO 02</span>
-                <span className="text-zinc-500">PL1 / PL2 / TDP / PPT</span>
+                <span className="text-zinc-500">PL1 / PL2 / PPT / TDC / EDC</span>
               </div>
               <h4 className="font-display font-black text-base text-white uppercase tracking-wide mb-1">
                 Power Limit Throttling
               </h4>
               <p className="text-xs font-sans-editorial text-zinc-300 leading-relaxed">
-                Incluso con temperaturas bajas bajo un disipador eficiente, el procesador ajusta su reloj si alcanza el límite de potencia asignado (PL1/PL2 en Intel, PPT/EDC en AMD) o expira la ventana temporal (Tau) configurada en UEFI.
+                Incluso con temperaturas bajas, el procesador puede limitar potencia o corriente según la plataforma. En Intel, PL1/PL2 y Tau describen límites y ventana de promedio; en AMD, PPT/TDC/EDC cumplen funciones distintas. TDP o Processor Base Power no equivalen necesariamente al consumo medido ni a un PL1 universal: consultá la ficha del modelo y los límites que aplica el fabricante del equipo.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-zinc-800/80 bg-black/40 -mx-4 -mb-4 p-3 rounded-b-xl">

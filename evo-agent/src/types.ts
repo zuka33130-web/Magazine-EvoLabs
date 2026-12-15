@@ -28,6 +28,11 @@ export interface AgentHealthResponse {
   address: string;
   port: number;
   pairingRequired: boolean;
+  serviceJournal?: 'EVO_AGENT_SERVICE_JOURNAL_V1' | 'EVO_AGENT_SERVICE_JOURNAL_V2' | 'UNVERIFIED';
+  serviceJournalError?: string | null;
+  recoveryState?: 'RECOVERING' | 'READY' | 'DEGRADED' | 'BLOCKED' | 'SHUTTING_DOWN';
+  tokenStatus?: 'VALID' | 'INVALID' | 'ABSENT';
+  apiVersion?: 1;
   timestamp: string;
 }
 
@@ -43,6 +48,7 @@ export interface AgentCapabilitiesResponse {
     telemetryStreaming: boolean;
     windowsServicesAudit: boolean;
     reversibleServiceExperiments: boolean;
+    durableServiceJournal: boolean;
     secureSessionToken: boolean;
     originValidation: boolean;
     shellExecutionDisabled: boolean;
@@ -53,7 +59,7 @@ export interface AgentCapabilitiesResponse {
 }
 
 export interface WindowsProcessorInventory {
-  name: string;
+  name: string | null;
   numberOfCores: number | null;
   numberOfLogicalProcessors: number | null;
   maxClockSpeedMhz: number | null;
@@ -65,7 +71,7 @@ export interface WindowsProcessorInventory {
 
 export interface WindowsBaseBoardInventory {
   manufacturer?: string;
-  product?: string;
+  product?: string | null;
   version?: string;
   serialNumber?: string;
   provenance: EpistemicProvenance;
@@ -106,20 +112,20 @@ export interface WindowsMemoryInventory {
 }
 
 export interface WindowsVideoControllerItem {
-  name: string;
+  name: string | null;
   driverVersion?: string;
   adapterRAMBytes?: number | null;
   adapterRAM_GB?: number | null;
   currentHorizontalResolution?: number | null;
   currentVerticalResolution?: number | null;
   currentRefreshRate?: number | null;
-  isDedicated: boolean;
+  isDedicated: boolean | null;
   vramReliable: boolean;
   provenance: EpistemicProvenance;
 }
 
 export interface WindowsDiskDriveItem {
-  model: string;
+  model: string | null;
   interfaceType?: string;
   mediaType?: string;
   sizeBytes?: number | null;
@@ -129,7 +135,7 @@ export interface WindowsDiskDriveItem {
 }
 
 export interface WindowsNetworkAdapterItem {
-  name: string;
+  name: string | null;
   adapterType?: string;
   netConnectionID?: string;
   speedBps?: number | null;
@@ -137,13 +143,13 @@ export interface WindowsNetworkAdapterItem {
 }
 
 export interface WindowsOperatingSystemInventory {
-  caption: string;
-  version: string;
-  buildNumber: string;
-  osArchitecture: string;
+  caption: string | null;
+  version: string | null;
+  buildNumber: string | null;
+  osArchitecture: string | null;
   lastBootUpTime?: string;
-  totalVisibleMemorySizeKB?: number;
-  freePhysicalMemoryKB?: number;
+  totalVisibleMemorySizeKB?: number | null;
+  freePhysicalMemoryKB?: number | null;
   provenance: EpistemicProvenance;
 }
 
@@ -157,8 +163,11 @@ export interface AgentMachineInventoryResponse {
   protocol: 'EVO_LOCAL_AGENT_V1';
   source: 'WINDOWS_CIM_WMI_DIRECT';
   overallProvenance: 'SYSTEM_REPORTED';
+  /** Canonical DataCore category; overallProvenance remains as a V1 wire alias. */
+  provenance?: 'AGENT_REPORTED';
   timestamp: string;
   machineId: string;
+  machineIdentity?: { kind: string; stable: boolean; provenance: 'SYSTEM_REPORTED' };
   alias: string;
 
   // Real detected hardware subsystems (SYSTEM_REPORTED)
@@ -167,9 +176,9 @@ export interface AgentMachineInventoryResponse {
   bios: WindowsBiosInventory;
   ram: WindowsMemoryInventory;
   gpu: WindowsVideoControllerItem[];
-  primaryGpu: WindowsVideoControllerItem;
+  primaryGpu: WindowsVideoControllerItem | null;
   storage: WindowsDiskDriveItem[];
-  primaryDisk?: WindowsDiskDriveItem;
+  primaryDisk: WindowsDiskDriveItem | null;
   network: WindowsNetworkAdapterItem[];
   os: WindowsOperatingSystemInventory;
 
@@ -199,7 +208,7 @@ export interface AgentTelemetryMetrics {
     totalBytes: number;
     usedBytes: number;
     freeBytes: number;
-    utilizationPercent: number;
+    utilizationPercent: number | null;
     provenance: EpistemicProvenance;
   };
   process: {

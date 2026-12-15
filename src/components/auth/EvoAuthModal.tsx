@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useEvoAuth } from '../../auth/EvoAuthProvider';
+import { useEvoDialogA11y } from '../system/useEvoDialogA11y';
 import {
   X,
   Lock,
@@ -134,6 +135,9 @@ export const EvoAuthModal: React.FC<EvoAuthModalProps> = ({
 
   // Cooldown timer for resending verification email (60 seconds)
   const [resendCooldown, setResendCooldown] = useState<number>(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(isOpen, onClose, dialogRef, closeButtonRef);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -313,10 +317,17 @@ export const EvoAuthModal: React.FC<EvoAuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 font-mono-tech select-none">
-      <div className="max-w-md w-full bg-[#0a0d14] border border-zinc-800 rounded-3xl p-6 sm:p-7 shadow-2xl relative space-y-6">
-        
-        {/* Close Button: only enabled if NOT strictly locked in pending verification */}
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="evo-auth-modal-title"
+        aria-describedby={targetLabel ? 'evo-auth-modal-target' : undefined}
+        tabIndex={-1}
+        className="max-w-md w-full max-h-[calc(100dvh-2rem)] overflow-y-auto bg-[#0a0d14] border border-zinc-800 rounded-3xl p-6 sm:p-7 shadow-2xl relative space-y-6 outline-none"
+      >
         <button
+          ref={closeButtonRef}
           type="button"
           onClick={onClose}
           className="absolute top-5 right-5 p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
@@ -331,7 +342,7 @@ export const EvoAuthModal: React.FC<EvoAuthModalProps> = ({
             <ShieldCheck className="w-4 h-4 shrink-0" />
             <span>EVO LABS // AUTENTICACIÓN SEGURA</span>
           </div>
-          <h2 className="text-2xl font-display font-black text-white uppercase tracking-tight">
+          <h2 id="evo-auth-modal-title" className="text-2xl font-display font-black text-white uppercase tracking-tight">
             {isPendingVerification
               ? 'REVISÁ TU CORREO'
               : activeTab === 'LOGIN'
@@ -341,7 +352,7 @@ export const EvoAuthModal: React.FC<EvoAuthModalProps> = ({
               : 'RECUPERAR CLAVE'}
           </h2>
           {targetLabel && (
-            <p className="text-xs font-sans-editorial text-amber-300/90 pt-0.5">
+            <p id="evo-auth-modal-target" className="text-xs font-sans-editorial text-amber-300/90 pt-0.5">
               Estás por abrir: <strong className="text-white font-mono-tech">{targetLabel}</strong>
             </p>
           )}
@@ -349,14 +360,14 @@ export const EvoAuthModal: React.FC<EvoAuthModalProps> = ({
 
         {/* Error / Success Feedback Banners */}
         {error && (
-          <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-800/60 text-rose-300 text-xs flex items-start gap-2.5">
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-800/60 text-rose-300 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed font-sans-editorial">{error}</span>
           </div>
         )}
 
         {successMessage && (
-          <div className="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-800/60 text-emerald-300 text-xs flex items-start gap-2.5">
+          <div role="status" className="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-800/60 text-emerald-300 text-xs flex items-start gap-2.5">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             <span className="leading-relaxed font-sans-editorial">{successMessage}</span>
           </div>

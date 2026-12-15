@@ -13,7 +13,8 @@ import {
   Check,
 } from 'lucide-react';
 import { ChapterItem } from '../../types';
-import { isTomo01ExamPassed, isTomo01Complete, areAllTomo01ChaptersComplete } from '../../utils/tomo01Progress';
+import { isTomo01ExamPassed } from '../../utils/tomo01Progress';
+import { useOptionalEvoLearning } from '../../education/EvoLearningContext';
 
 interface TutorProgressMapModalProps {
   isOpen: boolean;
@@ -34,12 +35,12 @@ export const TutorProgressMapModal: React.FC<TutorProgressMapModalProps> = ({
   onOpenExam,
   onOpenLab,
 }) => {
+  const learning = useOptionalEvoLearning();
   if (!isOpen) return null;
 
   const completedCount = chapters.filter((c) => c.status === 'COMPLETADO').length;
   const isExamPassed = isTomo01ExamPassed();
-  const isAllChaptersDone = areAllTomo01ChaptersComplete();
-  const isTomoCompleted = isTomo01Complete();
+  const isExamGateUnlocked = Boolean(learning && !learning.tomo01Progress.activities['tomo-01']?.locked);
 
   return (
     <div
@@ -75,7 +76,7 @@ export const TutorProgressMapModal: React.FC<TutorProgressMapModalProps> = ({
         {/* Real Status Badge */}
         <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-between text-xs mb-4 shrink-0 font-mono">
           <span className="text-zinc-300">
-            Capítulos Completados: <strong className="text-amber-400">{completedCount} de 7</strong>
+            Lecturas clásicas (historial): <strong className="text-amber-400">{completedCount} de 7</strong>
           </span>
           <span className="text-cyan-400 font-bold">
             {isExamPassed ? '★ TEORÍA COMPROBADA' : 'EN CURSO'}
@@ -172,7 +173,7 @@ export const TutorProgressMapModal: React.FC<TutorProgressMapModalProps> = ({
             className={`p-3.5 rounded-xl border flex items-center justify-between text-xs ${
               isExamPassed
                 ? 'bg-emerald-950/40 border-emerald-500/60'
-                : completedCount >= 7
+                : isExamGateUnlocked
                 ? 'bg-yellow-950/40 border-yellow-500/60'
                 : 'bg-black/50 border-zinc-900 opacity-60'
             }`}
@@ -182,26 +183,26 @@ export const TutorProgressMapModal: React.FC<TutorProgressMapModalProps> = ({
                 className={`w-4 h-4 shrink-0 ${
                   isExamPassed
                     ? 'text-emerald-400'
-                    : completedCount >= 7
+                    : isExamGateUnlocked
                     ? 'text-yellow-400'
                     : 'text-zinc-600'
                 }`}
               />
               <div>
                 <span className="font-bold text-white block">
-                  08. Examen Final Interactivo (15 Preguntas)
+                  08. Examen Integral V2 (18 de 45 ítems · ≥80%)
                 </span>
                 <span className="text-[11px] text-zinc-400">
                   {isExamPassed
-                    ? '★ TEORÍA COMPROBADA CERTIFICADA'
-                    : completedCount >= 7
-                    ? 'Disponible para rendir'
-                    : 'Requiere completar los 7 capítulos'}
+                    ? '★ COMPREHENSION_ONLY · REPLAY VERIFICADO'
+                    : isExamGateUnlocked
+                    ? 'Gates Academy cumplidos · disponible'
+                    : 'Requiere 18 lecciones completas + 9 bancos PASSED en Academy'}
                 </span>
               </div>
             </div>
 
-            {completedCount >= 7 && onOpenExam && (
+            {onOpenExam && (
               <button
                 type="button"
                 onClick={() => {
@@ -210,7 +211,7 @@ export const TutorProgressMapModal: React.FC<TutorProgressMapModalProps> = ({
                 }}
                 className="px-3 py-1 rounded-lg bg-yellow-400 text-black font-extrabold text-xs cursor-pointer hover:brightness-110"
               >
-                Rendir
+                {isExamGateUnlocked ? 'Rendir' : 'Revisar gate'}
               </button>
             )}
           </div>

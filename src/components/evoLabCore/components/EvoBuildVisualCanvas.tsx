@@ -44,15 +44,12 @@ export const EvoBuildVisualCanvas: React.FC<EvoBuildVisualCanvasProps> = ({
   gpuRating = 'UNKNOWN',
   ramRating = 'UNKNOWN',
 }) => {
-  const isMbAm5 = motherboard?.model.includes('AM5') || motherboard?.specsSummary.includes('AM5');
-  const isCpuAm5 = cpu?.specsSummary.includes('AM5');
-  const socketCompatible =
-    (!motherboard || !cpu) ? true : (isMbAm5 && isCpuAm5) || (!isMbAm5 && !isCpuAm5);
-
-  const isDdr5Mb = motherboard?.specsSummary.includes('DDR5');
-  const isDdr5Ram = ram?.specsSummary.includes('DDR5');
-  const ramCompatible =
-    (!motherboard || !ram) ? true : (isDdr5Mb && isDdr5Ram) || (!isDdr5Mb && !isDdr5Ram);
+  const socketCheck = compatibility.checks.find(check => check.id === 'chk-socket' || check.id === 'chk-socket-unknown');
+  const ramCheck = compatibility.checks.find(check => check.id === 'chk-ram-gen' || check.id === 'chk-ram-unknown');
+  const socketCompatible = socketCheck?.status === 'COMPATIBLE' || socketCheck?.status === 'COMPATIBLE_AFTER_BIOS_UPDATE' || socketCheck?.status === 'WARNING';
+  const socketIncompatible = socketCheck?.status === 'INCOMPATIBLE';
+  const ramCompatible = ramCheck?.status === 'COMPATIBLE';
+  const ramIncompatible = ramCheck?.status === 'INCOMPATIBLE';
 
   return (
     <div className="w-full rounded-2xl border border-zinc-800 bg-[#080b11] p-5 sm:p-6 font-mono-tech relative overflow-hidden space-y-5">
@@ -73,20 +70,21 @@ export const EvoBuildVisualCanvas: React.FC<EvoBuildVisualCanvasProps> = ({
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="text-zinc-500 font-bold">Consumo Total:</span>
+          <span className="text-zinc-500 font-bold">Suma nominal catálogo:</span>
           <span className="px-2 py-0.5 rounded font-black text-amber-400 bg-amber-400/10 border border-amber-400/30">
-            ~{compatibility.totalPowerDrawW}W
+            {compatibility.totalPowerDrawW === null ? 'UNKNOWN' : `~${compatibility.totalPowerDrawW}W · NO PICO`}
           </span>
           <span className="text-zinc-600">•</span>
-          <span className="text-zinc-500 font-bold">Holgura Fuente:</span>
+          <span className="text-zinc-500 font-bold">Diferencia nominal PSU:</span>
           <span
             className={`px-2 py-0.5 rounded font-black ${
-              compatibility.psuMarginW >= 100
-                ? 'text-emerald-400 bg-emerald-400/10 border border-emerald-400/30'
-                : 'text-rose-400 bg-rose-400/10 border border-rose-400/30'
+              compatibility.psuMarginW !== null && compatibility.psuMarginW < 0
+                ? 'text-rose-400 bg-rose-400/10 border border-rose-400/30'
+                : 'text-amber-300 bg-amber-400/10 border border-amber-400/30'
             }`}
+            title="Diferencia aritmética nominal; no headroom DC/transitorios"
           >
-            {compatibility.psuMarginW > 0 ? `+${compatibility.psuMarginW}W` : `${compatibility.psuMarginW}W`}
+            {compatibility.psuMarginW === null ? 'UNKNOWN' : `${compatibility.psuMarginW > 0 ? '+' : ''}${compatibility.psuMarginW}W · NO CERTIFICADO`}
           </span>
         </div>
       </div>
@@ -104,9 +102,9 @@ export const EvoBuildVisualCanvas: React.FC<EvoBuildVisualCanvasProps> = ({
             {/* CPU Socket Node */}
             <div
               className={`p-4 rounded-xl border transition-all ${
-                socketCompatible
-                  ? 'border-amber-500/50 bg-amber-950/20'
-                  : 'border-red-500/80 bg-red-950/40'
+                socketIncompatible
+                  ? 'border-red-500/80 bg-red-950/40'
+                  : socketCompatible ? 'border-amber-500/50 bg-amber-950/20' : 'border-zinc-700 bg-zinc-900/40'
               }`}
             >
               <div className="flex items-center justify-between text-xs mb-1.5">
@@ -115,12 +113,12 @@ export const EvoBuildVisualCanvas: React.FC<EvoBuildVisualCanvasProps> = ({
                 </span>
                 <span
                   className={`px-2 py-0.2 rounded text-[9px] font-bold ${
-                    socketCompatible
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                    socketIncompatible
+                      ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      : socketCompatible ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
                   }`}
                 >
-                  {socketCompatible ? 'SOCKET COMPATIBLE' : 'ERROR: SOCKET DISCREPANTE'}
+                  {socketIncompatible ? 'ERROR: SOCKET DISCREPANTE' : socketCompatible ? (socketCheck?.status === 'COMPATIBLE' ? 'SOCKET DECLARADO COMPATIBLE' : 'SOCKET COINCIDE · REVISAR BIOS') : 'SOCKET UNKNOWN'}
                 </span>
               </div>
               <div className="font-bold text-white text-xs truncate">
@@ -158,9 +156,9 @@ export const EvoBuildVisualCanvas: React.FC<EvoBuildVisualCanvasProps> = ({
             {/* RAM Slots Node */}
             <div
               className={`p-4 rounded-xl border transition-all ${
-                ramCompatible
-                  ? 'border-cyan-500/50 bg-cyan-950/20'
-                  : 'border-red-500/80 bg-red-950/40'
+                ramIncompatible
+                  ? 'border-red-500/80 bg-red-950/40'
+                  : ramCompatible ? 'border-cyan-500/50 bg-cyan-950/20' : 'border-zinc-700 bg-zinc-900/40'
               }`}
             >
               <div className="flex items-center justify-between text-xs mb-1.5">
@@ -169,12 +167,12 @@ export const EvoBuildVisualCanvas: React.FC<EvoBuildVisualCanvasProps> = ({
                 </span>
                 <span
                   className={`px-2 py-0.2 rounded text-[9px] font-bold ${
-                    ramCompatible
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-red-500/20 text-red-400 border border-red-500/30'
+                    ramIncompatible
+                      ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      : ramCompatible ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
                   }`}
                 >
-                  {ramCompatible ? 'BANCO DDR COMPATIBLE' : 'ERROR: GENERACIÓN DDR INCOMPATIBLE'}
+                  {ramIncompatible ? 'ERROR: GENERACIÓN DDR INCOMPATIBLE' : ramCompatible ? 'GENERACIÓN DDR COINCIDENTE' : 'GENERACIÓN DDR UNKNOWN'}
                 </span>
               </div>
               <div className="font-bold text-white text-xs truncate">

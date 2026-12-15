@@ -1,3 +1,4 @@
+import { resolveEditorialModulePage } from '../../education/editorialNavigation';
 import React, { useState, useEffect } from 'react';
 import {
   ChevronLeft,
@@ -36,6 +37,7 @@ interface Tomo04MagazineViewProps {
   onBackToApp?: () => void;
   onNavigateTomo?: (tomo: '01' | '02' | '03' | '04') => void;
   initialPage?: number;
+  initialChapterId?: string;
 }
 
 type ViewMode = 'continuous' | 'single';
@@ -44,9 +46,11 @@ export const Tomo04MagazineView: React.FC<Tomo04MagazineViewProps> = ({
   onBackToApp,
   onNavigateTomo,
   initialPage = 1,
+  initialChapterId,
 }) => {
-  const [currentPage, setCurrentPage] = useState<number>(initialPage);
-  const [viewMode, setViewMode] = useState<ViewMode>('continuous');
+  const [initialModulePage] = useState(() => resolveEditorialModulePage(TOMO_04_MODULES, initialChapterId, 4));
+  const [currentPage, setCurrentPage] = useState<number>(initialModulePage ?? initialPage);
+  const [viewMode, setViewMode] = useState<ViewMode>(initialModulePage !== null ? 'single' : 'continuous');
   const [isPreparingPrint, setIsPreparingPrint] = useState<boolean>(false);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
@@ -147,7 +151,7 @@ export const Tomo04MagazineView: React.FC<Tomo04MagazineViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#08050C] text-zinc-100 flex flex-col font-sans-editorial selection:bg-purple-400 selection:text-black">
+    <div className="min-h-screen bg-[#08050C] text-zinc-100 flex flex-col font-sans-editorial selection:bg-purple-400 selection:text-black" data-testid="tomo04-magazine" data-current-page={currentPage} data-view-mode={viewMode}>
       {/* Top Floating Technical Editorial Toolbar (Screen Only) */}
       <nav
         aria-label="Barra de herramientas de la revista"

@@ -52,6 +52,7 @@ import { DiagnosticExpedienteModal } from './chapter06/DiagnosticExpedienteModal
 import { EvoChapterNavigationFooter } from './tomo01/EvoChapterNavigationFooter';
 import { EvoChapterCheckSection } from './tomo01/EvoChapterCheckSection';
 import { TutorChapterBanner } from './tutor/TutorChapterBanner';
+import { loadUnifiedChapterSpecs } from '../services/passportCompatibility';
 
 interface Chapter06ViewProps {
   onBackToIndex: () => void;
@@ -78,8 +79,7 @@ export const Chapter06View: React.FC<Chapter06ViewProps> = ({
   // 1. Inherited Evidence from Chapters 01-05
   const [specs] = useState<Partial<UserPcSpec>>(() => {
     try {
-      const saved = localStorage.getItem('evo_c01_specs');
-      return saved ? JSON.parse(saved) : {};
+      return loadUnifiedChapterSpecs();
     } catch {
       return {};
     }

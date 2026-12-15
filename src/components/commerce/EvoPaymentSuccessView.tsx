@@ -71,7 +71,8 @@ export const EvoPaymentSuccessView: React.FC<EvoPaymentSuccessViewProps> = ({
             (nextStatus === 'APPROVED' ||
               nextStatus === 'REJECTED' ||
               nextStatus === 'CANCELLED' ||
-              nextStatus === 'REFUNDED') &&
+              nextStatus === 'REFUNDED' ||
+              nextStatus === 'CHARGED_BACK') &&
             intervalId
           ) {
             clearInterval(intervalId);
@@ -174,21 +175,35 @@ export const EvoPaymentSuccessView: React.FC<EvoPaymentSuccessViewProps> = ({
           </div>
         ) : (
           <div className="space-y-6 w-full">
-            <div className="w-16 h-16 rounded-full bg-amber-500/20 border border-amber-500/50 flex items-center justify-center mx-auto text-amber-400 animate-pulse">
-              <Loader2 className="w-8 h-8 animate-spin" />
-            </div>
+            {['REJECTED', 'CANCELLED', 'REFUNDED', 'CHARGED_BACK'].includes(orderStatus) ? (
+              <div className="w-16 h-16 rounded-full bg-red-500/20 border border-red-500/50 flex items-center justify-center mx-auto text-red-400">
+                <AlertCircle className="w-8 h-8" />
+              </div>
+            ) : (
+              <div className="w-16 h-16 rounded-full bg-amber-500/20 border border-amber-500/50 flex items-center justify-center mx-auto text-amber-400 animate-pulse">
+                <Loader2 className="w-8 h-8 animate-spin" />
+              </div>
+            )}
 
             <div className="space-y-2">
               <span className="text-[10px] uppercase font-black tracking-widest text-amber-400">
                 ESTADO: {orderStatus}
               </span>
               <h1 className="text-2xl font-display font-black text-white uppercase tracking-tight">
-                {orderStatus === 'REJECTED' || orderStatus === 'CANCELLED'
+                {orderStatus === 'CHARGED_BACK'
+                  ? 'CONTRACARGO REGISTRADO'
+                  : orderStatus === 'REFUNDED'
+                  ? 'PAGO REEMBOLSADO'
+                  : orderStatus === 'REJECTED' || orderStatus === 'CANCELLED'
                   ? 'PAGO NO ACREDITADO'
                   : 'PAGO EN PROCESO'}
               </h1>
               <p className="text-xs text-zinc-400 font-sans-editorial">
-                {orderStatus === 'REJECTED' || orderStatus === 'CANCELLED'
+                {orderStatus === 'CHARGED_BACK'
+                  ? 'Mercado Pago registró un contracargo. El acceso asociado a esta compra fue revocado; cualquier otra compra vigente se conserva.'
+                  : orderStatus === 'REFUNDED'
+                  ? 'El pago fue reembolsado y el acceso asociado a esta orden fue revocado.'
+                  : orderStatus === 'REJECTED' || orderStatus === 'CANCELLED'
                   ? 'La transacción fue rechazada o cancelada por Mercado Pago.'
                   : 'Esperando confirmación definitiva del webhook oficial de Mercado Pago.'}
               </p>

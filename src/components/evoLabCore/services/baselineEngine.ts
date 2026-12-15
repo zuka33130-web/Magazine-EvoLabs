@@ -12,8 +12,9 @@ export interface BaselineMetricReading {
   unit: string;
   provenance: EpistemicProvenance;
   source: string;
-  confidencePct: number;
-  status: 'OPTIMAL' | 'ELEVATED' | 'LIMITING' | 'UNKNOWN';
+  /** Statistical confidence is UNKNOWN for isolated inventory/telemetry reads. */
+  confidencePct: number | null;
+  status: 'OBSERVED' | 'OPTIMAL' | 'ELEVATED' | 'LIMITING' | 'UNKNOWN';
   notes: string;
 }
 
@@ -25,6 +26,14 @@ export interface BaselineSnapshot {
   readings: BaselineMetricReading[];
   primaryLimiterCandidate?: string;
   summaryEs: string;
+}
+
+function inventorySource(field: { provenance: EpistemicProvenance; source?: string }, userFallback: string): string {
+  if (field.source && field.source.trim() && !/^UNKNOWN$/i.test(field.source.trim())) return field.source;
+  if (field.provenance === 'MEASURED' || field.provenance === 'SYSTEM_REPORTED' || field.provenance === 'DETECTED') {
+    return 'Registro físico en Machine; clase CIM/método exacto no especificado en el campo';
+  }
+  return userFallback;
 }
 
 export class BaselineEngine {
@@ -50,9 +59,9 @@ export class BaselineEngine {
       value: hasCpuTopology ? `${machine.cpu.cores} Cores / ${machine.cpu.threads} Threads` : isCpuKnown ? machine.cpu.model.split('@')[0].trim() : 'UNKNOWN',
       unit: hasCpuTopology ? 'Cores' : '',
       provenance: isCpuKnown ? machine.cpu.provenance : 'UNKNOWN',
-      source: machine.isDetected ? 'WMI Win32_Processor' : isCpuKnown ? 'Ficha Técnica Declarada' : 'Sin telemetría',
-      confidencePct: !isCpuKnown ? 0 : machine.isDetected ? 100 : 90,
-      status: isCpuKnown ? 'OPTIMAL' : 'UNKNOWN',
+      source: isCpuKnown ? inventorySource(machine.cpu, 'Ficha técnica declarada por usuario/catálogo') : 'Sin dato',
+      confidencePct: null,
+      status: isCpuKnown ? 'OBSERVED' : 'UNKNOWN',
       notes: isCpuKnown
         ? `Modelo: ${machine.cpu.model.split('@')[0].trim()} (TDP: ${hasCpuTdp ? `${machine.cpu.tdpW}W` : 'UNKNOWN'})`
         : 'Procesador no detectado (UNKNOWN).',
@@ -69,13 +78,13 @@ export class BaselineEngine {
       value: isRamKnown ? `${machine.ram.sizeGb} GB ${speedLabel}` : 'UNKNOWN',
       unit: isRamKnown ? 'GB + MT/s' : '',
       provenance: isRamKnown ? machine.ram.provenance : 'UNKNOWN',
-      source: machine.isDetected ? 'WMI Win32_PhysicalMemory' : isRamKnown ? 'Configuración de Silicio' : 'Sin telemetría',
-      confidencePct: !isRamKnown ? 0 : machine.isDetected ? 100 : 90,
-      status: !isRamKnown ? 'UNKNOWN' : isSingleChannel ? 'ELEVATED' : 'OPTIMAL',
+      source: isRamKnown ? inventorySource(machine.ram, 'Configuración RAM declarada por usuario/catálogo') : 'Sin dato',
+      confidencePct: null,
+      status: isRamKnown ? 'OBSERVED' : 'UNKNOWN',
       notes: !isRamKnown
         ? 'Memoria RAM no detectada (UNKNOWN).'
         : isSingleChannel
-        ? 'Canal único (Single Channel): El ancho de banda de memoria está reducido a la mitad (64-bit).'
+        ? 'Canal único declarado: PHY teórico de 64 bits (la mitad del techo bruto de 2 canales a igual MT/s, antes de protocolo/eficiencia). No es una reducción efectiva medida ni prueba de cuello de botella.'
         : isDualOrMultiChannel
         ? `Multicanal (${machine.ram.channels}CH): Interfaz de ${machine.ram.channels * 64}-bit activa.`
         : 'Topología de canales: UNKNOWN (WMI/navegador no expone la configuración de canales sin asumir Dual Channel).',
@@ -93,12 +102,12 @@ export class BaselineEngine {
       value: !isGpuKnown ? 'UNKNOWN' : hasGpuVram ? `${machine.gpu.vramGb} GB VRAM` : 'VRAM UNKNOWN',
       unit: hasGpuVram ? 'GB' : '',
       provenance: isGpuKnown ? machine.gpu.provenance : 'UNKNOWN',
-      source: machine.isDetected ? 'WMI Win32_VideoController' : isGpuKnown ? 'Especificación de Video' : 'Sin telemetría',
-      confidencePct: !isGpuKnown ? 0 : hasGpuVram ? (machine.isDetected ? 95 : 90) : 70,
-      status: !isGpuKnown ? 'UNKNOWN' : 'OPTIMAL',
+      source: isGpuKnown ? inventorySource(machine.gpu, 'Especificación de video declarada por usuario/catálogo') : 'Sin dato',
+      confidencePct: null,
+      status: !isGpuKnown ? 'UNKNOWN' : 'OBSERVED',
       notes: !isGpuKnown
         ? 'Adaptador gráfico no detectado (UNKNOWN).'
-        : `${machine.gpu.model} (${machine.gpu.isDedicated ? 'GPU Dedicada' : 'Gráficos Integrados en CPU'}${hasGpuVram ? '' : ' • VRAM dedicada UNKNOWN'})`,
+        : `${machine.gpu.model} (${machine.gpu.isDedicated === true ? 'GPU Dedicada' : machine.gpu.isDedicated === false ? 'Gráficos Integrados' : 'Dedicación GPU UNKNOWN'}${hasGpuVram ? '' : ' • VRAM dedicada UNKNOWN'})`,
     });
 
     // 4. STORAGE Reading
@@ -111,9 +120,9 @@ export class BaselineEngine {
       value: isStorageKnown ? `${machine.storage.capacityGb} GB` : 'UNKNOWN',
       unit: isStorageKnown ? 'GB' : '',
       provenance: isStorageKnown ? machine.storage.provenance : 'UNKNOWN',
-      source: isStorageKnown ? (machine.storage.model || 'Unidad de Almacenamiento') : 'Sin telemetría',
-      confidencePct: isStorageKnown ? 85 : 0,
-      status: isStorageKnown ? 'OPTIMAL' : 'UNKNOWN',
+      source: isStorageKnown ? inventorySource(machine.storage, machine.storage.model || 'Unidad declarada') : 'Sin dato',
+      confidencePct: null,
+      status: isStorageKnown ? 'OBSERVED' : 'UNKNOWN',
       notes: isStorageKnown
         ? `Interfaz: ${machine.storage.type}`
         : 'Almacenamiento no detectado (UNKNOWN).',
@@ -125,49 +134,33 @@ export class BaselineEngine {
       : null;
     const cpuTdp = hasCpuTdp ? machine.cpu.tdpW : null;
     const canComputeThermalMargin = coolerCap !== null && cpuTdp !== null;
-    const thermalTight = canComputeThermalMargin && coolerCap < cpuTdp * 1.15;
 
     readings.push({
       subsystem: 'thermal',
-      label: 'Margen de Refrigeración Térmica (Cooler vs TDP)',
-      value: canComputeThermalMargin ? `${coolerCap}W vs ${cpuTdp}W` : 'UNKNOWN',
-      unit: canComputeThermalMargin ? 'Watts TDP' : '',
+      label: 'Referencia Nominal de Refrigeración (no es margen medido)',
+      value: canComputeThermalMargin ? `${coolerCap}W cooler / ${cpuTdp}W CPU` : 'UNKNOWN',
+      unit: canComputeThermalMargin ? 'ratings W no normalizados' : '',
       provenance: canComputeThermalMargin ? machine.cooling.provenance : 'UNKNOWN',
-      source: canComputeThermalMargin ? 'Balance Térmico Conductor/IHS' : 'No detectable por software',
-      confidencePct: canComputeThermalMargin ? 88 : 0,
-      status: !canComputeThermalMargin ? 'UNKNOWN' : thermalTight ? 'ELEVATED' : 'OPTIMAL',
+      source: canComputeThermalMargin ? `${inventorySource(machine.cooling, 'Cooler declarado')} + ${inventorySource(machine.cpu, 'Referencia CPU declarada')}` : 'Sin ensayo térmico/instrumentación asociada',
+      confidencePct: null,
+      status: canComputeThermalMargin ? 'OBSERVED' : 'UNKNOWN',
       notes: !canComputeThermalMargin
-        ? 'Capacidad de disipador o TDP de CPU en estado UNKNOWN. No se calcula margen térmico sobre valores inexistentes.'
-        : thermalTight
-        ? 'El cooler está ajustado para el TDP máximo de la CPU. Puede alcanzar TjMax bajo cargas pesadas prolongadas.'
-        : 'Margen térmico adecuado para disipar la carga continua del silicio.',
+        ? 'Rating de cooler o referencia CPU UNKNOWN; temperatura, consumo sostenido y headroom térmico no se calculan.'
+        : 'Ratings mostrados sólo como referencias declaradas; las escalas W no están normalizadas entre marcas. Desempeño, throttling y headroom permanecen UNKNOWN sin ensayo con ambiente, montaje y potencia sostenida.',
     });
 
-    // 6. POWER / PSU Margin (strictly avoid calculating margin when PSU, CPU TDP, or dedicated GPU power is UNKNOWN)
+    // 6. PSU: declared rating may be observed, operating load/headroom remains UNKNOWN.
     const psuW = machine.psu.provenance !== 'UNKNOWN' && machine.psu.wattageW > 0 ? machine.psu.wattageW : null;
-    const gpuPowerKnown = !machine.gpu.isDedicated
-      ? (isGpuKnown ? (machine.gpu.powerW > 0 ? machine.gpu.powerW : 15) : null)
-      : (isGpuKnown && machine.gpu.powerW > 0 ? machine.gpu.powerW : null);
-    const canComputePsuMargin = psuW !== null && cpuTdp !== null && gpuPowerKnown !== null;
-    const estPwrDraw = canComputePsuMargin ? cpuTdp + gpuPowerKnown + 75 : null;
-    const psuMargin = canComputePsuMargin && estPwrDraw !== null ? psuW - estPwrDraw : null;
-
     readings.push({
-      subsystem: 'storage', // electric / power
-      label: 'Holgura de Fuente de Poder (PSU Margin)',
-      value: canComputePsuMargin && psuMargin !== null && estPwrDraw !== null
-        ? `${psuMargin}W Margen (${psuW}W PSU / ~${estPwrDraw}W Pico)`
-        : 'UNKNOWN',
-      unit: canComputePsuMargin ? 'Watts' : '',
-      provenance: canComputePsuMargin ? 'DERIVED' : 'UNKNOWN',
-      source: canComputePsuMargin ? 'Cálculo de Consumo Estimado de Rieles' : 'No detectable por software',
-      confidencePct: canComputePsuMargin ? 92 : 0,
-      status: !canComputePsuMargin || psuMargin === null ? 'UNKNOWN' : psuMargin < 50 ? 'ELEVATED' : 'OPTIMAL',
-      notes: !canComputePsuMargin || psuMargin === null
-        ? 'Fuente (PSU) o consumos TDP/TGP marcados como UNKNOWN. No se estima holgura eléctrica sin datos declarados o medidos.'
-        : psuMargin < 50
-        ? 'Holgura eléctrica reducida. Transitorios de corriente podrían disparar OCP.'
-        : `Margen de ${psuMargin}W suficiente para absorber transitorios y envejecimiento de capacitores.`,
+      subsystem: 'storage', // legacy schema key for electric/power panel
+      label: 'Fuente de Poder · rating declarado / operación UNKNOWN',
+      value: psuW !== null ? `${psuW}W nominal · carga/margen UNKNOWN` : 'UNKNOWN',
+      unit: psuW !== null ? 'W rating' : '',
+      provenance: psuW !== null ? machine.psu.provenance : 'UNKNOWN',
+      source: psuW !== null ? `${inventorySource(machine.psu, 'Rating PSU declarado por usuario/catálogo')}; inventario OS no mide raíles ATX` : 'Sin rating PSU/instrumentación eléctrica',
+      confidencePct: null,
+      status: 'UNKNOWN',
+      notes: 'TDP/TGP + overhead no determinan consumo DC, pico, transitorios, eficiencia, riel +12 V ni OCP/OPP. No se emite OPTIMAL ni margen eléctrico desde inventario.',
     });
 
     // Evaluate summary and limiter candidate
@@ -175,23 +168,22 @@ export class BaselineEngine {
     let overallHealthStatus: BaselineSnapshot['overallHealthStatus'] = 'READY';
 
     if (isSingleChannel) {
-      primaryLimiterCandidate = 'RAM_SINGLE_CHANNEL';
+      primaryLimiterCandidate = 'HYPOTHESIS_RAM_SINGLE_CHANNEL_VERIFY_UNDER_LOAD';
       overallHealthStatus = 'ATTENTION';
-    } else if (thermalTight) {
-      primaryLimiterCandidate = 'COOLING_HEADROOM';
-      overallHealthStatus = 'ATTENTION';
-    } else if (isGpuKnown && !machine.gpu.isDedicated && machine.gpu.vramGb > 0 && machine.gpu.vramGb <= 2) {
-      primaryLimiterCandidate = 'IGPU_SHARED_VRAM';
-    } else if (!canComputeThermalMargin || !canComputePsuMargin || !isCpuKnown || !isRamKnown) {
+    }
+    // Cooler marketing W and WMI/iGPU AdapterRAM are not limiter evidence.
+    // Keep the legacy enum for API compatibility: READY means inventory-ready only,
+    // never electrically/thermally healthy or certified for physical ignition.
+    if (overallHealthStatus !== 'ATTENTION' && (!canComputeThermalMargin || psuW === null || !isCpuKnown || !isRamKnown)) {
       overallHealthStatus = 'INVESTIGATION_RECOMMENDED';
     }
 
     const summaryEs =
       overallHealthStatus === 'READY'
-        ? 'La máquina se encuentra en condiciones eléctricas, de memoria y de silicio óptimas para ser sometida a diagnóstico o pruebas de carga.'
+        ? 'Inventario base completo para iniciar diagnóstico; no certifica condiciones eléctricas/térmicas ni resultados bajo carga.'
         : overallHealthStatus === 'INVESTIGATION_RECOMMENDED'
-        ? 'Hardware parcialmente detectado: los subsistemas sin medición directa (PSU, refrigeración o TDP) permanecen en UNKNOWN hasta ser completados manualmente.'
-        : 'Se detectaron factores de atención en el silicio (memoria o refrigeración) que condicionarán los resultados de las pruebas.';
+        ? 'Baseline de inventario con límites explícitos: PSU/cooling/temperaturas y efectos bajo carga permanecen UNKNOWN hasta capturar telemetría o ejecutar un ensayo instrumentado; ingresar watts manualmente no los mide.'
+        : 'Criterios nominales/de topología sugieren factores a investigar antes de la carga; son hipótesis de trabajo, no diagnóstico físico confirmado.';
 
     return {
       machineId: machine.id,

@@ -1,3 +1,7 @@
+import { getExamHistory } from '../components/exam/utils/examStorage';
+import { examAttemptEvidence } from '../education/assessmentEngine';
+import { EVO_CURRICULUM } from '../education/curriculumBlueprint';
+
 /**
  * EVO LABS — Helper Central de Progreso del Tomo 01
  * 
@@ -164,27 +168,32 @@ export function getTomo01CompletedCount(): number {
   return count;
 }
 
-/**
- * Verifica si el examen final del Tomo 01 fue aprobado utilizando la lógica
- * real del motor de examen ('evo_labs_tomo_theory_verified_tomo-01' o 'evo_theory_verified_01').
- * También mantiene compatibilidad con 'evo_tomo01_completed'.
- */
+/** Historical flags are migration/display inputs only; they never prove a passed exam. */
+export function hasLegacyTomo01ExamFlag(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem('evo_labs_tomo_theory_verified_tomo-01') === 'true'
+      || localStorage.getItem('evo_theory_verified_01') === 'true'
+      || localStorage.getItem('evo_tomo01_completed') === 'true';
+  } catch { return false; }
+}
+
+/** Active Tomo 01 exam = v2 bank, ≥80%, seeded answers and successful deterministic replay. */
 export function isTomo01ExamPassed(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    return (
-      localStorage.getItem('evo_labs_tomo_theory_verified_tomo-01') === 'true' ||
-      localStorage.getItem('evo_theory_verified_01') === 'true' ||
-      localStorage.getItem('evo_tomo01_completed') === 'true'
-    );
-  } catch {
-    return false;
-  }
+    return getExamHistory('tomo-01').some(attempt => {
+      try {
+        const evidence = examAttemptEvidence(attempt, EVO_CURRICULUM);
+        return evidence.status === 'PASSED' && evidence.artifact?.replayVerified === true && evidence.artifact?.historicalOnly === false;
+      } catch { return false; }
+    });
+  } catch { return false; }
 }
 
 /**
- * Verifica si el Tomo 01 completo está terminado con éxito:
- * Requiere que los 7 capítulos estén completados Y que el Examen Final esté aprobado.
+ * Legacy reader completion only (7 classic chapters + v2 comprehension exam).
+ * It is NOT Academy V2 accreditation or Tomo 02 handoff; those require journeyEngine's six gates.
  */
 export function isTomo01Complete(): boolean {
   return areAllTomo01ChaptersComplete() && isTomo01ExamPassed();

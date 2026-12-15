@@ -3,7 +3,7 @@
 // Principle: "FICHA TÉCNICA PROFESIONAL: EXACT SKU VS BASE MODEL, REVISIONES, FUENTES TIER 1"
 // ============================================================================
 
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   X,
   ExternalLink,
@@ -26,6 +26,7 @@ import {
   ComponentOwnershipState,
   CompatibilityCheck,
 } from '../types';
+import { useEvoDialogA11y } from '../../system/useEvoDialogA11y';
 
 interface EvoComponentDetailsModalProps {
   isOpen: boolean;
@@ -48,6 +49,10 @@ export const EvoComponentDetailsModal: React.FC<EvoComponentDetailsModalProps> =
   onChangeComponent,
   onViewSource,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEvoDialogA11y(Boolean(isOpen && component), onClose, dialogRef, closeButtonRef);
+
   if (!isOpen || !component) return null;
 
   const isExactSku = component.kind === 'EXACT_SKU';
@@ -61,7 +66,7 @@ export const EvoComponentDetailsModal: React.FC<EvoComponentDetailsModalProps> =
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 font-mono-tech animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Ficha técnica del componente" tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 font-mono-tech animate-in fade-in duration-200">
       <div className="relative w-full max-w-2xl bg-[#0b0e14] border border-zinc-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-6 border-b border-zinc-800 bg-[#0e121b] flex items-start justify-between gap-4">
@@ -126,7 +131,9 @@ export const EvoComponentDetailsModal: React.FC<EvoComponentDetailsModalProps> =
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
+            aria-label="Cerrar"
             onClick={onClose}
             className="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white transition-all cursor-pointer shrink-0 border border-zinc-800"
           >

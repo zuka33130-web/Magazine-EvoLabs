@@ -40,6 +40,8 @@ import { Tomo02Sector00MiniCasesModal } from './Tomo02Sector00MiniCasesModal';
 import { Tomo02Sector00TestView } from './Tomo02Sector00TestView';
 import { Tomo02Sector00MissionView } from './Tomo02Sector00MissionView';
 import { Sector00VisualDiagram } from './Sector00VisualDiagrams';
+import { hydrateSector00FromPassportV2 } from '../../../services/passportCompatibility';
+import { EVO_TECHNICAL_PASSPORT_V2_EVENT, loadTechnicalPassportV2 } from '../../../services/technicalPassportV2';
 
 interface Tomo02Sector00ViewProps {
   onSectorProgress?: (id: string, status: LegacySectorStatus) => void;
@@ -69,15 +71,20 @@ export const Tomo02Sector00View: React.FC<Tomo02Sector00ViewProps> = ({
     fieldKey, label, value: '', source: 'Pendiente de declaración manual',
     provenance: 'UNKNOWN', confidence: 'DECLARED_ONLY', timestamp: '',
   });
+  const [technicalPassport, setTechnicalPassport] = useState(() => loadTechnicalPassportV2());
   const [passportData, setPassportData] = useState<Sector00Passport>(() => {
     // Only restore documents explicitly saved by the user, not old hardcoded examples.
+    let restored: Sector00Passport | null = null;
     try {
       const raw = JSON.parse(safeStorage.getItem('evo_tomo02_sector00_passport_v1') || 'null');
-      if (raw && typeof raw === 'object' && raw.edition?.provenance === 'USER_DECLARED' &&
-          raw.userProfile?.provenance === 'USER_DECLARED' && raw.baseline?.captured === false)
-        return raw as Sector00Passport;
+      const required = ['edition', 'version', 'build', 'architecture', 'accountType', 'privilege', 'systemDrive', 'windowsPath', 'userProfile'];
+      const allowed = new Set(['USER_DECLARED', 'SYSTEM_REPORTED', 'OBSERVED', 'MEASURED', 'DERIVED', 'SIMULATED', 'UNKNOWN']);
+      if (raw && typeof raw === 'object' && raw.statusTag !== 'EJEMPLO' && raw.baseline && typeof raw.baseline.captured === 'boolean'
+        && required.every(key => raw[key] && typeof raw[key].value === 'string' && allowed.has(raw[key].provenance) && !raw[key].value.includes('(REF)'))) {
+        restored = raw as Sector00Passport;
+      }
     } catch { /* Recover to a blank educational passport. */ }
-    return ({
+    const blank: Sector00Passport = ({
     passportId: 'EVO-WIN-PASSPORT-001-DRAFT',
     edition: unknownField('edition', 'Edición del SO'),
     version: unknownField('version', 'Versión del Sistema'),
@@ -92,11 +99,21 @@ export const Tomo02Sector00View: React.FC<Tomo02Sector00ViewProps> = ({
     baseline: { captured: false, timestamp: '', ramTotalGB: null, diskFreeGB: null,
       processCount: null, startupAppsCount: null, bootTimeSec: null },
     });
+    return hydrateSector00FromPassportV2(restored || blank, technicalPassport);
   });
   useEffect(() => {
     // Only persist explicitly completed documents; no invented baseline on first visit.
     if (recorder.missionPassed) safeStorage.setItem('evo_tomo02_sector00_passport_v1', JSON.stringify(passportData));
   }, [passportData, recorder.missionPassed]);
+  useEffect(() => {
+    const syncV2 = () => {
+      const next = loadTechnicalPassportV2(); setTechnicalPassport(next);
+      setPassportData(current => hydrateSector00FromPassportV2(current, next));
+    };
+    window.addEventListener(EVO_TECHNICAL_PASSPORT_V2_EVENT, syncV2);
+    window.addEventListener('storage', syncV2);
+    return () => { window.removeEventListener(EVO_TECHNICAL_PASSPORT_V2_EVENT, syncV2); window.removeEventListener('storage', syncV2); };
+  }, [recorder.missionPassed]);
 
   const isMissionPassed = recorder.missionPassed;
   const setIsMissionPassed = recorder.setMissionPassed;
@@ -191,6 +208,8 @@ export const Tomo02Sector00View: React.FC<Tomo02Sector00ViewProps> = ({
         {/* Action badges */}
         <div className="flex items-center gap-2">
           <button
+            type="button"
+            aria-label="PASAPORTE 001"
             onClick={() => setShowPassportModal(true)}
             className="px-3 py-1.5 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/40 text-xs font-mono-tech text-cyan-300 font-bold flex items-center gap-1.5 transition-colors"
           >
@@ -668,6 +687,7 @@ export const Tomo02Sector00View: React.FC<Tomo02Sector00ViewProps> = ({
       {showPassportModal && (
         <Tomo02Sector00PassportModal
           passport={passportData}
+          technicalPassport={technicalPassport}
           onClose={() => setShowPassportModal(false)}
         />
       )}

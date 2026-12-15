@@ -3,6 +3,7 @@
 // ============================================================================
 
 import type { UniversalDataField } from './provenance.types';
+import type { AgentServiceExperimentLease } from '../../components/evoLabCore/services/evoAgentClient';
 
 export interface NormalizedProcessEntry {
   pid: number;
@@ -17,7 +18,11 @@ export interface ProcessCategorySnapshot {
   sessionId: string;
   sequence: number;
   error: string | null;
+  /** Bounded selection size (union of top CPU/RAM), not total active processes. */
   count: UniversalDataField<number>;
+  selectedCount: UniversalDataField<number>;
+  totalCount: UniversalDataField<number>;
+  selection: 'TOP_CPU_RAM_UNION';
   items: NormalizedProcessEntry[];
   fields: Record<string, UniversalDataField>;
 }
@@ -61,6 +66,10 @@ export interface ServicesCategorySnapshot {
   error: string | null;
   count: UniversalDataField<number>;
   experimentAllowlist: string[];
+  activeExperiment: AgentServiceExperimentLease | null;
+  experimentJournal: AgentServiceExperimentLease[];
+  serviceJournal: 'EVO_AGENT_SERVICE_JOURNAL_V1' | 'EVO_AGENT_SERVICE_JOURNAL_V2' | 'UNVERIFIED' | null;
+  serviceJournalError: string | null;
   items: NormalizedWindowsService[];
   fields: Record<string, UniversalDataField>;
 }

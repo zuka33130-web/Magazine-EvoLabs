@@ -13,8 +13,10 @@ import {
   Compass,
   Map,
   HelpCircle,
+  Download,
 } from 'lucide-react';
 import { ChapterItem } from '../types';
+import { TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
 import { TutorReturningUserBanner } from './tutor/TutorReturningUserBanner';
 import { TutorTomo01TourModal } from './tutor/TutorTomo01TourModal';
 import { TutorTomo01WelcomeModal } from './tutor/TutorTomo01WelcomeModal';
@@ -24,8 +26,6 @@ import { useTutorEvo } from './tutor/TutorEvoContext';
 import { useEvoAccess } from '../auth/EvoAccessContext';
 import {
   isTomo01ExamPassed,
-  areAllTomo01ChaptersComplete,
-  isTomo01Complete,
 } from '../utils/tomo01Progress';
 
 interface EditorialIndexProps {
@@ -73,9 +73,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
   const [preFlightType, setPreFlightType] = useState<'EXAM' | 'LAB' | null>(null);
 
   const completedCount = chapters.filter((c) => c.status === 'COMPLETADO').length;
-  const isAllChaptersDone = areAllTomo01ChaptersComplete();
   const hasPassedFinalExam = isTomo01ExamPassed();
-  const isTomo01FullyDone = isTomo01Complete();
 
   // Identify latest active chapter for returning user fallback
   const latestActiveChapter = useMemo(() => {
@@ -103,7 +101,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
         return {
           type: 'exam' as const,
           chapterNumber: '07',
-          chapterTitle: 'Examen Final Pericial',
+          chapterTitle: 'Examen Integral V2 · COMPREHENSION_ONLY',
         };
       } else if (lastSavedLocation.viewId === 'hotswap-lab') {
         return {
@@ -145,7 +143,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
 
   const getChapterDisplayStatus = (cap: ChapterItem) => {
     if (cap.status === 'COMPLETADO') {
-      return { label: 'TERMINADO ✓', style: 'bg-zinc-900 border border-emerald-500/60 text-emerald-400' };
+      return { label: 'LEÍDO ✓ · HISTORIAL', style: 'bg-zinc-900 border border-emerald-500/60 text-emerald-400' };
     }
     const isStarted =
       typeof window !== 'undefined' &&
@@ -273,7 +271,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               REVISTA A4 // CONOCÉ TU PC
             </h3>
             <p className="text-xs text-zinc-300 font-sans-editorial max-w-2xl mt-0.5">
-              Lectura continua en formato facsimilar A4 con esquemas de silicio, telemetría de frametime, buses y descarga PDF.
+              46 páginas A4 · siete capítulos + dossier Windows · 9 laboratorios + 8 mitos · fuentes primarias y bitácora local.
             </p>
           </div>
         </div>
@@ -287,6 +285,15 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               ABRIR REVISTA A4 →
             </button>
           )}
+          <a
+            id="btn-descargar-pdf-indice"
+            href={TOMO01_EDITORIAL_PDF}
+            download={TOMO01_EDITORIAL_PDF_FILENAME}
+            className="inline-flex items-center gap-2 px-4 py-3 border border-yellow-400/50 text-yellow-300 hover:bg-yellow-400/10 font-mono-tech font-bold text-xs uppercase tracking-wider rounded-lg transition-all"
+            title="Descargar PDF editorial A4 preflightado"
+          >
+            <Download size={14} /> PDF editorial
+          </a>
           {onOpenLab && (
             <button
               type="button"
@@ -301,24 +308,24 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
       </div>
 
       {/* FINAL EXAM & COMPLETION HANDOFF BANNER */}
-      {(isAllChaptersDone || hasPassedFinalExam) && (
+      {(
         <div data-evo-tour="exam" className="p-6 rounded-2xl bg-gradient-to-r from-yellow-400/20 via-[#181a24] to-[#10121a] border-2 border-yellow-400 p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-10 shadow-2xl">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs font-mono-tech uppercase font-bold text-yellow-400 tracking-widest">
               <Award className="w-4 h-4 text-yellow-400" />
               <span>
                 {hasPassedFinalExam
-                  ? 'TOMO 01 // COMPLETADO Y CERTIFICADO'
-                  : 'FASE FINAL // EVALUACIÓN DISPONIBLE'}
+                  ? 'EXAMEN V2 // COMPREHENSION_ONLY VERIFICADA'
+                  : 'ACADEMY V2 // GATE DE EVALUACIÓN'}
               </span>
             </div>
             <h3 className="font-display font-black text-2xl sm:text-3xl text-white uppercase tracking-tight">
-              {hasPassedFinalExam ? '¡TOMO 01 SUPERADO CON ÉXITO!' : 'TOMO 01 // PRUEBA FINAL EVO'}
+              {hasPassedFinalExam ? '¡EXAMEN INTEGRAL V2 SUPERADO!' : 'TOMO 01 // PRUEBA FINAL EVO'}
             </h3>
             <p className="font-sans-editorial text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
               {hasPassedFinalExam
-                ? 'Has demostrado dominio de los conceptos y metodología de este Tomo. Podés acceder al cierre oficial y al laboratorio práctico asociado.'
-                : 'Completaste los 7 capítulos del Tomo 01. Demostrá tus conocimientos en la prueba final con método pericial.'}
+                ? 'Aprobaste comprensión con replay; esto no equivale por sí solo al cierre Academy. El handoff exige además Pasaporte V2, Capstone V2 y 12 competencias.'
+                : 'La lectura clásica queda como historial y no habilita el examen. Academy verifica primero 18 lecciones con estudio + check + aplicación y 9 bancos paramétricos PASSED.'}
             </p>
           </div>
 
@@ -330,7 +337,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
                 className="px-6 py-3.5 rounded-xl bg-yellow-400 text-black hover:bg-yellow-300 font-mono-tech font-black text-xs uppercase tracking-wider transition-all shadow-xl hover:shadow-yellow-400/25 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <FlaskConical className="w-4 h-4 text-black" />
-                <span>VER CIERRE Y LABORATORIO →</span>
+                <span>VER CONSTANCIA DE COMPRENSIÓN →</span>
               </button>
             )}
 
@@ -338,11 +345,11 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               isFreeUser ? (
                 <button
                   type="button"
-                  onClick={() => openUpgradeModal('Examen Final // Certificación Oficial Tomo 01')}
+                  onClick={() => openUpgradeModal('Examen Integral V2 // Constancia local de comprensión')}
                   className="px-6 py-3.5 rounded-xl font-mono-tech font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer bg-amber-400/20 text-amber-300 hover:bg-amber-400/30 border border-amber-400/50 shadow-lg"
                 >
                   <Lock className="w-4 h-4 text-amber-400" />
-                  <span>REQUIERE PLAN // CERTIFICACIÓN OFICIAL</span>
+                  <span>REQUIERE PLAN // EVALUACIÓN INTEGRAL V2</span>
                 </button>
               ) : (
                 <button
@@ -358,12 +365,12 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
                   {hasPassedFinalExam ? (
                     <>
                       <RotateCcw className="w-4 h-4" />
-                      <span>REPETIR PRUEBA FINAL</span>
+                      <span>ABRIR EXAMEN V2 / REINTENTO</span>
                     </>
                   ) : (
                     <>
                       <Award className="w-4 h-4" />
-                      <span>REALIZAR PRUEBA FINAL EVO →</span>
+                      <span>REVISAR GATE / EXAMEN EN ACADEMY →</span>
                     </>
                   )}
                 </button>
@@ -381,7 +388,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
           
           <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60 text-[11px] font-mono-tech uppercase tracking-widest text-zinc-400">
             <span>MAPA DE INVESTIGACIÓN // 7 CAPÍTULOS</span>
-            <span className="text-yellow-400 font-semibold">{completedCount} / 7 CAPÍTULOS TERMINADOS</span>
+            <span className="text-yellow-400 font-semibold">{completedCount} / 7 LECTURAS REGISTRADAS · HISTORIAL</span>
           </div>
 
           <div className="space-y-6">
@@ -489,7 +496,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
                       <span className="text-xs font-mono-tech text-zinc-400">
                         {isCompleted
                           ? 'Ficha técnica completada. Podés volver a consultar o editar tu Pasaporte.'
-                          : 'Capítulo activo para iniciar tu diagnóstico pericial.'}
+                          : 'Capítulo activo para iniciar tu expediente de diagnóstico.'}
                       </span>
 
                       <button
@@ -846,7 +853,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
                     <div className="mt-4 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-zinc-800/60">
                       <span className="text-xs font-mono-tech text-zinc-400">
                         {isCompleted
-                          ? 'Expediente pericial consolidado. Podés volver a ingresar al taller para nuevos casos.'
+                          ? 'Expediente local consolidado. Podés volver a ingresar al taller para nuevos casos.'
                           : isFreeUser
                           ? 'Capítulo Premium. Desbloqueá con Tomo 01 o Plan Complete.'
                           : 'Taller EVO desbloqueado. Listo para diagnosticar fallas reales paso a paso con rigor técnico.'}
@@ -959,7 +966,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
                 <span>VALOR EDITORIAL</span>
               </div>
               <h2 className="font-display font-black text-lg sm:text-xl text-white tracking-tight uppercase leading-snug">
-                AL TERMINAR ESTE TOMO VAS A PODER
+                OBJETIVOS DE APRENDIZAJE · ALCANCE DECLARADO
               </h2>
             </div>
 
@@ -978,7 +985,7 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
             {/* Evidencia Real Statement */}
             <div className="pt-4 border-t border-zinc-800/80 bg-zinc-900/60 p-3.5 rounded-xl border border-zinc-800">
               <p className="font-mono-tech text-xs text-yellow-400 font-medium leading-relaxed">
-                “Cada capítulo desbloquea evidencia real sobre tu propia máquina.”
+                “Cada capítulo conserva tu lectura y artefactos editoriales; Academy verifica por separado qué evidencia acredita y su alcance.”
               </p>
             </div>
 
@@ -987,18 +994,18 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
               <div className="flex items-center justify-between text-[11px] font-mono-tech text-zinc-400">
                 <span>PROGRESO TOMO 01</span>
                 <span className="text-yellow-400 font-bold">
-                  {completedCount} / 7 CAPÍTULOS TERMINADOS
+                  {completedCount} / 7 LECTURAS REGISTRADAS · HISTORIAL
                 </span>
               </div>
 
-              {(isAllChaptersDone || hasPassedFinalExam) && onStartFinalExam && (
+              {onStartFinalExam && (
                 <button
                   type="button"
                   onClick={hasPassedFinalExam && onOpenCompletionScreen ? onOpenCompletionScreen : onStartFinalExam}
                   className="w-full py-2.5 px-3 rounded-xl bg-yellow-400 text-black hover:bg-yellow-300 font-mono-tech font-bold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 shadow"
                 >
                   <Award className="w-3.5 h-3.5" />
-                  <span>{hasPassedFinalExam ? 'VER CIERRE DEL TOMO' : 'PRUEBA FINAL EVO'}</span>
+                  <span>{hasPassedFinalExam ? 'VER CONSTANCIA / ACADEMY' : 'GATE DE EXAMEN EN ACADEMY'}</span>
                 </button>
               )}
             </div>

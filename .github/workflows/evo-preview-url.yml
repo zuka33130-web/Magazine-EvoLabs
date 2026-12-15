@@ -1,0 +1,82 @@
+name: EVO LABS · Verificación HTTPS externa de Preview
+
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['docs/deployment/preview-target.json']
+  workflow_dispatch:
+    inputs:
+      preview_url:
+        description: 'URL HTTPS pública de Preview (sin credenciales ni tokens)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evo-preview-url-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-preview:
+    name: Chromium externo + API sobre URL publicada
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Resolver y validar URL HTTPS sin credenciales
+        env:
+          INPUT_PREVIEW_URL: ${{ inputs.preview_url }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          const raw = process.env.INPUT_PREVIEW_URL?.trim()
+            || JSON.parse(fs.readFileSync('docs/deployment/preview-target.json', 'utf8')).url;
+          const url = new URL(raw);
+          const sensitiveQuery = [...url.searchParams.keys()].some(key => /key|token|secret|signature|credential|auth/i.test(key));
+          if (url.protocol !== 'https:' || url.username || url.password || sensitiveQuery) {
+            throw new Error('Se requiere HTTPS sin credenciales ni parámetros sensibles');
+          }
+          fs.appendFileSync(process.env.GITHUB_ENV, `EVO_PREVIEW_URL=${url.toString()}\n`);
+          console.log(`Preview HTTPS resuelta: ${url.origin}`);
+          NODE
+      - name: Smoke público real sin fixtures
+        env:
+          EVO_PREVIEW_URL: ${{ env.EVO_PREVIEW_URL }}
+        run: npm run evo:preview:smoke
+      - name: Publicar resumen verificable en GitHub Checks
+        if: always()
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          const file = 'artifacts/preview-smoke/report.json';
+          const lines = ['## EVO Public Preview · resultado externo', ''];
+          if (!fs.existsSync(file)) {
+            lines.push('**FAIL:** el runner no produjo `report.json`.');
+          } else {
+            const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const escapeCommand = value => String(value).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A').replaceAll(':', '%3A').replaceAll(',', '%2C').slice(0, 12000);
+            for (const failure of r.failures || []) console.log(`::error title=EVO Preview · ${escapeCommand(failure.name)}::${escapeCommand(failure.detail)}`);
+            if (!(r.failures || []).length && !r.finishedAtUtc) console.log('::error title=EVO Preview · reporte incompleto::El proceso terminó antes del bloque finally; revisar checks de API y lanzamiento Chromium.');
+            for (const check of r.checks || []) console.log(`::notice title=EVO ${check.status} · ${escapeCommand(check.name)}::${check.durationMs} ms ${escapeCommand(typeof check.detail === 'object' ? JSON.stringify(check.detail) : check.detail || '')}`);
+            lines.push(`- URL: ${r.baseUrl}`, `- Transporte: ${r.transport}`, `- Resultado: **${r.summary?.passed ?? 0}/${r.summary?.total ?? 0} PASS · ${r.summary?.failed ?? '?'} FAIL**`, `- Inicio/fin UTC: ${r.generatedAtUtc} / ${r.finishedAtUtc || 'UNKNOWN'}`, `- physicalWindowsHardwareValidated: **${r.physicalWindowsHardwareValidated}**`, '', '| Check | Estado | ms | Detalle |', '|---|---|---:|---|');
+            for (const c of r.checks || []) lines.push(`| ${String(c.name).replaceAll('|', '\|')} | ${c.status} | ${c.durationMs} | ${String(typeof c.detail === 'object' ? JSON.stringify(c.detail) : c.detail || '').replaceAll('|', '\|').replaceAll('\n', ' ').slice(0, 900)} |`);
+            lines.push('', '### Diagnóstico agregado', '```json', JSON.stringify({ failures: r.failures, pageErrors: r.pageErrors, sameOriginHttpErrors: r.sameOriginHttpErrors, unexpectedConsoleErrors: r.unexpectedConsoleErrors, externalConsoleWarnings: r.externalConsoleWarnings }, null, 2).slice(0, 50000), '```');
+          }
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          NODE
+      - name: Publicar informe y capturas (incluso ante fallo)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evo-public-preview-${{ github.run_id }}
+          path: artifacts/preview-smoke/
+          if-no-files-found: error
+          retention-days: 14

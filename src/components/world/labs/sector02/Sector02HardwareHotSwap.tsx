@@ -25,6 +25,9 @@ import {
 import { useEvoOperatingMode } from '../../../../hooks/useEvoOperatingMode';
 import { UserHardwarePassport } from '../../../../types';
 import { calculateRamLatency } from '../../../../utils/ramLatencyUtils';
+import { knownPcieBandwidthGBps } from '../../../../utils/pcieBandwidth';
+import { EVO_HARDWARE_PASSPORT_UPDATED_EVENT, loadPreferredHardwarePassport } from '../../../../services/hardwareRecordStorage';
+import { sha256HexUtf8 } from '../../../../services/reportIntegrity';
 
 interface CpuPreset {
   id: string;
@@ -173,7 +176,7 @@ interface PciePreset {
   bandwidthGBs: number;
   gtPerSec: number;
   isBifurcatedWithM2: boolean;
-  saturationRiskPct: number;
+  modeledPciePenaltyWeight: number;
   description: string;
 }
 
@@ -183,66 +186,66 @@ const PCIE_PRESETS: PciePreset[] = [
     label: 'PCIe 5.0 x16 (Máximo Enlace)',
     generation: 'Gen 5',
     lanes: 'x16',
-    bandwidthGBs: 63.04,
+    bandwidthGBs: knownPcieBandwidthGBps('PCIe 5.0 x16')!,
     gtPerSec: 32,
     isBifurcatedWithM2: false,
-    saturationRiskPct: 0,
-    description: 'Ancho de banda masivo sin restricciones ni contienda de carril.',
+    modeledPciePenaltyWeight: 0,
+    description: 'Enlace PHY teórico completo; la carga útil depende de protocolo y dispositivo.',
   },
   {
     id: 'pcie5_8_bifurcated',
-    label: 'PCIe 5.0 x8 (Bifurcado con M.2 NVMe)',
+    label: 'PCIe 5.0 x8 (Escenario bifurcado con M.2)',
     generation: 'Gen 5',
     lanes: 'x8',
-    bandwidthGBs: 31.52,
+    bandwidthGBs: knownPcieBandwidthGBps('PCIe 5.0 x8')!,
     gtPerSec: 32,
     isBifurcatedWithM2: true,
-    saturationRiskPct: 2,
-    description: 'La placa madre comparte 8 líneas de la GPU con el slot SSD NVMe Gen 5 primario.',
+    modeledPciePenaltyWeight: 2,
+    description: 'Supuesto de diseño de placa: x8 PEG para GPU y carriles para M.2; confirmar en manual/lspci/CIM.',
   },
   {
     id: 'pcie4_16',
-    label: 'PCIe 4.0 x16 (Estándar Actual)',
+    label: 'PCIe 4.0 x16 (Enlace completo)',
     generation: 'Gen 4',
     lanes: 'x16',
-    bandwidthGBs: 31.52,
+    bandwidthGBs: knownPcieBandwidthGBps('PCIe 4.0 x16')!,
     gtPerSec: 16,
     isBifurcatedWithM2: false,
-    saturationRiskPct: 3,
-    description: 'Configuración ideal de la mayoría de placas B650/Z790.',
+    modeledPciePenaltyWeight: 3,
+    description: 'Enlace x16 teórico; no implica que toda GPU/carga lo sature ni certifica una placa.',
   },
   {
     id: 'pcie4_8',
-    label: 'PCIe 4.0 x8 (Slot Secundario / Laptop)',
+    label: 'PCIe 4.0 x8 (Enlace negociado x8)',
     generation: 'Gen 4',
     lanes: 'x8',
-    bandwidthGBs: 15.76,
+    bandwidthGBs: knownPcieBandwidthGBps('PCIe 4.0 x8')!,
     gtPerSec: 16,
-    isBifurcatedWithM2: true,
-    saturationRiskPct: 18,
-    description: 'Bifurcación de carril o interfaz recortada en GPUs de gama media (ej. RTX 4060).',
+    isBifurcatedWithM2: false,
+    modeledPciePenaltyWeight: 18,
+    description: 'Puede ser interfaz nativa x8 o negociación limitada; no implica bifurcación con M.2.',
   },
   {
     id: 'pcie4_4',
-    label: 'PCIe 4.0 x4 (Cuello de Botella Severo)',
+    label: 'PCIe 4.0 x4 (Escenario de enlace limitado)',
     generation: 'Gen 4',
     lanes: 'x4',
-    bandwidthGBs: 7.88,
+    bandwidthGBs: knownPcieBandwidthGBps('PCIe 4.0 x4')!,
     gtPerSec: 16,
-    isBifurcatedWithM2: true,
-    saturationRiskPct: 58,
-    description: 'Slot conectado al chipset con alta latencia y asfixia en texturas 4K.',
+    isBifurcatedWithM2: false,
+    modeledPciePenaltyWeight: 58,
+    description: 'Escenario x4; topología CPU/chipset y efecto en texturas dependen de placa y carga.',
   },
   {
     id: 'pcie3_16',
-    label: 'PCIe 3.0 x16 (Plataforma Antigua)',
+    label: 'PCIe 3.0 x16 (Enlace Gen3 completo)',
     generation: 'Gen 3',
     lanes: 'x16',
-    bandwidthGBs: 15.76,
+    bandwidthGBs: knownPcieBandwidthGBps('PCIe 3.0 x16')!,
     gtPerSec: 8,
     isBifurcatedWithM2: false,
-    saturationRiskPct: 22,
-    description: 'Codificación 8b/10b con mayor sobrecarga en transferencias continuas.',
+    modeledPciePenaltyWeight: 22,
+    description: 'Codificación 128b/130b (Gen3); el menor ancho frente a Gen4/5 deriva de GT/s, no de 8b/10b.',
   },
 ];
 
@@ -381,115 +384,41 @@ export const Sector02HardwareHotSwap: React.FC<{initialFocus?:'cpu'}> = ({initia
   const [targetBaseFps, setTargetBaseFps] = useState<number>(144);
   const [sustainedLoadPct, setSustainedLoadPct] = useState<number>(75);
   const [coolingPresetId, setCoolingPresetId] = useState<string>('dual_tower_air');
-  const [realUserHardware, setRealUserHardware] = useState<UserHardwarePassport | null>(null);
 
-  // Load user detected specs from localStorage & custom event
+  const [hardwareRecord, setHardwareRecord] = useState<UserHardwarePassport | null>(() => loadPreferredHardwarePassport());
+
+  // A PHYSICAL or USER_RECORD may supply an input explicitly; it never auto-rewrites the virtual scene.
   useEffect(() => {
-    const loadHardware = () => {
-      try {
-        const raw = localStorage.getItem('evo_c01_specs');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          setRealUserHardware(parsed);
-          if (parsed.ramSpeedMhz) {
-            setRamFrequency(parsed.ramSpeedMhz);
-            if (parsed.ramSpeedMhz >= 6000) setRamCl(30);
-            else if (parsed.ramSpeedMhz >= 5200) setRamCl(36);
-            else if (parsed.ramSpeedMhz >= 3600) setRamCl(18);
-            else setRamCl(16);
-          }
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    const handleTelemetryCustomEvent = (e: any) => {
-      if (e?.detail) {
-        const data = e.detail;
-        if (data.RAM_Speed) {
-          setRamFrequency(data.RAM_Speed);
-          if (data.RAM_Speed >= 6000) setRamCl(30);
-          else if (data.RAM_Speed >= 5200) setRamCl(36);
-          else if (data.RAM_Speed >= 3600) setRamCl(18);
-          else setRamCl(16);
-        }
-        if (data.CPU) {
-          const cpuLower = data.CPU.toLowerCase();
-          const matchedCpu = CPU_PRESETS.find(c => cpuLower.includes(c.id) || cpuLower.includes(c.name.toLowerCase()));
-          if (matchedCpu) setSelectedCpuId(matchedCpu.id);
-        }
-        if (data.GPU) {
-          const gpuLower = data.GPU.toLowerCase();
-          const matchedGpu = GPU_PRESETS.find(g => gpuLower.includes(g.id.replace('_', '')) || gpuLower.includes(g.name.toLowerCase()));
-          if (matchedGpu) {
-            setSelectedGpuId(matchedGpu.id);
-            setSelectedPcieId(matchedGpu.defaultPcieId);
-          }
-        }
-      }
-    };
-
-    loadHardware();
-    window.addEventListener('evo_hardware_updated', loadHardware);
-    window.addEventListener('evo_telemetry_parsed', handleTelemetryCustomEvent);
+    const loadHardware = () => setHardwareRecord(loadPreferredHardwarePassport());
+    window.addEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, loadHardware);
+    window.addEventListener('storage', loadHardware);
     return () => {
-      window.removeEventListener('evo_hardware_updated', loadHardware);
-      window.removeEventListener('evo_telemetry_parsed', handleTelemetryCustomEvent);
+      window.removeEventListener(EVO_HARDWARE_PASSPORT_UPDATED_EVENT, loadHardware);
+      window.removeEventListener('storage', loadHardware);
     };
   }, []);
 
-  const handleApplyRealHardware = () => {
-    if (!realUserHardware) return;
-    if (realUserHardware.ramSpeedMhz) {
-      setRamFrequency(realUserHardware.ramSpeedMhz);
-      if (realUserHardware.ramSpeedMhz >= 6000) setRamCl(30);
-      else if (realUserHardware.ramSpeedMhz >= 5200) setRamCl(36);
-      else if (realUserHardware.ramSpeedMhz >= 3600) setRamCl(18);
-      else setRamCl(16);
+  const recordedRamSpeedMts = hardwareRecord?.ramConfiguredClockMhz ?? hardwareRecord?.ramSpeedMhz ?? null;
+  const handleApplyHardwareRecord = () => {
+    if (recordedRamSpeedMts !== null && Number.isFinite(recordedRamSpeedMts) && recordedRamSpeedMts > 0) {
+      // tCL is not reported by the basic passport and cannot be inferred from MT/s.
+      setRamFrequency(recordedRamSpeedMts);
     }
   };
 
   const handleExportReportMetrologia = () => {
     const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
     const sessionId = `EVO-METRO-${Date.now()}`;
-    const latencyBottleneckText = isLatencyBottleneck
-      ? 'CRÍTICO / CUELLO DE BOTELLA (>13.5 ns)'
-      : absoluteRamLatencyNs < 10
-      ? 'ÓPTIMO / SUB-10ns (LATENCIA EXCELENTE)'
-      : 'NOMINAL ACEPTABLE (10.0 - 13.5 ns)';
+    const latencyReferenceText = ramLatencyMetrics.evaluationText;
 
-    // Deterministic Thermal Paste Degradation Index based on thermal state and load
-    const pasteDegradationIndex = Math.min(100, Math.max(8, +(
-      (thermalState.cpuCoreTemp > 80 ? (thermalState.cpuCoreTemp - 70) * 2.8 : 12) +
-      (sustainedLoadPct / 100) * 18 +
-      (thermalState.isCoreThermalThrottling ? 25 : 0)
-    ).toFixed(1)));
-
-    const pasteLifeCycleYears = pasteDegradationIndex > 60
-      ? '< 0.5 años (Degradación Crítica // Bombeo / Pump-out inminente)'
-      : pasteDegradationIndex > 35
-      ? '1.5 - 2.0 años (Degradación Moderada // Mantenimiento sugerido)'
-      : '3.0 - 4.0 años (Excelente estabilidad reológica)';
-
-    // Deterministic SHA-256 simulation calculation from session parameters
-    const seedString = `${sessionId}:${selectedCpu.name}:${ramFrequency}:${ramCl}:${selectedGpu.name}:${selectedPcie.label}:${timestamp}`;
-    let hashNum = 0x811c9dc5;
-    for (let i = 0; i < seedString.length; i++) {
-      hashNum ^= seedString.charCodeAt(i);
-      hashNum = Math.imul(hashNum, 0x01000193);
-    }
-    const hexHash = Math.abs(hashNum).toString(16).padStart(8, '0');
-    const sha256Simulated = `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852${hexHash.substring(0, 4)}`;
-
-    const reportContent = `================================================================================
-           EVO LABS // REPORTE DE METROLOGÍA DE HARDWARE & KERNEL
-                         HOT-SWAP BENCHMARK SUITE
+    const reportBody = `================================================================================
+           EVO LABS // REPORTE DE ESCENARIO HOT-SWAP SIMULATED
+              PRESETS VIRTUALES · NO TELEMETRÍA NI CERTIFICACIÓN DEL HOST
 ================================================================================
-FECHA Y HORA DEL ENSAYO : ${timestamp}
-ESTÁNDAR METROLÓGICO    : MICROSOFT SYSINTERNALS & JEDEC SOLID STATE ASSOCIATION
-MODO DE OPERACIÓN       : ${isPericial ? 'MODO PERICIAL (TELEMETRÍA PURA DE LABORATORIO)' : 'MODO ESENCIAL'}
-ID DE SESIÓN            : ${sessionId}
+FECHA DE EXPORTACIÓN    : ${timestamp}
+MODO DE OPERACIÓN UI    : ${isPericial ? 'PERICIAL (la salida sigue siendo SIMULATED)' : 'ESENCIAL'}
+ID DE SESIÓN LOCAL      : ${sessionId}
+CLASE DE RESULTADO      : SIMULATED / ESTIMATED / CALCULATED — no apto como evidencia pericial
 ================================================================================
 
 [1] TOPOLOGÍA DE SILICIO & MICROARQUITECTURA DE CPU
@@ -501,21 +430,21 @@ ID DE SESIÓN            : ${sessionId}
 - Frecuencias de Reloj   : Base: ${selectedCpu.baseClock} | Boost: ${selectedCpu.boostClock}
 - Jerarquía Caché L3     : ${selectedCpu.l3CacheMb} MB ${selectedCpu.has3dVCache ? '(Con 3D V-Cache Apilada)' : '(Caché monolítica)'}
 - Controlador IMC        : ${selectedCpu.imcMode}
-- TDP Sostenido          : ${selectedCpu.tdpWatt} W
+- TDP nominal del preset : ${selectedCpu.tdpWatt} W
 - Límite Térmico TJMax   : ${selectedCpu.tjMaxC} °C
-- Resistencia Stuttering : ${selectedCpu.relativeStutterResistance} / 100
+- Índice heurístico preset : ${selectedCpu.relativeStutterResistance} / 100 [SIMULATED; no medido]
 
 [2] CONTROLADOR DE MEMORIA (IMC) & ANÁLISIS DE LATENCIA RAM
 --------------------------------------------------------------------------------
-- Velocidad de Reloj     : ${ramFrequency} MT/s
+- Tasa DDR del escenario : ${ramFrequency} MT/s (no reloj de E/S en MHz)
 - CAS Latency (tCL)      : CL ${ramCl}
 - Topología de Canales   : ${channelTopology.toUpperCase()} CHANNEL (${channelMultiplier}x 64-bit)
 - Tiempo de Ciclo (tCK)  : ${tCkNs} ns
-- FÓRMULA DE LATENCIA    : Latencia (ns) = (CL * 2000) / MT/s
-- LATENCIA REAL ABSOLUTA : ${absoluteRamLatencyNs} ns
-- EVALUACIÓN METROLÓGICA : ${latencyBottleneckText}
+- FÓRMULA tCL TEÓRICO   : tCL (ns) = (CL × 2000) / tasa (MT/s)
+- tCL TEÓRICO (CAS)      : ${absoluteRamLatencyNs} ns
+- BANDA DIDÁCTICA tCL     : ${latencyReferenceText}
 - Ancho de Banda Teórico : ${ramBandwidthGBs} GB/s
-- Latencia Total Sistema : ~${totalSystemLatencyNs} ns (incluye overhead IMC y topología)
+- Proxy heurístico SIM   : ~${modeledLatencyProxyNs} ns (incluye overhead IMC supuesto; NO es latencia total medida)
 
 [3] PROCESADOR GRÁFICO (GPU) & INTERFAZ DE BUS PCIE
 --------------------------------------------------------------------------------
@@ -525,9 +454,9 @@ ID DE SESIÓN            : ${sessionId}
 - TGP Nominal            : ${selectedGpu.tgpWatt} W
 - Interfaz PCIe Selec.   : ${selectedPcie.label}
 - Generación y Carriles  : ${selectedPcie.generation} ${selectedPcie.lanes} (${selectedPcie.gtPerSec} GT/s)
-- Ancho de Banda PCIe    : ${selectedPcie.bandwidthGBs} GB/s
-- Estado de Bifurcación  : ${selectedPcie.isBifurcatedWithM2 ? 'SÍ (Bifurcado con slot M.2 NVMe - Contienda de ancho de banda)' : 'NO (Carril x16 Dedicado)'}
-- Riesgo de Asfixia Bus  : ${selectedPcie.saturationRiskPct}% de penalización por saturación
+- Ancho PHY PCIe         : ${selectedPcie.bandwidthGBs.toFixed(3)} GB/s decimales por dirección, antes de overhead TLP/DLLP
+- Estado de Bifurcación  : ${selectedPcie.isBifurcatedWithM2 ? 'ESCENARIO DECLARADO: preset x8 bifurcado con M.2; contención NO medida' : `NO DECLARADA EN ESTE PRESET (${selectedPcie.lanes}); topología física de placa UNKNOWN`}
+- Peso PCIe del modelo   : ${selectedPcie.modeledPciePenaltyWeight} (coeficiente interno SIMULATED; NO es % medido de saturación)
 
 [4] DISIPACIÓN TÉRMICA & PROTECCIÓN DE FASE VRM (CARGA SOSTENIDA: ${sustainedLoadPct}%)
 --------------------------------------------------------------------------------
@@ -535,44 +464,42 @@ ID DE SESIÓN            : ${sessionId}
 - Potencia Activa CPU    : ${thermalState.activePowerWatt} W
 - Temperatura Die CPU    : ${thermalState.cpuCoreTemp} °C (TJMax: ${selectedCpu.tjMaxC} °C)
 - Temperatura Fase VRM   : ${thermalState.vrmTemp} °C (Límite OTP: 105 °C)
-- Throttling Térmico     : ${thermalState.isCoreThermalThrottling ? 'ACTIVO (Pérdida de frecuencia)' : 'INACTIVO (Temperaturas en rango)'}
-- Corte de Seguridad OTP : ${thermalState.isCoreOtpCutoff || thermalState.isVrmOtpCutoff ? 'DISPARADO (Corte de protección de silicio)' : 'SEGURO'}
-- Índice Degradación TIM : ${pasteDegradationIndex} / 100
-- Ciclo de Vida Pasta    : ${pasteLifeCycleYears}
+- Throttling en modelo   : ${thermalState.isCoreThermalThrottling ? 'UMBRAL DEL PRESET SUPERADO (no sensor)' : 'UMBRAL DEL PRESET NO SUPERADO (no certifica margen real)'}
+- Umbral OTP didáctico   : ${thermalState.isCoreOtpCutoff || thermalState.isVrmOtpCutoff ? 'SUPERADO EN EL MODELO (no leído del firmware)' : 'NO SUPERADO EN EL MODELO (no declara SEGURO)'}
+- Degradación / vida TIM : UNKNOWN — temperatura heurística no determina reología, pump-out ni años de vida
 
-[5] PREDICCIÓN DE FRAME-PACING & ESTABILIDAD 1% LOW
+[5] PROYECCIÓN SIMULATED DE FRAME-PACING & 1% LOW
 --------------------------------------------------------------------------------
 - Tasa Base Objetivo     : ${targetBaseFps} FPS
 - Percentil 1% Low Calc. : ${performanceImpact.computedOnePercentLow} FPS (${performanceImpact.netOnePercentDeltaPct >= 0 ? '+' : ''}${performanceImpact.netOnePercentDeltaPct}%)
 - Dispersión / Pico Frametime : ~${performanceImpact.computedSpikeMs} ms
 
-[6] RESUMEN DE ENSAYO CIENTÍFICO A/B (CÁMARA METROLÓGICA ZONA 04)
+[6] ESTADO DEL ENSAYO A/B REAL
 --------------------------------------------------------------------------------
-- Estado de Protocolo    : MATRIZ DE AISLAMIENTO DE VARIABLE PURA A/B (5 PASES)
-- Umbral de Varianza     : 3.00% (Criterio de significancia estadística)
-- Delta FPS Observado    : +${(targetBaseFps * 0.18).toFixed(1)} FPS (+18.0% sobre JEDEC base)
-- Delta 1% Low Observado : +${(targetBaseFps * 0.32).toFixed(1)} FPS (+42.5% piso de estabilidad)
-- Veredicto Metrológico  : MEJORA FÍSICAMENTE SIGNIFICATIVA (DESCARTADO EFECTO PLACEBO)
+NO EJECUTADO EN ESTE MÓDULO. Los deltas anteriores son salidas del modelo virtual.
+Para evidencia REAL ejecutar Evidence Lab con agente emparejado y restauración verificada.
 
-[7] DECLARACIÓN DE CONFORMIDAD NORMATIVA INDUSTRIAL
+[7] ALCANCE DEL MODELO (NO DECLARACIÓN DE CONFORMIDAD)
 --------------------------------------------------------------------------------
-- NORMA JEDEC (JESD79)   : CONFORME. Parámetros tCL, tRCD, tRP y tRAS validados
-                           dentro de las tolerancias de sincronismo de bus DDR4/DDR5.
-- NORMA PCI-SIG (PCIe)   : CONFORME. Cumplimiento de tasa de transferencia
-                           diferencial y codificación 128b/130b (Gen 3/4/5).
+- tCL usa CL×2000/MT/s; no incluye todos los timings ni latencia de memoria del sistema.
+- PCIe 3/4/5 usan 128b/130b; el ancho PHY no prueba saturación de GPU ni certifica PCI-SIG.
+- Temperaturas/VRM/OTP son heurísticas con ambiente supuesto de 24 °C; TIM y vida de pasta quedan UNKNOWN.
 
-${realUserHardware ? `[8] SILICIO DETECTADO EN EL EQUIPO DEL USUARIO
+${hardwareRecord ? `[8] REGISTRO ADJUNTO — SEPARADO DEL ESCENARIO VIRTUAL
 --------------------------------------------------------------------------------
-- CPU Detectada          : ${realUserHardware.cpuModel}
-- GPU Detectada          : ${realUserHardware.gpuModel}
-- RAM Detectada          : ${realUserHardware.ramCapacityGb || realUserHardware.ramSizeGb || 16} GB @ ${realUserHardware.ramSpeedMhz || 3200} MT/s (${realUserHardware.ramType || 'DDR'})
-- Fecha de Captura       : ${realUserHardware.capturedAt || 'N/D'}
-` : ''}================================================================================
-           SELLO DE INTEGRIDAD LOCAL // HASH SHA-256
+- Origen / Provenance    : ${hardwareRecord.recordOrigin ?? 'LEGACY_UNVERIFIED'} / ${hardwareRecord.provenance ?? 'UNKNOWN'}
+- ID Físico Acreditado   : ${hardwareRecord.machineId ?? 'NO ACREDITADO'}
+- CPU Registrada         : ${hardwareRecord.cpuModel ?? 'UNKNOWN'}
+- GPU Registrada         : ${hardwareRecord.gpuModel ?? 'UNKNOWN'}
+- RAM Registrada         : ${hardwareRecord.ramTotalGB ?? hardwareRecord.ramCapacityGb ?? hardwareRecord.ramSizeGb ?? 'UNKNOWN'} GB @ ${hardwareRecord.ramConfiguredClockMhz ?? hardwareRecord.ramSpeedMhz ?? 'UNKNOWN'} MT/s (${hardwareRecord.ramType ?? 'UNKNOWN'})
+- Canales / tCL          : ${hardwareRecord.ramChannels ?? 'UNKNOWN'} / UNKNOWN
+- Fecha del Registro     : ${hardwareRecord.capturedAt ?? 'UNKNOWN'}
+` : ''}`;
+    const reportContent = `${reportBody}================================================================================
+        DIGEST SHA-256 DEL CUERPO UTF-8 // INTEGRIDAD LOCAL, NO FIRMA
 ================================================================================
-DIGEST SHA-256 : ${sha256Simulated}
-AUDITORÍA      : REGISTRO LOCAL GENERADO POR EVO LABS
-INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
+DIGEST SHA-256 : ${sha256HexUtf8(reportBody)}
+ALCANCE        : Verifica que el cuerpo no cambió; no acredita medición ni hardware.
 ================================================================================
 `;
 
@@ -580,7 +507,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'Reporte_Metrologia_EVO.txt';
+    link.download = 'Escenario_HotSwap_SIMULATED_EVO.txt';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -617,7 +544,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
   }, [ramCl, ramFrequency, channelTopology]);
 
   const absoluteRamLatencyNs = ramLatencyMetrics.absoluteLatencyNs;
-  const isLatencyBottleneck = ramLatencyMetrics.isBottleneck;
+  const isHighTclReference = ramLatencyMetrics.evaluation === 'HIGH_TCL_REFERENCE';
   const tCkNs = ramLatencyMetrics.tCkNs;
 
   // Channel multiplier for bandwidth
@@ -629,7 +556,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
   }, [ramFrequency, channelMultiplier]);
 
   // Overall System Latency (ns)
-  const totalSystemLatencyNs = useMemo(() => {
+  const modeledLatencyProxyNs = useMemo(() => {
     const baseControllerOverhead = selectedCpu.has3dVCache
       ? 48
       : selectedCpu.imcMode.includes('Gear 2')
@@ -690,7 +617,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
     // Cache bonus factor
     const cacheBonus = selectedCpu.has3dVCache ? 24 : selectedCpu.l3CacheMb >= 32 ? 10 : 0;
     // PCIe penalty factor
-    const pciePenalty = selectedPcie.saturationRiskPct * 0.4;
+    const pciePenalty = selectedPcie.modeledPciePenaltyWeight * 0.4;
     // Thermal penalty
     const thermalPenalty = thermalState.thermalThrottlePenaltyPct;
 
@@ -737,17 +664,17 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                 MÓDULO DE METROLOGÍA 02-A
               </span>
               <span className="text-zinc-400 text-xs">
-                HOT-SWAP DINÁMICO DE SILICIO // TOPOLOGÍA DE HARDWARE EN VIVO
+                HOT-SWAP VIRTUAL // ESCENARIO SIMULATED CON PRESETS
               </span>
-              {realUserHardware && (
+              {recordedRamSpeedMts !== null && (
                 <button
                   type="button"
-                  onClick={handleApplyRealHardware}
+                  onClick={handleApplyHardwareRecord}
                   className="px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 text-[10px] font-bold flex items-center gap-1 hover:bg-cyan-400/30 cursor-pointer transition-colors"
-                  title="Cargar la velocidad de RAM detectada en tu PC real"
+                  title="Usar MT/s del registro como entrada del escenario; CL permanece como supuesto elegido"
                 >
                   <Sparkles className="w-3 h-3 text-cyan-400" />
-                  <span>APLICAR MI RAM REAL ({realUserHardware.ramSpeedMhz} MT/s)</span>
+                  <span>USAR MT/s DEL REGISTRO ({recordedRamSpeedMts} MT/s · CL SIGUE SIENDO SUPUESTO)</span>
                 </button>
               )}
             </div>
@@ -757,25 +684,25 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
             </h3>
 
             <p className="text-zinc-300 font-sans-editorial text-xs leading-relaxed">
-              Intercambiá componentes en caliente para evaluar el impacto instantáneo en el rendimiento real.
-              Calculá la <strong className="text-amber-400">latencia real absoluta en nanosegundos (ns)</strong>,
-              descubrí pérdidas de carril por bifurcación con SSDs NVMe y predecí el corte por sobrecalentamiento del silicio.
+              Intercambiá presets virtuales para evaluar el impacto estimado dentro del escenario SIMULATED.
+              Calculá la <strong className="text-amber-400">latencia CAS teórica en nanosegundos (ns)</strong>,
+              descubrí pérdidas de carril por bifurcación con SSDs NVMe y explorá umbrales térmicos heurísticos del modelo; no son lecturas del host.
             </p>
           </div>
 
           {/* Master Latency Meter Badge */}
           <div className="p-4 rounded-xl bg-black/80 border border-zinc-800 text-right shrink-0 w-full lg:w-auto lg:min-w-[200px]">
             <span className="text-[10px] text-zinc-500 uppercase block tracking-wider font-bold">
-              LATENCIA REAL ABSOLUTA (ns)
+              tCL TEÓRICO CALCULADO (ns)
             </span>
             <div className="flex items-baseline justify-end gap-1.5 my-1">
               <span
                 className={`text-4xl font-black ${
                   absoluteRamLatencyNs < 10
-                    ? 'text-emerald-400'
+                    ? 'text-cyan-300'
                     : absoluteRamLatencyNs <= 13.5
-                    ? 'text-amber-400'
-                    : 'text-rose-500 animate-pulse'
+                    ? 'text-sky-300'
+                    : 'text-amber-300'
                 }`}
               >
                 {absoluteRamLatencyNs}
@@ -784,18 +711,18 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
             </div>
             <span
               className={`text-[9.5px] font-bold block ${
-                isLatencyBottleneck
-                  ? 'text-rose-400'
+                isHighTclReference
+                  ? 'text-amber-300'
                   : absoluteRamLatencyNs < 10
-                  ? 'text-emerald-400'
-                  : 'text-amber-400'
+                  ? 'text-cyan-300'
+                  : 'text-sky-300'
               }`}
             >
-              {isLatencyBottleneck
-                ? '⚠️ CUELLO DE BOTELLA (>13.5 ns)'
+              {isHighTclReference
+                ? 'REFERENCIA tCL > 13,5 ns · EVALUAR SISTEMA'
                 : absoluteRamLatencyNs < 10
-                ? 'LATENCIA EXCELENTE // SUB-10ns'
-                : 'LATENCIA NOMINAL ACEPTABLE'}
+                ? 'REFERENCIA tCL < 10 ns · SÓLO CAS'
+                : 'REFERENCIA tCL 10–13,5 ns · SÓLO CAS'}
             </span>
 
             {/* Export Metrology Report Button */}
@@ -803,7 +730,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
               type="button"
               onClick={handleExportReportMetrologia}
               className="mt-2.5 w-full px-3 py-1.5 rounded-lg bg-amber-400/10 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-400/40 hover:border-amber-400 text-[10.5px] font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(245,158,11,0.15)]"
-              title="Generar y descargar archivo Reporte_Metrologia_EVO.txt con el resumen completo de componentes y latencias calculadas"
+              title="Descargar escenario SIMULATED con límites explícitos y digest SHA-256 del cuerpo UTF-8"
             >
               <Download className="w-3.5 h-3.5" />
               <span>DESCARGAR REPORTE (.TXT)</span>
@@ -874,7 +801,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                 </span>
                 <p className="text-zinc-300 text-[11px] leading-relaxed">
                   {selectedCpu.has3dVCache
-                    ? 'La memoria caché vertical 3D apilada de 96MB mantiene instrucciones y texturas activas en el mismo silicio, evitando viajes lentos por el bus a la RAM y blindando los 1% Lows.'
+                    ? 'La caché vertical del preset puede reducir accesos a RAM en ciertas cargas; el efecto sobre 1% low depende del juego y debe medirse, no está garantizado.'
                     : selectedCpu.generationFamily.includes('Arrow Lake')
                     ? 'Arquitectura desagregada por tiles de silicio (TSMC N3B + Foveros 3D). En modo Gear 2 con memorias CUDIMM se logran transferencias extremas a cambio de latencia interna base.'
                     : 'Controlador monolítico con alta frecuencia boost. Maximizar la velocidad y ajustar los ciclos CAS es vital para evitar esperas en cola del planificador.'}
@@ -890,7 +817,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                 <Zap className="w-4 h-4" />
                 2. MEMORIA RAM & IMC // FRECUENCIA, LATENCIA (CL) & CANALES
               </span>
-              <span className="text-[10px] text-zinc-500 font-bold">ECUACIÓN METROLÓGICA FORENSE</span>
+              <span className="text-[10px] text-zinc-500 font-bold">CÁLCULO TEÓRICO tCL · NO PERICIAL</span>
             </div>
 
             {/* Channel Topology Pill Selector */}
@@ -948,14 +875,15 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
               {/* Frequency Slider */}
               <div className="p-3.5 rounded-xl bg-black/60 border border-zinc-800 space-y-2">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-zinc-400">FRECUENCIA DE RELOJ:</span>
+                  <span className="text-zinc-400">TASA DE TRANSFERENCIA DDR:</span>
                   <span className="text-cyan-400 font-black text-sm">{ramFrequency} MT/s</span>
                 </div>
                 <input
                   type="range"
+                  aria-label="Frecuencia RAM del escenario (MT/s)"
                   min={2666}
                   max={8400}
-                  step={133}
+                  step={1}
                   value={ramFrequency}
                   onChange={(e) => setRamFrequency(+e.target.value)}
                   className="w-full accent-cyan-400 cursor-pointer"
@@ -975,9 +903,10 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                 </div>
                 <input
                   type="range"
+                  aria-label="CAS latency tCL del escenario"
                   min={14}
                   max={46}
-                  step={2}
+                  step={1}
                   value={ramCl}
                   onChange={(e) => setRamCl(+e.target.value)}
                   className="w-full accent-amber-400 cursor-pointer"
@@ -991,32 +920,32 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
 
             </div>
 
-            {/* Formula Breakdown Banner & Visual Traffic Light */}
+            {/* Fórmula teórica y banda descriptiva compartida */}
             <div className="p-3.5 rounded-xl bg-[#090b11] border border-cyan-950/80 font-mono-tech text-xs space-y-2.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-cyan-400 font-bold border-b border-zinc-800 pb-1.5">
-                <span>FÓRMULA FORENSE DE LATENCIA:</span>
+                <span>FÓRMULA TEÓRICA tCL:</span>
                 <span className="text-zinc-300">
-                  ({ramCl} × 2000) ÷ {ramFrequency} MT/s = <strong className="text-emerald-400 text-sm">{absoluteRamLatencyNs} ns</strong>
+                  ({ramCl} × 2000) ÷ {ramFrequency} MT/s = <strong className="text-cyan-300 text-sm">{absoluteRamLatencyNs.toFixed(2).replace('.', ',')} ns</strong>
                 </span>
               </div>
 
-              {/* Semáforo Visual */}
+              {/* Banda didáctica neutral (sin semáforo de salud) */}
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                <span className="text-[10px] text-zinc-500 font-bold">SEMÁFORO METROLÓGICO:</span>
-                {absoluteRamLatencyNs < 10.5 ? (
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center gap-1.5 shadow-[0_0_10px_rgba(16,185,129,0.3)]">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    VERDE: ÓPTIMO ESPORTS (&lt; 10.5 ns)
+                <span className="text-[10px] text-zinc-500 font-bold">BANDA DIDÁCTICA tCL:</span>
+                {ramLatencyMetrics.evaluation === 'LOW_TCL_REFERENCE' ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-cyan-300" />
+                    REFERENCIA &lt; 10 ns · SÓLO CAS TEÓRICO
                   </span>
-                ) : absoluteRamLatencyNs <= 13.5 ? (
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1.5 shadow-[0_0_10px_rgba(245,158,11,0.25)]">
-                    <span className="w-2 h-2 rounded-full bg-amber-400" />
-                    ÁMBAR: RANGO ACEPTABLE (10.5 - 13.5 ns)
+                ) : ramLatencyMetrics.evaluation === 'MID_TCL_REFERENCE' ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-sky-500/15 text-sky-300 border border-sky-500/40 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-sky-300" />
+                    REFERENCIA 10–13,5 ns · COMPARAR SISTEMA COMPLETO
                   </span>
                 ) : (
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1.5 animate-pulse shadow-[0_0_10px_rgba(239,68,68,0.3)]">
-                    <span className="w-2 h-2 rounded-full bg-rose-500" />
-                    ROJO: CUELLO DE BOTELLA CRÍTICO (&gt; 13.5 ns)
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500/15 text-amber-300 border border-amber-500/40 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-amber-300" />
+                    REFERENCIA &gt; 13,5 ns · NO DECLARA CUELLO DE BOTELLA
                   </span>
                 )}
               </div>
@@ -1031,24 +960,18 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                   <span className="text-white font-bold">{ramBandwidthGBs} GB/s</span>
                 </div>
                 <div>
-                  <span className="text-zinc-500 block">LATENCIA DEL SISTEMA:</span>
-                  <span className="text-white font-bold">{totalSystemLatencyNs} ns</span>
+                  <span className="text-zinc-500 block">PROXY HEURÍSTICO (SIM):</span>
+                  <span className="text-white font-bold">{modeledLatencyProxyNs} ns</span>
                 </div>
               </div>
             </div>
 
-            {/* Bottleneck Warning Banner (>13.5 ns) */}
-            {isLatencyBottleneck && (
-              <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-600/70 text-xs text-rose-300 font-sans-editorial flex items-start gap-2.5 animate-in fade-in duration-200">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            {isHighTclReference && (
+              <div className="p-3.5 rounded-xl bg-amber-950/25 border border-amber-600/40 text-xs text-amber-200 font-sans-editorial flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
-                  <span className="font-mono-tech font-bold text-rose-400 text-xs uppercase block">
-                    ⚠️ ALERTA DE CUELLO DE BOTELLA CRÍTICO ({absoluteRamLatencyNs} ns &gt; 13.5 ns)
-                  </span>
-                  <p className="leading-relaxed text-[11px]">
-                    El tiempo de acceso a memoria supera el umbral pericial seguro de 13.5 ns. Provoca tiempos muertos
-                    de espera en la cola de ejecución de la CPU (pipeline stall), degradando severamente la fluidez en el percentil 1% Low.
-                  </p>
+                  <span className="font-mono-tech font-bold text-amber-300 text-xs uppercase block">Banda didáctica tCL alta ({absoluteRamLatencyNs} ns &gt; 13,5 ns)</span>
+                  <p className="leading-relaxed text-[11px]">Este cálculo sólo convierte CL y MT/s a nanosegundos. No demuestra pipeline stalls, 1% low ni un cuello de botella; evaluá timings completos, IMC, carga y capturas PresentMon antes de modificar BIOS.</p>
                 </div>
               </div>
             )}
@@ -1118,7 +1041,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                     )}
                     <span className="text-xs font-bold text-white block pr-14">{pcie.label}</span>
                     <span className="text-[10px] text-purple-300 font-bold block mt-1">
-                      {pcie.bandwidthGBs} GB/s ({pcie.gtPerSec} GT/s)
+                      {pcie.bandwidthGBs.toFixed(2)} GB/s ({pcie.gtPerSec} GT/s)
                     </span>
                     <span className="text-[9px] text-zinc-400 block mt-0.5">{pcie.description}</span>
                   </button>
@@ -1131,9 +1054,8 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
               <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40 text-xs text-amber-300 font-sans-editorial flex items-center gap-2.5">
                 <HardDrive className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
-                  <strong>Bifurcación Activa de Almacenamiento M.2:</strong> La tarjeta gráfica comparte el bus PEG
-                  con el slot SSD NVMe. Si el juego transmite texturas a alta velocidad mediante DirectStorage,
-                  ambos dispositivos compiten por el mismo enlace de silicio.
+                  <strong>Supuesto de bifurcación del preset:</strong> este escenario asigna carriles PEG entre GPU y M.2.
+                  La topología real depende de CPU/placa/BIOS; el tráfico concurrente puede compartir recursos, pero este modelo no mide contención ni DirectStorage.
                 </span>
               </div>
             )}
@@ -1306,7 +1228,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               
               <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800">
-                <span className="text-[10px] text-zinc-500 uppercase block">1% LOW ESTIMADO (PISO REAL)</span>
+                <span className="text-[10px] text-zinc-500 uppercase block">1% LOW DEL MODELO SIMULATED</span>
                 <div className="flex items-baseline gap-1 mt-1">
                   <span
                     className={`text-2xl font-black ${
@@ -1371,7 +1293,7 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                   const varianceNoise = Math.sin(i * 1.3) * (absoluteRamLatencyNs * 0.9);
                   const cacheDamping = selectedCpu.has3dVCache ? 0.35 : 1.0;
                   const channelSpike = channelTopology === 'single' && i % 4 === 0 ? 30 : 0;
-                  const pcieSpike = selectedPcie.saturationRiskPct > 15 && i % 8 === 0 ? 35 : 0;
+                  const pcieSpike = selectedPcie.modeledPciePenaltyWeight > 15 && i % 8 === 0 ? 35 : 0;
                   const thermalJitter = thermalState.thermalThrottlePenaltyPct > 0 && i % 5 === 0 ? 40 : 0;
 
                   barHeight = Math.min(96, Math.max(15, 48 + (varianceNoise * cacheDamping) + channelSpike + pcieSpike + thermalJitter));
@@ -1400,34 +1322,34 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
               <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs font-sans-editorial space-y-2">
                 <div className="flex items-center gap-2 text-amber-400 font-bold font-mono-tech">
                   <Gauge className="w-4 h-4" />
-                  <span>DIAGNÓSTICO EN MODO ESENCIAL:</span>
+                  <span>LECTURA DEL ESCENARIO SIMULATED:</span>
                 </div>
                 <p className="text-zinc-200 leading-relaxed">
                   {channelTopology === 'single'
-                    ? '⚠️ Tu memoria está en un solo canal (Single Channel): estás perdiendo hasta un 25% de fluidez en juegos pesados. Instalar un segundo módulo de RAM eliminará los tirones.'
-                    : isLatencyBottleneck
-                    ? '⚠️ Tu memoria RAM está operando por debajo de su velocidad nominal o con latencias demasiado lentas (' + absoluteRamLatencyNs + ' ns). Activá el perfil XMP o EXPO en el BIOS para bajar de los 13.5 ns.'
+                    ? 'Seleccionaste Single Channel en el escenario. El modelo aplica una penalización hipotética; añadir un módulo compatible no garantiza eliminar tirones ni un porcentaje universal de mejora.'
+                    : isHighTclReference
+                    ? `El supuesto CL/MT/s produce ${absoluteRamLatencyNs} ns de tCL teórico. No demuestra que tu RAM real sea lenta ni exige activar XMP/EXPO; verificá estabilidad y un A/B controlado.`
                     : thermalState.isCoreThermalThrottling
-                    ? '🔥 Alerta de temperatura: El procesador superó su límite y está bajando su velocidad para no quemarse. Limpiá los ventiladores o mejorá el disipador.'
-                    : selectedPcie.isBifurcatedWithM2 && selectedPcie.saturationRiskPct > 15
-                    ? 'El juego sufre micro-tirones porque la tarjeta gráfica y el disco SSD están compartiendo el mismo canal de datos.'
-                    : '✅ Tu configuración de hardware está equilibrada: la latencia de memoria es baja, el procesador disipa bien y el enlace PCIe no frena a la tarjeta gráfica.'}
+                    ? 'La fórmula térmica cruza el umbral del preset con ambiente supuesto de 24 °C. No es una alerta de sensores ni implica daño físico; contrastá temperatura y reloj reales.'
+                    : selectedPcie.isBifurcatedWithM2 && selectedPcie.modeledPciePenaltyWeight > 15
+                    ? 'El preset supone carriles compartidos con M.2. No demuestra micro-tirones: confirmá el diseño de la placa y el ancho negociado bajo carga.'
+                    : 'Los supuestos elegidos no activan penalizaciones extremas del modelo. Esto no certifica equilibrio, ausencia de cuellos de botella ni rendimiento del host.'}
                 </p>
               </div>
             ) : (
-              // MODO PERICIAL (TELEMETRÍA PURA & REGISTROS DE KERNEL)
+              // MODO AVANZADO DE UI (LA SALIDA SIGUE SIENDO SIMULATED)
               <div className="p-4 rounded-xl bg-cyan-950/30 border border-cyan-500/40 text-xs font-mono-tech space-y-2.5">
                 <div className="flex items-center justify-between text-cyan-400 font-bold">
                   <span className="flex items-center gap-2">
                     <Microscope className="w-4 h-4" />
-                    <span>DESGLOSE PERICIAL DE SILICIO & METROLOGÍA:</span>
+                    <span>DESGLOSE TÉCNICO DEL ESCENARIO · NO PERICIAL:</span>
                   </span>
-                  <span className="text-[10px] text-zinc-400">REGISTER TRACE</span>
+                  <span className="text-[10px] text-zinc-400">MODEL OUTPUT · SIMULATED</span>
                 </div>
                 
                 <div className="space-y-1.5 text-[11px] text-zinc-300 leading-relaxed font-sans-editorial">
                   <p>
-                    • <strong>Relación UCLK:MCLK:</strong> En {selectedCpu.name}, el bus opera en{' '}
+                    • <strong>Relación UCLK:MCLK:</strong> En el preset {selectedCpu.name}, se supone{' '}
                     <span className="text-amber-400 font-mono-tech">{selectedCpu.imcMode}</span> con tCK de{' '}
                     <span className="text-cyan-300 font-mono-tech">{tCkNs} ns</span>.
                   </p>
@@ -1436,13 +1358,13 @@ INTEGRIDAD     : SU VALIDEZ DEPENDE DEL ENTORNO DEL USUARIO
                     <span className="text-emerald-400 font-mono-tech">{ramBandwidthGBs} GB/s</span> teóricos.
                   </p>
                   <p>
-                    • <strong>Margen Térmico TJMax:</strong> Límite físico en {selectedCpu.tjMaxC}°C. Disipación actual:{' '}
-                    <span className="text-rose-300 font-mono-tech">{thermalState.activePowerWatt}W</span> con delta T de{' '}
+                    • <strong>Margen Térmico TJMax:</strong> TJMax nominal del preset: {selectedCpu.tjMaxC}°C. Potencia modelada:{' '}
+                    <span className="text-rose-300 font-mono-tech">{thermalState.activePowerWatt}W</span> con delta T modelado (ambiente 24 °C) de{' '}
                     <span className="text-zinc-200 font-mono-tech">{thermalState.cpuCoreTemp - 24}°C</span>.
                   </p>
                   <p>
                     • <strong>Tasa PCIe:</strong> {selectedPcie.generation} {selectedPcie.lanes} rinde{' '}
-                    <span className="text-purple-300 font-mono-tech">{selectedPcie.bandwidthGBs} GB/s</span> a {selectedPcie.gtPerSec} GT/s.
+                    <span className="text-purple-300 font-mono-tech">{selectedPcie.bandwidthGBs.toFixed(2)} GB/s</span> a {selectedPcie.gtPerSec} GT/s.
                   </p>
                 </div>
               </div>

@@ -22,14 +22,15 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
   machine,
   onSaveMachine,
 }) => {
-  const [motherboardModel, setMotherboardModel] = useState(machine.motherboard.model || '');
-  const [motherboardSocket, setMotherboardSocket] = useState(machine.motherboard.socket || '');
-  const [psuWattage, setPsuWattage] = useState(machine.psu.wattageW || 600);
-  const [psuRating, setPsuRating] = useState(machine.psu.rating || '80+ Bronze');
-  const [coolingType, setCoolingType] = useState(machine.cooling.type || 'Air Tower');
-  const [coolingTdpW, setCoolingTdpW] = useState(machine.cooling.tdpCapacityW || 120);
-  const [ramType, setRamType] = useState(machine.ram.type || 'DDR4');
-  const [ramChannels, setRamChannels] = useState(machine.ram.channels || 2);
+  const knownText = (value?: string) => value && value !== 'UNKNOWN' ? value : '';
+  const [motherboardModel, setMotherboardModel] = useState(knownText(machine.motherboard.model));
+  const [motherboardSocket, setMotherboardSocket] = useState(knownText(machine.motherboard.socket));
+  const [psuWattage, setPsuWattage] = useState(machine.psu.wattageW?.toString() ?? '');
+  const [psuRating, setPsuRating] = useState(knownText(machine.psu.rating));
+  const [coolingType, setCoolingType] = useState(machine.cooling.type || 'UNKNOWN');
+  const [coolingTdpW, setCoolingTdpW] = useState(machine.cooling.tdpCapacityW?.toString() ?? '');
+  const [ramType, setRamType] = useState(machine.ram.type || 'UNKNOWN');
+  const [ramChannels, setRamChannels] = useState<number | ''>(machine.ram.channels ?? '');
 
   // Discovery modal state
   const [isDiscoveryOpen, setIsDiscoveryOpen] = useState(false);
@@ -43,11 +44,11 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
       if (comp.specifications.socket) setMotherboardSocket(comp.specifications.socket);
     } else if (comp.category === 'psu') {
       const w = Number(String(comp.specifications.wattage || '').replace(/\D/g, ''));
-      if (w) setPsuWattage(w);
+      if (w) setPsuWattage(String(w));
       if (comp.specifications.certification) setPsuRating(comp.specifications.certification);
     } else if (comp.category === 'cooling') {
       const tdp = Number(String(comp.specifications.tdpRating || '').replace(/\D/g, ''));
-      if (tdp) setCoolingTdpW(tdp);
+      if (tdp) setCoolingTdpW(String(tdp));
       if (comp.specifications.type) setCoolingType(comp.specifications.type);
     }
   };
@@ -55,32 +56,47 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const positiveInput = (value: string): number | null => {
+      if (!value.trim()) return null;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    };
+    const nextMotherboard = {
+      ...machine.motherboard,
+      model: motherboardModel.trim() || 'UNKNOWN',
+      socket: motherboardSocket.trim() || 'UNKNOWN',
+    };
+    const nextPsu = {
+      ...machine.psu,
+      wattageW: positiveInput(psuWattage),
+      rating: psuRating.trim() || 'UNKNOWN',
+    };
+    const nextCooling = {
+      ...machine.cooling,
+      type: coolingType,
+      tdpCapacityW: positiveInput(coolingTdpW),
+    };
+    const nextRam = {
+      ...machine.ram,
+      type: ramType,
+      channels: ramChannels === '' ? null : ramChannels,
+    };
+    const changed = (before: unknown, after: unknown) => JSON.stringify(before) !== JSON.stringify(after);
+
     const updated: Machine = {
       ...machine,
-      motherboard: {
-        ...machine.motherboard,
-        model: motherboardModel || machine.motherboard.model,
-        socket: motherboardSocket || machine.motherboard.socket,
-        provenance: 'ESTIMATED',
-      },
-      psu: {
-        ...machine.psu,
-        wattageW: Number(psuWattage) || machine.psu.wattageW,
-        rating: psuRating,
-        provenance: 'ESTIMATED',
-      },
-      cooling: {
-        ...machine.cooling,
-        type: coolingType as any,
-        tdpCapacityW: Number(coolingTdpW) || machine.cooling.tdpCapacityW,
-        provenance: 'ESTIMATED',
-      },
-      ram: {
-        ...machine.ram,
-        type: ramType as any,
-        channels: Number(ramChannels) || machine.ram.channels,
-        provenance: machine.ram.provenance === 'SYSTEM_REPORTED' ? 'SYSTEM_REPORTED' : machine.ram.provenance === 'DETECTED' ? 'DETECTED' : 'USER_ENTERED',
-      },
+      motherboard: changed(machine.motherboard, nextMotherboard)
+        ? { ...nextMotherboard, provenance: 'USER_ENTERED', source: 'Etiqueta/documentación ingresada por el usuario' }
+        : machine.motherboard,
+      psu: changed(machine.psu, nextPsu)
+        ? { ...nextPsu, provenance: 'USER_ENTERED', source: 'Etiqueta PSU ingresada por el usuario' }
+        : machine.psu,
+      cooling: changed(machine.cooling, nextCooling)
+        ? { ...nextCooling, provenance: 'USER_ENTERED', source: 'Especificación de cooler ingresada por el usuario' }
+        : machine.cooling,
+      ram: changed(machine.ram, nextRam)
+        ? { ...nextRam, provenance: 'USER_ENTERED', source: 'Configuración de memoria confirmada por el usuario' }
+        : machine.ram,
     };
 
     onSaveMachine(updated);
@@ -176,7 +192,7 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
                   <input
                     type="number"
                     value={psuWattage}
-                    onChange={(e) => setPsuWattage(Number(e.target.value))}
+                    onChange={(e) => setPsuWattage(e.target.value)}
                     placeholder="ej: 650"
                     className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-white text-xs focus:border-amber-400 outline-none"
                   />
@@ -207,6 +223,7 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
                     onChange={(e) => setCoolingType(e.target.value as any)}
                     className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-white text-xs focus:border-amber-400 outline-none cursor-pointer"
                   >
+                    <option value="UNKNOWN">UNKNOWN (sin comprobar)</option>
                     <option value="Stock Fan">Stock Cooler (Básico)</option>
                     <option value="Air Tower">Torre de Aire (Heatpipes)</option>
                     <option value="AIO Liquid 240mm">Líquida AIO 240mm</option>
@@ -219,7 +236,7 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
                   <input
                     type="number"
                     value={coolingTdpW}
-                    onChange={(e) => setCoolingTdpW(Number(e.target.value))}
+                    onChange={(e) => setCoolingTdpW(e.target.value)}
                     placeholder="ej: 180"
                     className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-white text-xs focus:border-amber-400 outline-none"
                   />
@@ -249,9 +266,10 @@ export const EvoCompleteUnknownModal: React.FC<EvoCompleteUnknownModalProps> = (
                   <span className="text-[10px] text-zinc-500 block mb-1">Canales Físicos:</span>
                   <select
                     value={ramChannels}
-                    onChange={(e) => setRamChannels(Number(e.target.value))}
+                    onChange={(e) => setRamChannels(e.target.value === '' ? '' : Number(e.target.value))}
                     className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-white text-xs focus:border-amber-400 outline-none cursor-pointer"
                   >
+                    <option value="">UNKNOWN (sin comprobar)</option>
                     <option value={1}>1 (Single Channel 64-bit)</option>
                     <option value={2}>2 (Dual Channel 128-bit)</option>
                   </select>

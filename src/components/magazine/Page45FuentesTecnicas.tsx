@@ -165,6 +165,17 @@ export const Page45FuentesTecnicas: React.FC = () => {
           DOCUMENTACIÓN AUDITADA POR EVO LABS
         </div>
       </div>
+
+      <div className="mt-3 p-3 bg-[#0b0e14] border border-zinc-800 rounded-lg">
+        <span className="text-[9px] font-mono-tech text-yellow-400 font-bold uppercase tracking-wider">FUENTES PRIMARIAS PARA LOS PROCEDIMIENTOS DE ESTE TOMO</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 mt-2 text-[9px] font-sans-editorial text-zinc-300">
+          <a className="underline decoration-yellow-400/50 hover:text-yellow-300" href="https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/introduction-to-dpc-objects" target="_blank" rel="noreferrer">Microsoft Learn · DPC Objects & ISR</a>
+          <a className="underline decoration-yellow-400/50 hover:text-yellow-300" href="https://learn.microsoft.com/en-us/sysinternals/downloads/autoruns" target="_blank" rel="noreferrer">Microsoft Sysinternals · Autoruns</a>
+          <a className="underline decoration-yellow-400/50 hover:text-yellow-300" href="https://learn.microsoft.com/es-es/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder" target="_blank" rel="noreferrer">Microsoft Learn · Limpieza de WinSxS</a>
+          <a className="underline decoration-yellow-400/50 hover:text-yellow-300" href="https://edc.intel.com/content/www/us/en/design/ipla/software-development-platforms/client/platforms/alder-lake-desktop/12th-generation-intel-core-processors-datasheet-volume-1-of-2/package-power-control/" target="_blank" rel="noreferrer">Intel · PL1 / PL2 / Tau (12.ª generación)</a>
+        </div>
+        <p className="mt-2 text-[8px] text-zinc-500 font-mono-tech">Fotografía de placa: Lenharth Systems, Wikimedia Commons, CC0 1.0. Las fuentes describen principios; verificá siempre el manual y la ficha del modelo concreto.</p>
+      </div>
     </MagazineMasterPage>
   );
 };

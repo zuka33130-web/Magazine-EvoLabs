@@ -54,9 +54,29 @@ const PROVENANCE_STYLES: Record<DataProvenance, { label: string; badge: string }
     label: 'MEASURED',
     badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
   },
+  AGENT_REPORTED: {
+    label: 'AGENT_REPORTED',
+    badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+  },
+  DETECTED: {
+    label: 'DETECTED (LEGACY)',
+    badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+  },
+  DERIVED: {
+    label: 'DERIVED',
+    badge: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
+  },
   SYSTEM_REPORTED: {
     label: 'SYSTEM_REPORTED',
     badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+  },
+  BROWSER_REPORTED: {
+    label: 'BROWSER_REPORTED',
+    badge: 'bg-sky-500/15 text-sky-200 border-sky-400/40',
+  },
+  USER_ENTERED: {
+    label: 'USER_RECORD',
+    badge: 'bg-amber-500/15 text-amber-200 border-amber-400/40',
   },
   CALCULATED: {
     label: 'CALCULATED',
