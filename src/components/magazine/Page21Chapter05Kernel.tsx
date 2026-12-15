@@ -97,7 +97,7 @@ export const Page21Chapter05Kernel: React.FC = () => {
                 DPC LATENCY: EL ENEMIGO OCULTO DEL RENDIMIENTO (<strong className="text-emerald-400">&lt; 500 µs</strong>)
               </h5>
               <p className="text-xs font-sans-editorial text-zinc-300 mt-0.5 max-w-2xl leading-relaxed">
-                Cuando una placa Wi-Fi o tarjeta de sonido envía una interrupción (Deferred Procedure Call), si el driver tarda más de 1.000 microsegundos en responder, el procesador pospone el renderizado del fotograma siguiente. El usuario lo percibe como micro-cortes de audio o tirones inexplicables de 50 milisegundos en el juego.
+                Una ISR breve puede poner trabajo en cola para que lo complete una rutina DPC. Si una ISR/DPC ocupa demasiado tiempo o se ejecuta con frecuencia elevada, puede retrasar otras tareas sensibles al tiempo y contribuir a cortes de audio, jitter de entrada o irregularidad de frametime. No existe un umbral universal de 1.000 µs que demuestre por sí solo que se perdió un fotograma: correlacioná la captura con el síntoma, el controlador implicado y pruebas repetibles.
               </p>
             </div>
           </div>
@@ -106,7 +106,7 @@ export const Page21Chapter05Kernel: React.FC = () => {
         {/* Bottom Rule */}
         <div className="p-3 bg-[#0a101b] border-l-3 border-blue-500 rounded-r text-xs text-zinc-300 font-mono-tech flex items-center justify-between">
           <span>
-            <strong className="text-blue-400 font-bold">HERRAMIENTA FORENSE:</strong> Descargá <strong className="text-white">LatencyMon</strong> (de Resplendence). Corré el diagnóstico durante 10 minutos. Si la barra verde se vuelve roja, tenés un driver en Ring 0 que está saboteando tus fotogramas.
+            <strong className="text-blue-400 font-bold">HERRAMIENTA FORENSE:</strong> Usá <strong className="text-white">LatencyMon</strong> como herramienta de indicios, no como veredicto automático. Registrá el controlador y la rutina señalados, reproducí el problema y contrastá con otra sesión y con la telemetría del juego. Un aviso aislado no prueba causalidad.
           </span>
           <span className="text-zinc-500 text-[10px] uppercase hidden sm:inline shrink-0">
             SIGUIENTE: MITO 06 // SCRIPTS DEBLOATER →
