@@ -180,7 +180,7 @@ export const Page04MetodoEvo: React.FC = () => {
             <div className="space-y-1.5 font-mono-tech text-[10px]">
               <div className="p-2 bg-black/60 border border-red-900/40 rounded flex items-center justify-between">
                 <span className="text-zinc-400">CANAL DE BUS:</span>
-                <span className="text-red-400 font-bold">Single Channel (1×16 GB o slots 1-2)</span>
+                <span className="text-red-400 font-bold">Single Channel (ej.: 1×16 GB)</span>
               </div>
               <div className="p-2 bg-black/60 border border-yellow-900/40 rounded flex items-center justify-between">
                 <span className="text-zinc-400">FRECUENCIA:</span>
@@ -191,8 +191,8 @@ export const Page04MetodoEvo: React.FC = () => {
                 <span className="text-red-400 font-bold">≈17,1 GB/s teóricos por canal DDR4-2133</span>
               </div>
               <div className="p-2 bg-black/60 border border-zinc-800 rounded flex items-center justify-between">
-                <span className="text-zinc-400">RESERVADA HARDWARE:</span>
-                <span className="text-zinc-300">2.1 GB tomados por iGPU</span>
+                <span className="text-zinc-400">RESERVADA POR HARDWARE (EJEMPLO):</span>
+                <span className="text-zinc-300">2,1 GB asignados a hardware / iGPU (variable)</span>
               </div>
               <div className="p-2 bg-black/60 border border-emerald-900/40 rounded flex items-center justify-between">
                 <span className="text-zinc-400">DISPONIBLE REAL (EJEMPLO):</span>
