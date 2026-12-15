@@ -187,8 +187,8 @@ export const Page04MetodoEvo: React.FC = () => {
                 <span className="text-yellow-400 font-bold">2133 MHz (XMP apagado)</span>
               </div>
               <div className="p-2 bg-black/60 border border-zinc-800 rounded flex items-center justify-between">
-                <span className="text-zinc-400">ANCHO DE BANDA:</span>
-                <span className="text-red-400 font-bold">17.0 GB/s (en vez de 51.2 GB/s)</span>
+                <span className="text-zinc-400">ANCHO DE BANDA (EJEMPLO):</span>
+                <span className="text-red-400 font-bold">≈17,1 GB/s teóricos por canal DDR4-2133</span>
               </div>
               <div className="p-2 bg-black/60 border border-zinc-800 rounded flex items-center justify-between">
                 <span className="text-zinc-400">RESERVADA HARDWARE:</span>
