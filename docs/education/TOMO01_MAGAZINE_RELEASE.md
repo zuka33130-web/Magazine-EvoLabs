@@ -131,4 +131,4 @@ EVO_TOMO01_SKIP_SCREENSHOTS=1 node scripts/evo-tomo01-magazine-check.mjs --publi
 - Portada pública: **120.852 bytes**, SHA-256 `e3b4952c907d5698388c1379e8b727a27fa816f623463fce933d410b2a00f752`.
 - Preflight: **PASS**, 196 A4/tags/bookmarks, **2.320 links** (127 URI + 2.193 internos), 0 destinos inválidos, 0 páginas vacías, 0 intrusiones de folio, MAD visual máxima **1,28/255** y 0 páginas sobre tolerancia.
 
-El manifiesto público es la referencia autoritativa de bytes y hashes. Las capturas legacy `Page*.tsx` / `DossierP*.tsx` permanecen fuera del lector activo; la matriz viva es `curriculum.ts` + `content.ts` + `learning/`.
+El manifiesto público es la referencia autoritativa de bytes y hashes. Las capturas legacy `Page*.tsx` / `DossierP*.tsx` y los cuatro `content/expansion-*.ts` de v3 permanecen como respaldo fuente fuera del bundle activo (registrados por `EVO_SYSTEM_INVENTORY`); la matriz viva es `curriculum.ts` + `content.ts` + `learning/`.
