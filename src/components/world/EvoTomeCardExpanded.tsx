@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { EvoTomeExpandedItem } from '../../data/evoTomesExpandedData';
 import { useEvoAccess } from '../../auth/EvoAccessContext';
-import { TOMO01_EDITORIAL_COVER, TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../../data/tomo01Editorial';
+import { TOMO01_EDITORIAL_COVER, TOMO01_EDITORIAL_PAGE_COUNT, TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../../data/tomo01Editorial';
 
 interface EvoTomeCardExpandedProps {
   tome: EvoTomeExpandedItem;
@@ -237,9 +237,9 @@ export const EvoTomeCardExpanded: React.FC<EvoTomeCardExpandedProps> = ({
               href={TOMO01_EDITORIAL_PDF}
               download={TOMO01_EDITORIAL_PDF_FILENAME}
               className="flex w-full max-w-[220px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/40 px-2.5 py-2 font-mono-tech text-[10px] font-bold uppercase text-amber-300 transition-colors hover:bg-amber-400/10"
-              title="PDF editorial preflightado · 46 páginas A4 · planilla en blanco"
+              title={`PDF editorial preflightado · ${TOMO01_EDITORIAL_PAGE_COUNT} páginas A4 · planilla en blanco`}
             >
-              <Download className="h-3.5 w-3.5" /> PDF A4 · 46 páginas
+              <Download className="h-3.5 w-3.5" /> PDF A4 · {TOMO01_EDITORIAL_PAGE_COUNT} páginas
             </a>
           )}
         </div>

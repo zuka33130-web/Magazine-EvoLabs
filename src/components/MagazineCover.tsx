@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, ArrowLeft, Sparkles, HelpCircle, Compass, Download } from 'lucide-react';
 import { EditorialHeadline } from '../types';
 import { TOMO_01_COVER } from '../data/tomoCoversData';
-import { TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
+import { TOMO01_EDITORIAL_PAGE_COUNT, TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
 import { TutorTomo01TourModal } from './tutor/TutorTomo01TourModal';
 import { TutorTomo01WelcomeModal } from './tutor/TutorTomo01WelcomeModal';
 import { useTutorEvo } from './tutor/TutorEvoContext';
@@ -152,10 +152,10 @@ export const MagazineCover: React.FC<MagazineCoverProps> = ({
               href={TOMO01_EDITORIAL_PDF}
               download={TOMO01_EDITORIAL_PDF_FILENAME}
               className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl font-mono-tech font-bold text-xs tracking-wider uppercase text-amber-300 hover:text-amber-200 border border-amber-400/40 hover:bg-amber-400/10 transition-all duration-200"
-              title="PDF editorial preflightado · 46 páginas A4 · planilla en blanco"
+              title={`PDF editorial preflightado · ${TOMO01_EDITORIAL_PAGE_COUNT} páginas A4 · planilla en blanco`}
             >
               <Download className="w-4 h-4" />
-              <span>PDF A4 · 46 páginas</span>
+              <span>PDF A4 · {TOMO01_EDITORIAL_PAGE_COUNT} páginas</span>
             </a>
           </div>
 

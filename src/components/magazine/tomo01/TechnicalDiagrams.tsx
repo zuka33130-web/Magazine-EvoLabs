@@ -1,47 +1,8 @@
-import React, { useId } from 'react';
+import React from 'react';
 import type { DiagramId } from './types';
-
-const Y = '#ffc82e';
-const B = '#38a3ff';
-const G = '#3ddc97';
-const R = '#fb7185';
-const W = '#f4f7fb';
-const M = '#93a4b8';
-
-function SvgFrame({ title, description, children, viewBox = '0 0 760 300' }: { title: string; description: string; children: React.ReactNode; viewBox?: string }) {
-  return (
-    <svg className="t01-diagram-svg" viewBox={viewBox} role="img" aria-label={`${title}. ${description}`} preserveAspectRatio="xMidYMid meet">
-      <title>{title}</title>
-      <desc>{description}</desc>
-      {children}
-    </svg>
-  );
-}
-
-const Node: React.FC<{ x: number; y: number; w: number; h: number; title: string; subtitle?: string; color?: string; fill?: string }> = ({ x, y, w, h, title, subtitle, color = Y, fill = '#101722' }) => {
-  return (
-    <g data-node="true">
-      <rect x={x} y={y} width={w} height={h} rx="9" fill={fill} stroke={color} strokeWidth="1.8" />
-      <text x={x + w / 2} y={y + (subtitle ? h / 2 - 3 : h / 2 + 5)} textAnchor="middle" fill={W} fontSize="15" fontWeight="800">{title}</text>
-      {subtitle && <text x={x + w / 2} y={y + h / 2 + 18} textAnchor="middle" fill={M} fontSize="11.5">{subtitle}</text>}
-    </g>
-  );
-}
-
-function Arrow({ x1, y1, x2, y2, color = Y, dashed = false, label }: { x1: number; y1: number; x2: number; y2: number; color?: string; dashed?: boolean; label?: string }) {
-  const id = useId().replace(/:/g, '');
-  return (
-    <g>
-      <defs><marker id={`a${id}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill={color} /></marker></defs>
-      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth="2" strokeDasharray={dashed ? '6 5' : undefined} markerEnd={`url(#a${id})`} />
-      {label && <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 8} textAnchor="middle" fill={color} fontSize="11" fontWeight="700">{label}</text>}
-    </g>
-  );
-}
-
-const Label: React.FC<{ x: number; y: number; children: React.ReactNode; color?: string; size?: number; anchor?: 'start' | 'middle' | 'end' }> = ({ x, y, children, color = M, size = 12, anchor = 'start' }) => (
-  <text x={x} y={y} fill={color} fontSize={size} textAnchor={anchor} fontFamily="JetBrains Mono, monospace">{children}</text>
-);
+import { Arrow, B, G, Label, M, Node, R, SvgFrame, W, Y } from './DiagramPrimitives';
+import { ExpansionDiagramBody, TOMO01_EXPANSION_DIAGRAM_META } from './ExpansionDiagrams';
+import { isLearningDiagram, LEARNING_DIAGRAM_META, LearningDiagramBody } from './LearningDiagrams';
 
 function MethodDiagram() {
   const items = [['01', 'OBSERVÁ'], ['02', 'IDENTIFICÁ'], ['03', 'ENTENDÉ'], ['04', 'MEDÍ'], ['05', 'COMPARÁ'], ['06', 'DECIDÍ'], ['07', 'REGISTRÁ']];
@@ -100,7 +61,7 @@ function DataJourneyDiagram() {
     <Node x={16} y={64} w={125} h={70} title="SSD / HDD" subtitle="Assets + shader data" color={B} /><Arrow x1={141} y1={99} x2={181} y2={99} color={B} label="DMA" />
     <Node x={187} y={64} w={125} h={70} title="RAM" subtitle="Datos residentes" /><Arrow x1={312} y1={99} x2={352} y2={99} label="Lectura" />
     <Node x={358} y={64} w={125} h={70} title="CPU" subtitle="Simula + prepara" /><Arrow x1={483} y1={99} x2={523} y2={99} color={G} label="PCIe" />
-    <Node x={529} y={64} w={100} h={70} title="VRAM" subtitle="Texturas / buffers" color={G} /><Arrow x1={629} y1={99} x2={663} y2={99} color={G} />
+    <Node x={529} y={64} w={100} h={70} title="VRAM" subtitle="Texturas / buffers" subtitleSize={10} color={G} /><Arrow x1={629} y1={99} x2={663} y2={99} color={G} />
     <Node x={669} y={64} w={76} h={70} title="GPU" subtitle="Render" color={G} />
     <Arrow x1={707} y1={134} x2={707} y2={183} color={Y} /><Node x={620} y={190} w={125} h={58} title="Pantalla" subtitle="Present / scanout" color={Y} />
     <path d="M250 135 L250 206 L503 206 L503 140" fill="none" stroke={B} strokeWidth="2" strokeDasharray="6 5" />
@@ -170,7 +131,7 @@ function RenderQueueDiagram() {
     <Label x={18} y={182} color={G} size={14}>B · Reflex / Anti‑Lag / cap bien medido</Label>
     {['INPUT', 'CPU', 'JUST‑IN‑TIME', 'GPU', 'PRESENT'].map((t, i) => <Node key={t} x={18 + i * 147} y={198} w={128} h={54} title={t} color={i === 2 ? Y : G} />)}
     <Label x={18} y={283} color={W}>PresentMon / CapFrameX observan presentación; click‑to‑photon requiere LDAT o Reflex Analyzer.</Label>
-    <Label x={18} y={302}>Si el límite es CPU, memoria, shader compilation o red, saturar menos la GPU no resuelve automáticamente ese límite.</Label>
+    <Label x={18} y={302}>Si el límite es CPU/RAM/compilación/red, reducir la cola GPU no lo resuelve.</Label>
   </SvgFrame>;
 }
 
@@ -278,6 +239,8 @@ function ABEvidenceDiagram() {
 }
 
 export const TOMO01_DIAGRAM_META: Record<DiagramId, { title: string; badge: string }> = {
+  ...TOMO01_EXPANSION_DIAGRAM_META,
+  ...LEARNING_DIAGRAM_META,
   method: { title: 'Método EVO', badge: 'DIAGRAMA ORIGINAL EVO' },
   'ram-channels': { title: 'Canales y ancho de banda', badge: 'CÁLCULO DERIVADO' },
   topology: { title: 'Mapa CPU · RAM · PCIe · PCH', badge: 'DIAGRAMA ORIGINAL EVO' },
@@ -310,7 +273,8 @@ export const TechnicalDiagram: React.FC<{ id: DiagramId; caption?: string }> = (
       case 'boot-map': return <BootMapDiagram />;
       case 'diagnostic-tree': return <DiagnosticTreeDiagram />;
       case 'ab-evidence': return <ABEvidenceDiagram />;
+      default: return isLearningDiagram(id) ? <LearningDiagramBody id={id} /> : <ExpansionDiagramBody id={id} />;
     }
   })();
-  return <figure className="t01-diagram"><div className="t01-diagram__meta"><span>{meta.badge}</span><strong>{meta.title}</strong></div><div className="t01-diagram__canvas" tabIndex={0} aria-label={`${meta.title}; en pantalla pequeña se puede desplazar horizontalmente`}>{body}</div>{caption && <figcaption>{caption}</figcaption>}</figure>;
+  return <figure className="t01-diagram" data-diagram-id={id}><div className="t01-diagram__meta"><span>{meta.badge}</span><strong>{meta.title}</strong></div><div className="t01-diagram__canvas" tabIndex={0} aria-label={`${meta.title}; en pantalla pequeña se puede desplazar horizontalmente`}>{body}</div>{caption && <figcaption>{caption}</figcaption>}</figure>;
 };

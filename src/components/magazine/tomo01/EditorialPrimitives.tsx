@@ -21,7 +21,7 @@ async function copyText(text: string) {
   if (!ok) throw new Error('El navegador no permitió copiar');
 }
 
-export const CommandBlock: React.FC<{ command: CommandSpec; compact?: boolean }> = ({ command, compact = false }) => {
+export const CommandBlock: React.FC<{ command: CommandSpec; compact?: boolean; eyebrow?: string }> = ({ command, compact = false, eyebrow }) => {
   const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const handleCopy = async () => {
     try {
@@ -34,7 +34,7 @@ export const CommandBlock: React.FC<{ command: CommandSpec; compact?: boolean }>
   return (
     <section className={`t01-command ${compact ? 't01-command--compact' : ''}`} aria-label={command.title}>
       <div className="t01-command__bar">
-        <span>PS&gt; POWERSHELL 5.1 / 7+</span>
+        <span>{eyebrow ? `${eyebrow} · ` : ''}{command.shell || 'PS> POWERSHELL 5.1 / 7+'}</span>
         <span className={`t01-command__mode ${readOnly ? 'is-safe' : ''}`}>{command.mode}</span>
         <span>{command.privilege}</span>
         <button type="button" className="no-print" onClick={handleCopy} aria-label={`Copiar comando: ${command.title}`}>
@@ -75,13 +75,15 @@ export const PhotoFigure: React.FC<{ asset: keyof typeof TOMO01_ASSETS; caption:
   );
 };
 
-export const EvidenceInput: React.FC<FieldSpec & { inputMode?: 'text' | 'decimal' }> = ({ id: fieldKey, label, placeholder = 'Completar', wide = false, inputMode = 'text' }) => {
+export const EvidenceInput: React.FC<FieldSpec & { inputMode?: 'text' | 'decimal' }> = ({ id: fieldKey, label, placeholder = 'Completar', wide = false, kind = 'text', inputMode = 'text' }) => {
   const [value, setValue] = useEvidenceValue(fieldKey);
   const id = `field-${fieldKey.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   return (
-    <label className={`t01-field ${wide ? 't01-field--wide' : ''}`} htmlFor={id}>
+    <label className={`t01-field ${wide ? 't01-field--wide' : ''} ${kind === 'textarea' ? 't01-field--textarea' : ''}`} htmlFor={id}>
       <span>{label}</span>
-      <input id={id} data-evidence-key={fieldKey} value={value} inputMode={inputMode} placeholder={placeholder} onChange={(event) => setValue(event.target.value)} autoComplete="off" />
+      {kind === 'textarea'
+        ? <textarea id={id} data-evidence-key={fieldKey} value={value} placeholder={placeholder} onChange={(event) => setValue(event.target.value)} autoComplete="off" rows={3} />
+        : <input id={id} data-evidence-key={fieldKey} value={value} inputMode={inputMode} placeholder={placeholder} onChange={(event) => setValue(event.target.value)} autoComplete="off" />}
     </label>
   );
 };

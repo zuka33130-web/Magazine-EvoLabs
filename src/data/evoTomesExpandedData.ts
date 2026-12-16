@@ -1,4 +1,5 @@
 import { ALL_TOMO_COVERS } from './tomoCoversData';
+import { TOMO01_EDITORIAL_PAGE_COUNT } from './tomo01Editorial';
 
 /**
  * @deprecated use EVO_CATALOG in src/data/evoCatalog.ts
@@ -84,7 +85,7 @@ export const EVO_TOMES_EXPANDED_DATA: EvoTomeExpandedItem[] = [
     badgeColor: 'text-amber-400 border-amber-400/40 bg-amber-400/10',
     accentColor: '#EAB308',
     coverImage: ALL_TOMO_COVERS['01'],
-    pagesCount: 46,
+    pagesCount: TOMO01_EDITORIAL_PAGE_COUNT,
   },
   {
     id: 'tomo-02',

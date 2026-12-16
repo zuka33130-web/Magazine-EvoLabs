@@ -19,92 +19,66 @@ import pymupdf
 from PIL import Image, ImageChops, ImageStat
 
 A4 = (595.0, 842.0)
-EXPECTED_LABS = [
-    'EVO-L01', 'EVO-M01', 'EVO-L02', 'EVO-M02', 'EVO-M03', 'EVO-L03',
-    'EVO-M04', 'EVO-M05', 'EVO-L04', 'EVO-M06', 'EVO-L05', 'EVO-L06',
-    'EVO-L07', 'EVO-L08', 'EVO-M07', 'EVO-L09', 'EVO-M08',
-]
-
-# One bookmark per physical page, grouped exactly as the printed index on P07.
-SECTIONS = [
-    ('Portada', 1, [('Conocé tu PC · de cero a laboratorio', 1)]),
-    ('Apertura & método', 2, [
-        ('Manifiesto · Tu PC no necesita fe', 2),
-        ('Pacto de lectura · Dos velocidades', 3),
-        ('Método EVO · De la sospecha a la evidencia', 4),
-        ('EVO-L01 · Prueba cero', 5),
-        ('Sistema EVO · Bitácora local y soberanía', 6),
-        ('Sumario completo · Mapa del tomo', 7),
-    ]),
-    ('Fundamentos & Cap. I · Arquitectura', 8, [
-        ('Topología · Las piezas no flotan', 8),
-        ('EVO-M01 · Slots de RAM 1/3 y 2/4', 9),
-        ('Cap. I · ¿Qué PC tenés realmente?', 10),
-        ('Cuatro cifras que parecen completas', 11),
-        ('EVO-L02 · Inventario CIM', 12),
-        ('EVO-M02 · Núcleos en MSConfig', 13),
-        ('Tu PC en una página · Ficha forense', 14),
-    ]),
-    ('Cap. II · Recorrido del dato', 15, [
-        ('Cómo trabajan juntos los componentes', 15),
-        ('Latencia y ancho de banda no son lo mismo', 16),
-        ('EVO-M03 · ReBAR / SAM forzado', 17),
-    ]),
-    ('Cap. III · FPS, frametime y latencia', 18, [
-        ('Cuando los FPS mienten', 18),
-        ('EVO-L03 · Cola de render', 19),
-        ('EVO-M04 · FPS ilimitados y V-Sync', 20),
-    ]),
-    ('Cap. IV · Potencia y límites sostenidos', 21, [
-        ('El boost es una negociación', 21),
-        ('Los tres muros del rendimiento sostenido', 22),
-        ('EVO-M05 · Ventiladores al 100 %', 23),
-    ]),
-    ('Cap. V · Windows y hardware', 24, [
-        ('Windows no vive fuera del hardware', 24),
-        ('EVO-L04 · ISR / DPC', 25),
-        ('EVO-M06 · Debloaters e ISO recortadas', 26),
-    ]),
-    ('Dossier Windows reversible', 27, [
-        ('EVO-L05 · Checkpoint basal', 27),
-        ('Dossier 02 · Puertas del arranque', 28),
-        ('EVO-L06 · Autoinicio', 29),
-        ('Dossier 04 · Operación 100 programas', 30),
-        ('Dossier 05 · Aplicaciones en segundo plano', 31),
-        ('Dossier 06 · Servicios', 32),
-        ('EVO-L07 · Ensayo SysMain', 33),
-        ('Dossier 08 · Tareas programadas', 34),
-        ('Dossier 09 · Temporales y espacio libre', 35),
-        ('Dossier 10 · WinSxS y DISM', 36),
-        ('Dossier 11 · Micro-tweaks', 37),
-        ('EVO-L08 · Checkpoint final B', 38),
-    ]),
-    ('Cap. VI · Método deductivo', 39, [
-        ('No cambies cinco cosas para encontrar una causa', 39),
-        ('Árbol forense · Seguí el síntoma', 40),
-        ('EVO-M07 · DDU en cada driver', 41),
-    ]),
-    ('Cap. VII · Método científico y evidencia', 42, [
-        ('La mejor captura es la que otro puede refutar', 42),
-        ('EVO-L09 · Ensayo A/B', 43),
-        ('EVO-M08 · Plan Máximo rendimiento', 44),
-    ]),
-    ('Fuentes, licencias y cierre', 45, [
-        ('Fuentes primarias, procedencia y créditos', 45),
-        ('Contratapa · Menos mitos, más pruebas', 46),
-    ]),
-]
+EXPECTED_PAGE_COUNT = 196
+EXPECTED_CHAPTER_COUNT = 15
 
 
-def make_outline() -> list[list[object]]:
-    outline: list[list[object]] = []
-    for section, page, entries in SECTIONS:
-        outline.append([1, section, page])
-        for title, target in entries:
-            if target != page:
-                outline.append([2, title, target])
+def load_structure(path: Path) -> dict:
+    structure = json.loads(path.read_text(encoding='utf-8'))
+    pages = structure.get('pages', [])
+    if structure.get('pageCount') != EXPECTED_PAGE_COUNT or len(pages) != EXPECTED_PAGE_COUNT:
+        raise SystemExit(f'Invalid integral structure: expected {EXPECTED_PAGE_COUNT} pages')
+    if [page['number'] for page in pages] != list(range(1, EXPECTED_PAGE_COUNT + 1)):
+        raise SystemExit('Editorial structure pages are not consecutive')
+    chapters = [page for page in pages if page.get('chapterNumber')]
+    expected = [f'{number:02}' for number in range(1, EXPECTED_CHAPTER_COUNT + 1)]
+    if [page.get('chapterNumber') for page in chapters] != expected:
+        raise SystemExit(f'Editorial structure chapter openers must be numbered 01–{EXPECTED_CHAPTER_COUNT:02} exactly once')
+    blocks = {block['id']: block for block in structure.get('blocks', [])}
+    for page in chapters:
+        allowed = (blocks.get(page['blockId'], {}).get('chapter') or '').split('–')
+        if page['chapterNumber'] not in allowed:
+            raise SystemExit(f"Chapter {page['chapterNumber']} is assigned to the wrong block on p{page['number']}")
+    return structure
+
+
+def make_outline(structure: dict) -> list[list[object]]:
+    """One unique bookmark target per physical page, grouped by curriculum block."""
+    pages = structure['pages']
+    blocks = {block['id']: block for block in structure['blocks']}
+    special_titles = {
+        '00': 'Apertura · método, seguridad, pasaporte y sumario',
+        '90': 'Aparato crítico · pasaporte, índices, fuentes y licencias',
+    }
+    block_order = list(dict.fromkeys(page['blockId'] for page in pages[1:]))
+    expected_blocks = ['00', *[f'{number:02}' for number in range(1, 16)], '90']
+    if block_order != expected_blocks or structure.get('physicalBlockCount') != len(expected_blocks):
+        raise SystemExit(f'Physical block sequence mismatch: {block_order}')
+    outline: list[list[object]] = [[1, f"Portada · {pages[0]['navTitle']}", 1]]
+    for block_id in block_order:
+        block_pages = [page for page in pages if page['blockId'] == block_id and page['number'] != 1]
+        first = block_pages[0]
+        title = special_titles.get(block_id) or blocks[block_id]['title']
+        outline.append([1, f"{title} — {first['navTitle']}", first['number']])
+        for page in block_pages[1:]:
+            outline.append([2, page['navTitle'], page['number']])
+    targets = [entry[2] for entry in outline]
+    if len(outline) != EXPECTED_PAGE_COUNT or sorted(targets) != list(range(1, EXPECTED_PAGE_COUNT + 1)):
+        raise SystemExit('Curated outline does not cover every physical page exactly once')
     return outline
 
+
+def make_cover(doc: pymupdf.Document, destination: Path) -> dict[str, object]:
+    """Center an uncropped A4 page 1 on the public 2:3 cover canvas."""
+    page = doc[0]
+    scale = 840 / page.rect.width
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csRGB, alpha=False)
+    rendered = Image.frombytes('RGB', (pix.width, pix.height), pix.samples).resize((840, 1188), Image.Resampling.LANCZOS)
+    canvas = Image.new('RGB', (840, 1260), '#05080c')
+    canvas.paste(rendered, (0, 36))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(destination, format='WEBP', quality=90, method=6)
+    return {'path': str(destination), 'bytes': destination.stat().st_size, 'pixels': [840, 1260], 'pageFit': [840, 1188], 'offset': [0, 36], 'sha256': sha256(destination.read_bytes()).hexdigest()}
 
 def link_summary(doc: pymupdf.Document) -> dict[str, int]:
     kinds = Counter(link['kind'] for page in doc for link in page.get_links())
@@ -184,16 +158,20 @@ def main() -> int:
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--structure', type=Path, required=True)
+    parser.add_argument('--cover', type=Path)
     parser.add_argument('--render-dir', type=Path)
     parser.add_argument('--dpi', type=int, default=144)
     args = parser.parse_args()
     if args.source.resolve() == args.destination.resolve():
         raise SystemExit('Refusing to overwrite the Chromium source PDF in place.')
 
+    structure = load_structure(args.structure)
+    expected_labs = sorted(structure['labs'])
     doc = pymupdf.open(args.source)
     failures: list[str] = []
-    if len(doc) != 46:
-        failures.append(f'Expected 46 pages, found {len(doc)}')
+    if len(doc) != EXPECTED_PAGE_COUNT:
+        failures.append(f'Expected {EXPECTED_PAGE_COUNT} pages, found {len(doc)}')
     sizes = [[round(page.rect.width, 2), round(page.rect.height, 2)] for page in doc]
     bad_sizes = [i + 1 for i, (w, h) in enumerate(sizes) if abs(w - A4[0]) > 1 or abs(h - A4[1]) > 1]
     if bad_sizes:
@@ -206,7 +184,7 @@ def main() -> int:
     metadata.update({
         'title': 'EVO LABS — Tomo 01 — Conocé tu PC: de cero a laboratorio',
         'author': 'EVO LABS',
-        'subject': 'Manual de campo de hardware, Windows y método A/B. 46 páginas A4; 9 laboratorios y 8 expedientes de mito.',
+        'subject': 'Edición educativa integral v4.0. 196 páginas A4; 7 etapas, 15 módulos, 73 unidades, 26 protocolos A/B, 20 competencias, 7 evaluaciones y 60 fuentes.',
         'keywords': 'hardware, Windows, diagnóstico, frametime, latencia, evidencia, PowerShell, EVO LABS, Tomo 01',
         'creator': 'EVO LABS · editorial pipeline',
         'producer': 'Chromium / Skia PDF + PyMuPDF photographic optimization',
@@ -214,7 +192,7 @@ def main() -> int:
         'modDate': "D:20261212000000+00'00'",
     })
     doc.set_metadata(metadata)
-    outline = make_outline()
+    outline = make_outline(structure)
     doc.set_toc(outline, collapse=1)
     args.destination.parent.mkdir(parents=True, exist_ok=True)
     doc.save(args.destination, garbage=4, clean=True, deflate=True, use_objstms=1)
@@ -230,23 +208,44 @@ def main() -> int:
     empty_pages = [i + 1 for i, text in enumerate(output_text) if len(text.strip()) < 20]
     replacement_chars = sum(text.count('\ufffd') for text in output_text)
     joined = '\n'.join(output_text)
-    missing_labs = [lab for lab in EXPECTED_LABS if lab not in joined]
-    if empty_pages or replacement_chars or missing_labs:
-        failures.append(f'Text audit failed: empty={empty_pages}, replacement={replacement_chars}, labs={missing_labs}')
-    if len(optimized.get_toc()) != 46:
-        failures.append(f'Expected 46 curated bookmarks, found {len(optimized.get_toc())}')
+    missing_labs = [lab for lab in expected_labs if lab not in joined]
+    missing_faces = []
+    for lab_id, faces in structure['labPages'].items():
+        for part, page_number in faces.items():
+            text = output_text[page_number - 1] if page_number <= len(output_text) else ''
+            if lab_id not in text or '16/16' not in text or 'RÚBRICA' not in text:
+                missing_faces.append(f'{lab_id}/{part}@p{page_number}')
+    if empty_pages or replacement_chars or missing_labs or missing_faces:
+        failures.append(f'Text audit failed: empty={empty_pages}, replacement={replacement_chars}, labs={missing_labs}, faces={missing_faces}')
+    toc = optimized.get_toc()
+    if len(toc) != EXPECTED_PAGE_COUNT or sorted(entry[2] for entry in toc) != list(range(1, EXPECTED_PAGE_COUNT + 1)):
+        failures.append(f'Expected {EXPECTED_PAGE_COUNT} unique curated bookmarks, found {len(toc)}')
+    invalid_internal_links = [
+        {'page': number, 'target': link.get('page')} for number, page in enumerate(optimized, 1)
+        for link in page.get_links() if link['kind'] == pymupdf.LINK_GOTO and not 0 <= link.get('page', -1) < len(optimized)
+    ]
+    if invalid_internal_links:
+        failures.append(f'Invalid internal PDF destinations: {invalid_internal_links[:10]}')
     catalog = optimized.xref_get_key(optimized.pdf_catalog(), 'StructTreeRoot')
     tagged = catalog[0] == 'xref' and catalog[1] != '0 0 R'
     if not tagged:
         failures.append('Tagged PDF structure was lost')
 
-    p43_text = output_text[42] if len(output_text) >= 43 else ''
-    blank_workbook = p43_text.count('n=0') == 2 and 'Sesión 2' not in p43_text and '-20%' not in p43_text and '−20%' not in p43_text
+    blank_faces = []
+    forbidden_evidence = ('l09-replica.csv', 'l09-abba.csv', 'a' * 64, '2026-12-12 · sesión 2', '-20%', '−20%', '10/10 y críticos')
+    for lab_id, faces in structure['labPages'].items():
+        page_number = faces['B']
+        text = output_text[page_number - 1] if page_number <= len(output_text) else ''
+        run_design = structure.get('labRunDesigns', {}).get(lab_id, 'abba')
+        blank_runs = text.count('n=0') == 2 if run_design == 'abba' else ('REGISTRO DOCUMENTAL' in text and 'n=0' not in text)
+        if not blank_runs or 'Seleccionar…' not in text or any(value in text for value in forbidden_evidence):
+            blank_faces.append(f'{lab_id}/B@p{page_number}')
+    blank_workbook = not blank_faces
     if not blank_workbook:
-        failures.append('Public P43 workbook is not blank')
+        failures.append(f'Public workbook is not blank on all 26 B faces: {blank_faces}')
     footer_intrusions = []
-    footer_literals = {'/ 46', 'CONOCÉ TU PC', 'NO LO CREAS. COMPRUÉBALO.', 'EVO® 2026'}
-    for number in range(2, min(45, len(optimized)) + 1):
+    footer_literals = {f'/ {EXPECTED_PAGE_COUNT}', 'CONOCÉ TU PC', 'NO LO CREAS. COMPRUÉBALO.', 'EVO® 2026'}
+    for number in range(2, len(optimized)):
         page = optimized[number - 1]
         footer_top = page.rect.height - 22.5  # 30 CSS px at 96 CSS px/in.
         for block in page.get_text('dict')['blocks']:
@@ -254,15 +253,15 @@ def main() -> int:
                 for span in line.get('spans', []):
                     text = span['text'].strip()
                     box = pymupdf.Rect(span['bbox'])
-                    is_footer = box.y0 >= footer_top and (text in footer_literals or text == f'{number:02}')
+                    is_footer = box.y0 >= footer_top and (text in footer_literals or text == f'{number:03}')
                     if not is_footer and box.y1 > footer_top + 0.75 and box.y0 < page.rect.height:
                         footer_intrusions.append({'page': number, 'text': text[:90], 'bbox': list(box)})
     if footer_intrusions:
-        failures.append(f'Body text intrudes into master footer: {footer_intrusions}')
+        failures.append(f'Body text intrudes into master footer: {footer_intrusions[:20]}')
 
     outside_text = []
     intentional_bleed = []
-    chapter_numerals = {10: '01', 15: '02', 18: '03', 21: '04', 24: '05', 39: '06', 42: '07'}
+    chapter_numerals = {page['number']: page['chapterNumber'] for page in structure['pages'] if page.get('chapterNumber')}
     for number, page in enumerate(optimized, 1):
         rect = page.rect
         for block in page.get_text('dict')['blocks']:
@@ -280,6 +279,9 @@ def main() -> int:
                         (intentional_bleed if is_chapter_bleed else outside_text).append(record)
     if outside_text:
         failures.append(f'{len(outside_text)} text spans outside MediaBox')
+    bleed_pages = {record['page'] for record in intentional_bleed}
+    if len(intentional_bleed) != EXPECTED_CHAPTER_COUNT or bleed_pages != set(chapter_numerals):
+        failures.append(f'Expected one intentional chapter numeral bleed on each of the {EXPECTED_CHAPTER_COUNT} openers; got {sorted(bleed_pages)}')
 
     image_checks = audit_rendered_images(optimized)
     blank_images = [item for item in image_checks if item['stddev'] < 5]
@@ -297,7 +299,7 @@ def main() -> int:
         diffs = []
         for index, page in enumerate(optimized):
             pix = page.get_pixmap(dpi=args.dpi, colorspace=pymupdf.csRGB, alpha=False)
-            pix.save(args.render_dir / f'p{index + 1:02}.png')
+            pix.save(args.render_dir / f'p{index + 1:03}.png')
             raw_pix = raw[index].get_pixmap(dpi=96, colorspace=pymupdf.csRGB, alpha=False)
             out_pix = page.get_pixmap(dpi=96, colorspace=pymupdf.csRGB, alpha=False)
             a = Image.frombytes('RGB', (raw_pix.width, raw_pix.height), raw_pix.samples)
@@ -313,6 +315,12 @@ def main() -> int:
         if comparison['pagesOverTolerance']:
             failures.append(f"Visual drift above 1.5/255: {comparison['pagesOverTolerance']}")
 
+    cover_report = None
+    if args.cover:
+        cover_report = make_cover(optimized, args.cover)
+        if cover_report['bytes'] < 10_000:
+            failures.append('Rendered public cover candidate is unexpectedly small')
+
     source_bytes = args.source.stat().st_size
     output_bytes = args.destination.stat().st_size
     report = {
@@ -322,8 +330,8 @@ def main() -> int:
         'reductionPercent': round((1 - output_bytes / source_bytes) * 100, 2),
         'pages': len(optimized), 'uniquePageSizes': sorted({tuple(v) for v in sizes}),
         'metadata': optimized.metadata, 'tagged': tagged,
-        'outlineEntries': len(optimized.get_toc()), 'links': output_links,
-        'text': {'emptyPages': empty_pages, 'replacementChars': replacement_chars, 'missingLabs': missing_labs, 'blankWorkbook': blank_workbook, 'footerIntrusion': footer_intrusions, 'outsideMediaBox': outside_text, 'intentionalChapterBleed': intentional_bleed},
+        'outlineEntries': len(toc), 'links': output_links, 'invalidInternalLinks': invalid_internal_links, 'cover': cover_report,
+        'text': {'emptyPages': empty_pages, 'replacementChars': replacement_chars, 'missingLabs': missing_labs, 'missingFaces': missing_faces, 'blankFaces': blank_faces, 'blankWorkbook': blank_workbook, 'footerIntrusion': footer_intrusions, 'outsideMediaBox': outside_text, 'intentionalChapterBleed': intentional_bleed},
         'images': {**images, 'filtersAfter': dict(filters), 'rendered': image_checks, 'blank': blank_images},
         'visualComparison96dpi': comparison,
         'renderDpi': args.dpi if args.render_dir else None,

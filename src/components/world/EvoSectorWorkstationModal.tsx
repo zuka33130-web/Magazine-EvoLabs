@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { EvoLabZone, EvoNarrativeProfile, UserHardwarePassport } from '../../types';
 import { EVO_NARRATIVE_PROFILES } from '../../data/evoWorldData';
+import { TOMO01_EDITORIAL_PAGE_COUNT } from '../../data/tomo01Editorial';
 import {
   X,
   BookOpen,
@@ -496,7 +497,7 @@ export const EvoSectorWorkstationModal: React.FC<EvoSectorWorkstationModalProps>
                 <div className="p-4 rounded-xl bg-zinc-900 border border-amber-400/60 flex flex-col justify-between space-y-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-amber-400">TOMO 01 // 46 PÁGINAS A4</span>
+                      <span className="text-xs font-bold text-amber-400">TOMO 01 // {TOMO01_EDITORIAL_PAGE_COUNT} PÁGINAS A4</span>
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold">
                         PUBLICADO
                       </span>

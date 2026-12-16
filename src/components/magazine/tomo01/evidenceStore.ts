@@ -67,7 +67,11 @@ export function clearEvidenceSnapshot() {
   window.dispatchEvent(new CustomEvent(TOMO01_EVIDENCE_EVENT));
 }
 
-function csvCell(value: string) { return `"${value.replace(/"/g, '""')}"`; }
+function csvCell(value: string) {
+  const text = value.replace(/\r?\n/g, ' ');
+  const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 export function downloadEvidence(format: 'json' | 'csv') {
   const entries = readEvidenceSnapshot();

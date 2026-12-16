@@ -1,19 +1,19 @@
 {
   "schemaVersion": "EVO_SYSTEM_INVENTORY_V1",
-  "generatedAtUtc": "2026-12-15T05:38:11.597Z",
+  "generatedAtUtc": "2026-12-16T06:59:04.380Z",
   "method": "Static relative/alias import graph from src/main.tsx (including React.lazy), canonical catalog cross-check, SHA-256 exact duplicate scan. Absence of static consumer is an audit signal, not automatic deletion authority.",
   "git": {
     "branch": "arena/1eac5b5e-magazine-evolabs",
-    "head": "6c769310cdb4e38618e789551494769d05298416",
+    "head": "35330859a02fb1a435b1db8b99d47935cb7b5d81",
     "main": "753aef5c112459a74867e4d165d6ef9c1360632a",
-    "remoteBranchHead": "6c769310cdb4e38618e789551494769d05298416",
-    "workingTreeChanges": 2
+    "remoteBranchHead": "35330859a02fb1a435b1db8b99d47935cb7b5d81",
+    "workingTreeChanges": 0
   },
   "fileReconciliation": {
     "selectionSource": "GIT_LS_FILES",
     "equation": "versionableFiles = activeInventoryFiles + archiveReserveFiles + generatedInventoryFiles + otherSkippedPathFiles",
-    "versionableFiles": 1135,
-    "activeInventoryFiles": 1063,
+    "versionableFiles": 1194,
+    "activeInventoryFiles": 1122,
     "archiveReserveFiles": 70,
     "generatedInventoryFiles": 2,
     "otherSkippedPathFiles": 0,
@@ -22,10 +22,10 @@
     "status": "PASS"
   },
   "totals": {
-    "repositoryFilesExcludingGeneratedAndArchive": 1063,
-    "frontendSourceModules": 873,
-    "reachableFrontendModules": 770,
-    "runtimeReachableSourceModules": 774,
+    "repositoryFilesExcludingGeneratedAndArchive": 1122,
+    "frontendSourceModules": 913,
+    "reachableFrontendModules": 805,
+    "runtimeReachableSourceModules": 809,
     "tomos": 12,
     "schoolLevels": 9,
     "pedagogicalProfiles": 12,
@@ -40,16 +40,16 @@
     "tomo02Magazine40Articles": 40,
     "legacyTomo02Mappings": 27,
     "publicAssets": 19,
-    "documents": 18,
-    "testAndVerificationScripts": 48,
+    "documents": 20,
+    "testAndVerificationScripts": 49,
     "agentSourceModules": 11
   },
   "runtimeEntrypoints": [
     {
       "runtime": "BROWSER_SPA",
       "entrypoint": "src/main.tsx",
-      "reachableModules": 771,
-      "reachableSrcModules": 770
+      "reachableModules": 806,
+      "reachableSrcModules": 805
     },
     {
       "runtime": "EXPRESS_API",
@@ -105,7 +105,7 @@
       "checksCount": 13,
       "evidencesCount": 70
     },
-    "validatedAt": "2026-12-15T05:38:11.578Z"
+    "validatedAt": "2026-12-16T06:59:04.362Z"
   },
   "tomos": [
     {
@@ -2181,15 +2181,80 @@
       "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
     },
     {
+      "path": "src/components/magazine/tomo01/content/expansion-foundations.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/tomo01/content/expansion-graphics-platform.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/tomo01/content/expansion-storage-power.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/tomo01/content/expansion-systems-method.ts",
+      "consumers": [],
+      "classification": "NO_STATIC_CONSUMER"
+    },
+    {
+      "path": "src/components/magazine/tomo01/learning/types.ts",
+      "consumers": [
+        "src/components/magazine/tomo01/EvaluationPages.tsx",
+        "src/components/magazine/tomo01/LabProtocol.tsx",
+        "src/components/magazine/tomo01/LearningRouteDrawer.tsx",
+        "src/components/magazine/tomo01/UnitPrimitives.tsx",
+        "src/components/magazine/tomo01/learning/competencies.ts",
+        "src/components/magazine/tomo01/learning/evaluations.ts",
+        "src/components/magazine/tomo01/learning/labPedagogy.ts",
+        "src/components/magazine/tomo01/learning/learningStore.ts",
+        "src/components/magazine/tomo01/learning/modules.ts",
+        "src/components/magazine/tomo01/learning/progression.ts",
+        "src/components/magazine/tomo01/learning/unitHelpers.ts",
+        "src/components/magazine/tomo01/learning/units.ts",
+        "src/components/magazine/tomo01/learning/units01.ts",
+        "src/components/magazine/tomo01/learning/units02.ts",
+        "src/components/magazine/tomo01/learning/units03.ts",
+        "src/components/magazine/tomo01/learning/units04.ts",
+        "src/components/magazine/tomo01/learning/units05.ts",
+        "src/components/magazine/tomo01/learning/units06.ts",
+        "src/components/magazine/tomo01/learning/units07.ts",
+        "src/components/magazine/tomo01/learning/units08.ts",
+        "src/components/magazine/tomo01/learning/units09.ts",
+        "src/components/magazine/tomo01/learning/units10.ts",
+        "src/components/magazine/tomo01/learning/units11.ts"
+      ],
+      "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
+    },
+    {
       "path": "src/components/magazine/tomo01/types.ts",
       "consumers": [
         "src/components/magazine/MagazineMasterPage.tsx",
         "src/components/magazine/tomo01/EditorialPrimitives.tsx",
+        "src/components/magazine/tomo01/ExpansionDiagrams.tsx",
         "src/components/magazine/tomo01/LabProtocol.tsx",
+        "src/components/magazine/tomo01/LearningDiagrams.tsx",
+        "src/components/magazine/tomo01/LearningPages.tsx",
         "src/components/magazine/tomo01/TechnicalDiagrams.tsx",
         "src/components/magazine/tomo01/Tomo01Page.tsx",
         "src/components/magazine/tomo01/content.ts",
+        "src/components/magazine/tomo01/content/base-pages.ts",
+        "src/components/magazine/tomo01/content/expansion-foundations.ts",
+        "src/components/magazine/tomo01/content/expansion-graphics-platform.ts",
+        "src/components/magazine/tomo01/content/expansion-storage-power.ts",
+        "src/components/magazine/tomo01/content/expansion-systems-method.ts",
+        "src/components/magazine/tomo01/content/helpers.ts",
+        "src/components/magazine/tomo01/curriculum.ts",
+        "src/components/magazine/tomo01/lab-enrichment.ts",
         "src/components/magazine/tomo01/labs.ts",
+        "src/components/magazine/tomo01/learning/datasets.ts",
+        "src/components/magazine/tomo01/learning/legacyCurriculum.ts",
+        "src/components/magazine/tomo01/learning/modules.ts",
+        "src/components/magazine/tomo01/learning/types.ts",
+        "src/components/magazine/tomo01/new-labs.ts",
         "src/components/magazine/tomo01/sources.ts"
       ],
       "classification": "TRANSITIVE_NOT_RUNTIME_REACHABLE"
