@@ -13,6 +13,19 @@ import ramDdr5SodimmThumb from '../../../assets/images/tomo01/thumbs/ram-ddr5-so
 import nvme980ProThumb from '../../../assets/images/tomo01/thumbs/nvme-980-pro.webp';
 import cpuCoolerWraithThumb from '../../../assets/images/tomo01/thumbs/cpu-cooler-wraith.webp';
 
+import cpuRyzen5600x from '../../../assets/images/tomo01/cpu-ryzen-5600x.webp';
+import ramDdr4Sodimm from '../../../assets/images/tomo01/ram-ddr4-sodimm.webp';
+import gpuGtx780Pcb from '../../../assets/images/tomo01/gpu-gtx780-pcb.webp';
+import hddPlattersHead from '../../../assets/images/tomo01/hdd-platters-head.webp';
+import psuAtx from '../../../assets/images/tomo01/psu-atx.webp';
+import heatpipeFinStack from '../../../assets/images/tomo01/heatpipe-fin-stack.webp';
+import cpuRyzen5600xThumb from '../../../assets/images/tomo01/thumbs/cpu-ryzen-5600x.webp';
+import ramDdr4SodimmThumb from '../../../assets/images/tomo01/thumbs/ram-ddr4-sodimm.webp';
+import gpuGtx780PcbThumb from '../../../assets/images/tomo01/thumbs/gpu-gtx780-pcb.webp';
+import hddPlattersHeadThumb from '../../../assets/images/tomo01/thumbs/hdd-platters-head.webp';
+import psuAtxThumb from '../../../assets/images/tomo01/thumbs/psu-atx.webp';
+import heatpipeFinStackThumb from '../../../assets/images/tomo01/thumbs/heatpipe-fin-stack.webp';
+
 export type Tomo01AssetId =
   | 'desktop'
   | 'laptop'
@@ -20,7 +33,13 @@ export type Tomo01AssetId =
   | 'socket'
   | 'ram'
   | 'nvme'
-  | 'cooler';
+  | 'cooler'
+  | 'cpu'
+  | 'ram-ddr4'
+  | 'gpu-pcb'
+  | 'hdd'
+  | 'psu'
+  | 'heatpipe';
 
 export interface Tomo01Asset {
   id: Tomo01AssetId;
@@ -93,6 +112,42 @@ export const TOMO01_ASSETS: Record<Tomo01AssetId, Tomo01Asset> = {
     sourceUrl: 'https://commons.wikimedia.org/wiki/File:AMD_Wraith_Spire_cooler.jpg',
     licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
   },
+  cpu: {
+    id: 'cpu', src: cpuRyzen5600x, thumb: cpuRyzen5600xThumb, width: 1400, height: 1399,
+    alt: 'Vista cenital real del heatspreader metálico de un procesador AMD Ryzen 5 5600X para socket AM4',
+    shortCredit: 'Foto: Phiarc · CC BY-SA 4.0', author: 'Phiarc', license: 'CC BY-SA 4.0',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:AMD_Ryzen_5_5600X.jpg', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  },
+  'ram-ddr4': {
+    id: 'ram-ddr4', src: ramDdr4Sodimm, thumb: ramDdr4SodimmThumb, width: 960, height: 476,
+    alt: 'Cara de circuito real de un módulo Crucial Micron DDR4 SO-DIMM de 16 GB con cuatro chips visibles y muesca de contactos',
+    shortCredit: 'Foto: D-Kuru / Wikimedia Commons · CC BY-SA 4.0', author: 'D-Kuru / Wikimedia Commons', license: 'CC BY-SA 4.0',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:DDR_4_RAM_SO-DIMM_16GB_by_Micron-top_back_PNr%C2%B00841.jpg', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  },
+  'gpu-pcb': {
+    id: 'gpu-pcb', src: gpuGtx780Pcb, thumb: gpuGtx780PcbThumb, width: 2400, height: 1131,
+    alt: 'PCB real de una NVIDIA GeForce GTX 780 sin disipador con GPU central, chips de VRAM, etapa VRM, conectores de energía y borde PCIe',
+    shortCredit: 'Foto: GBPublic_PR / Raymond Yuen · CC BY 2.0', author: 'GBPublic_PR / Raymond Yuen', license: 'CC BY 2.0',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:NVIDIA_GeForce_GTX_780_PCB-Front.jpg', licenseUrl: 'https://creativecommons.org/licenses/by/2.0/',
+  },
+  hdd: {
+    id: 'hdd', src: hddPlattersHead, thumb: hddPlattersHeadThumb, width: 960, height: 640,
+    alt: 'Macro real del interior de un HDD Toshiba HDD2189 de 2,5 pulgadas con plato, cabeza y brazo actuador',
+    shortCredit: 'Foto: Matthew Field (Mfield) · CC BY-SA 3.0', author: 'Matthew Field (Mfield)', license: 'CC BY-SA 3.0',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Hard_disk_platters_and_head.jpg', licenseUrl: 'https://creativecommons.org/licenses/by-sa/3.0/',
+  },
+  psu: {
+    id: 'psu', src: psuAtx, thumb: psuAtxThumb, width: 960, height: 682,
+    alt: 'Fuente ATX real de formato reducido de un Acer Aspire Z5763 con carcasa cerrada, ventilación y mazo de cables',
+    shortCredit: 'Foto: Dmitry Makeev · CC BY-SA 4.0', author: 'Dmitry Makeev', license: 'CC BY-SA 4.0',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:ATX_Computer_power_supply_unit.jpg', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  },
+  heatpipe: {
+    id: 'heatpipe', src: heatpipeFinStack, thumb: heatpipeFinStackThumb, width: 960, height: 640,
+    alt: 'Conjunto real de refrigeración de notebook con base de contacto, heatpipe de cobre y paquete denso de aletas',
+    shortCredit: 'Foto: Saud (SAF1999) · CC BY-SA 4.0', author: 'Saud (SAF1999)', license: 'CC BY-SA 4.0',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:HEATPIPE_FIN_STACK_ASSEMBLY.jpg', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  }
 };
 
 export const TOMO01_PRELOAD_IMAGES = Object.values(TOMO01_ASSETS).map((asset) => asset.src);

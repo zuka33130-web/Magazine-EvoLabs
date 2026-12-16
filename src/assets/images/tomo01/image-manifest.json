@@ -96,5 +96,91 @@
     "bytes": 175550,
     "thumbBytes": 12510,
     "sha256": "ac3e4c3213e6e554c77a458cb083552adb664f0ee8a21cceae098cd4248ce584"
+  },
+  {
+    "id": "cpu-ryzen-5600x",
+    "sourcePixels": [
+      5028,
+      5024
+    ],
+    "pixels": [
+      1400,
+      1399
+    ],
+    "bytes": 623686,
+    "thumbBytes": 7712,
+    "sha256": "2be318fa02fddbef93de45c792c04cccd7d1c83a977fe735f0c2ae6baf9d9be0"
+  },
+  {
+    "id": "ram-ddr4-sodimm",
+    "sourcePixels": [
+      960,
+      476
+    ],
+    "pixels": [
+      960,
+      476
+    ],
+    "bytes": 109506,
+    "thumbBytes": 5708,
+    "sha256": "3aaf87f4a6dde23c11ae864bddd7da18c1c22d06aef2991a5852ab8cce4049f0"
+  },
+  {
+    "id": "gpu-gtx780-pcb",
+    "sourcePixels": [
+      4828,
+      2275
+    ],
+    "pixels": [
+      2400,
+      1131
+    ],
+    "bytes": 517198,
+    "thumbBytes": 11570,
+    "sha256": "d9793721f211dd2575c016496c6e9fd77156bea5b8f4536fbde8d5918b2b1532",
+    "sourceSha256": "28b4e7eddec9d8bbb3d39aa15cb762f36e29b06501ce7369d7ad792659b7364b",
+    "sourceOrigin": "Wikimedia Commons original file (4828×2275), verified 2026-12-12"
+  },
+  {
+    "id": "hdd-platters-head",
+    "sourcePixels": [
+      960,
+      640
+    ],
+    "pixels": [
+      960,
+      640
+    ],
+    "bytes": 66204,
+    "thumbBytes": 7562,
+    "sha256": "6df967fda8d4d140d27310847c1517141b07d9a960f955c82d84097846cef515"
+  },
+  {
+    "id": "psu-atx",
+    "sourcePixels": [
+      960,
+      682
+    ],
+    "pixels": [
+      960,
+      682
+    ],
+    "bytes": 85208,
+    "thumbBytes": 5684,
+    "sha256": "895d26b12f1bd54c75dabc82a97c46a9ff228aa4a963416d23b30632eceec117"
+  },
+  {
+    "id": "heatpipe-fin-stack",
+    "sourcePixels": [
+      960,
+      640
+    ],
+    "pixels": [
+      960,
+      640
+    ],
+    "bytes": 151082,
+    "thumbBytes": 6042,
+    "sha256": "9deceed7fb9b3f68811d43bee3d89cd0ff78d651d33e3334b1c1f167efb56aea"
   }
 ]

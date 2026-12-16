@@ -1,19 +1,41 @@
 {
-  "schema": 1,
+  "schema": 2,
   "publication": "EVO LABS · Tomo 01 · Conocé tu PC: de cero a laboratorio",
+  "edition": "integral-v4.0",
   "editorialCutoff": "2026-12-12",
+  "canonicalPageParameter": "p",
+  "legacyFoliosMapped": 46,
+  "totals": {
+    "pages": 196,
+    "stages": 7,
+    "blocks": 15,
+    "chapterOpeners": 15,
+    "units": 73,
+    "unitFaces": 90,
+    "evaluations": 7,
+    "evaluationFaces": 14,
+    "competencies": 20,
+    "concepts": 253,
+    "sources": 60,
+    "diagrams": 29,
+    "photographs": 13,
+    "protocols": 26,
+    "laboratories": 18,
+    "mythFiles": 8,
+    "protocolFaces": 52
+  },
   "pdf": {
     "path": "/downloads/EVO_TOMO_01_CONOCE_TU_PC_A4.pdf",
-    "bytes": 4870407,
-    "sha256": "1b995aaa08c6569771232f9c098affeed401b1ba6b6b1a98a5cba726a2688c15",
-    "pages": 46,
+    "bytes": 9345781,
+    "sha256": "8955a8a4251be4f41ffa1f8aeb5ea500fa26a8e8449dd7440300f5d29d1cd4ff",
+    "pages": 196,
     "pageSize": "A4 210×297 mm",
     "blankWorkbook": true
   },
   "cover": {
     "path": "/covers/tomo-01-editorial.webp",
-    "bytes": 123054,
-    "sha256": "16310e1c85a1d9c6e02350f0ad7e29ea14f1c93ccf63d5e43611218a3d40528d",
+    "bytes": 120852,
+    "sha256": "e3b4952c907d5698388c1379e8b727a27fa816f623463fce933d410b2a00f752",
     "pixels": [
       840,
       1260
@@ -22,14 +44,15 @@
   "preflight": {
     "status": "PASS",
     "tagged": true,
-    "outlineEntries": 46,
+    "outlineEntries": 196,
     "links": {
-      "total": 87,
-      "uri": 46,
-      "internal": 41
+      "total": 2320,
+      "uri": 127,
+      "internal": 2193
     },
     "visualMaxMeanAbsDiff": 1.28,
-    "footerIntrusions": 0
+    "footerIntrusions": 0,
+    "svgCollisions": 0
   },
   "physicalWindowsHardwareValidated": false
 }

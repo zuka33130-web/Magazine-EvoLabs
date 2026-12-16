@@ -14,11 +14,13 @@ interface MagazineMasterPageProps {
   className?: string;
   children: React.ReactNode;
   pageId: string;
+  editorialId?: string;
+  legacyPage?: number;
 }
 
 export const MagazineMasterPage: React.FC<MagazineMasterPageProps> = ({
   pageNumber,
-  totalPages = 46,
+  totalPages = 196,
   sectionTitle = 'CUADERNO DE CAMPO',
   subSlug = 'HARDWARE · WINDOWS · EVIDENCIA',
   accentColor = '#FFE600',
@@ -29,12 +31,16 @@ export const MagazineMasterPage: React.FC<MagazineMasterPageProps> = ({
   className = '',
   children,
   pageId,
+  editorialId,
+  legacyPage,
 }) => {
   const fullBleed = hideHeaderFooter || isCover || isBackCover;
   return (
     <article
       id={pageId}
       data-page-id={pageId}
+      data-editorial-id={editorialId}
+      data-legacy-page={legacyPage}
       data-page-number={pageNumber}
       data-is-back-cover={isBackCover ? 'true' : undefined}
       aria-label={`Página ${pageNumber} de ${totalPages}: ${sectionTitle}`}
@@ -56,7 +62,7 @@ export const MagazineMasterPage: React.FC<MagazineMasterPageProps> = ({
 
       {!fullBleed && (
         <footer className="t01-master-footer">
-          <div><strong>{String(pageNumber).padStart(2, '0')}</strong><span>/ {String(totalPages).padStart(2, '0')}</span><i>CONOCÉ TU PC</i></div>
+          <div><strong>{String(pageNumber).padStart(3, '0')}</strong><span>/ {String(totalPages).padStart(3, '0')}</span><i>CONOCÉ TU PC</i></div>
           <div><span>NO LO CREAS. COMPRUÉBALO.</span><b>EVO® 2026</b></div>
         </footer>
       )}

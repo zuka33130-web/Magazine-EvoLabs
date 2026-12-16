@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { TOMO01_EDITORIAL_PAGE_COUNT } from '../../data/tomo01Editorial';
 import {
   X,
   BookOpen,
@@ -90,7 +91,7 @@ export const TOMOS_EDITORIAL_COVERS: Record<string, TomoEditorialCoverMeta> = {
     title: 'EVO LABS // CONOCÉ TU PC',
     editorialSubtitle:
       'La velocidad real se define en el silicio y la sincronía de buses mucho antes de que se renderice un fotograma. Análisis forense de topología de componentes y límites de diseño.',
-    pagesBadge: '46 PÁGINAS A4',
+    pagesBadge: `${TOMO01_EDITORIAL_PAGE_COUNT} PÁGINAS A4`,
     systemStandard: 'MICROELECTRÓNICA & BUS TOPOLOGY',
     keyTopics: [
       {
@@ -591,8 +592,8 @@ const TOMO_EXTENDED_DATA: Record<
   }
 > = {
   'tomo-01': {
-    pages: '46 páginas A4',
-    modulesCount: '7 capítulos de investigación física',
+    pages: `${TOMO01_EDITORIAL_PAGE_COUNT} páginas A4`,
+    modulesCount: '11 bloques + apertura · edición integral A/B',
     targetAudience: 'Ingenieros de hardware, ensambladores de precisión y entusiastas de la arquitectura de PC',
     modules: [
       {

@@ -73,10 +73,25 @@ export async function buildOfflineMagazineHtml(source: HTMLElement) {
 
   const sourceInputs = Array.from(source.querySelectorAll<HTMLInputElement>('input'));
   clone.querySelectorAll<HTMLInputElement>('input').forEach((input, index) => {
-    input.value = sourceInputs[index]?.value || '';
+    const original = sourceInputs[index];
+    input.value = original?.value || '';
     input.setAttribute('value', input.value);
-    input.readOnly = true;
-    input.setAttribute('aria-readonly', 'true');
+    if (input.type === 'checkbox' || input.type === 'radio') {
+      input.checked = Boolean(original?.checked);
+      if (input.checked) input.setAttribute('checked', ''); else input.removeAttribute('checked');
+      input.disabled = true;
+    } else {
+      input.readOnly = true;
+      input.setAttribute('aria-readonly', 'true');
+    }
+  });
+  const sourceTextareas = Array.from(source.querySelectorAll<HTMLTextAreaElement>('textarea'));
+  clone.querySelectorAll<HTMLTextAreaElement>('textarea').forEach((textarea, index) => {
+    const value = sourceTextareas[index]?.value || '';
+    textarea.value = value;
+    textarea.textContent = value;
+    textarea.readOnly = true;
+    textarea.setAttribute('aria-readonly', 'true');
   });
   const sourceSelects = Array.from(source.querySelectorAll<HTMLSelectElement>('select'));
   clone.querySelectorAll<HTMLSelectElement>('select').forEach((select, index) => {
@@ -84,12 +99,12 @@ export async function buildOfflineMagazineHtml(source: HTMLElement) {
     Array.from(select.options).forEach((option) => { option.selected = option.value === value; if (option.value === value) option.setAttribute('selected', ''); else option.removeAttribute('selected'); });
     select.disabled = true;
   });
-  clone.querySelectorAll<HTMLButtonElement>('.t01-index__item').forEach((button) => {
+  clone.querySelectorAll<HTMLButtonElement>('button[data-page-target]').forEach((button) => {
     const target = button.getAttribute('data-page-target');
     if (!target) return;
     const anchor = document.createElement('a');
     anchor.className = button.className;
-    anchor.href = `#magazine-page-${String(target).padStart(2, '0')}`;
+    anchor.href = `#magazine-page-${String(target).padStart(3, '0')}`;
     anchor.innerHTML = button.innerHTML;
     button.replaceWith(anchor);
   });
@@ -101,8 +116,9 @@ export async function buildOfflineMagazineHtml(source: HTMLElement) {
 <meta name="generator" content="EVO LABS offline editorial exporter"><meta name="exported-at" content="${exportedAt}">
 <style>${cssParts.join('\n')}
 .offline-notice{max-width:794px;margin:0 auto 18px;padding:12px 16px;color:#071019;background:#ffe600;font:650 11px/1.5 'Plus Jakarta Sans Variable',sans-serif}
-.t01-command__bar button,.t01-notebook-button,.t01-lab__footer,.t01-back__actions{display:none!important}
-.t01-index__item{text-decoration:none}.t01-page select:disabled{opacity:1;color:var(--t01-ink);-webkit-text-fill-color:var(--t01-ink)}
+.t01-shell button,.t01-notebook-button,.t01-back__actions{display:none!important}
+.t01-index__item{text-decoration:none}.t01-page select:disabled,.t01-page input:disabled{opacity:1;color:var(--t01-ink);-webkit-text-fill-color:var(--t01-ink)}
+.t01-page textarea{resize:none}
 @media print{.offline-notice{display:none!important}}
 </style></head><body><div class="t01-shell"><main class="t01-reader"><div class="offline-notice no-print"><strong>ARCHIVO LOCAL · TOMO 01</strong> — Fotos, diagramas, fuentes y campos completados están embebidos. Los campos son una instantánea de solo lectura exportada el ${exportedAt.slice(0, 10)}; para editar/recalcular usá la revista online. Imprimí con A4, escala 100%, márgenes ninguno y gráficos de fondo activados.</div>${clone.outerHTML}</main></div></body></html>`;
 }

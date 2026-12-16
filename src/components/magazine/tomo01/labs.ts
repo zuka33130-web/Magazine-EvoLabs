@@ -1,10 +1,13 @@
-import type { Tomo01Lab } from './types';
+import type { Tomo01BaseLab, Tomo01Lab } from './types';
+import { TOMO01_LAB_PAGES } from './curriculum';
+import { TOMO01_LAB_ENRICHMENT } from './lab-enrichment';
+import { TOMO01_NEW_LABS } from './new-labs';
 
-const standardRead = (title: string, code: string, explanation: string): Tomo01Lab['command'] => ({
+const standardRead = (title: string, code: string, explanation: string): Tomo01BaseLab['command'] => ({
   title, code, explanation, privilege: 'Usuario estándar', mode: 'Solo lectura',
 });
 
-export const TOMO01_LABS: Record<string, Tomo01Lab> = {
+export const TOMO01_BASE_LABS: Record<string, Tomo01BaseLab> = {
   'EVO-L01': {
     id: 'EVO-L01', page: 5, kind: 'Laboratorio', title: 'Prueba cero · congelar el estado inicial',
     subtitle: 'Inventario + síntoma + entorno + métrica antes de tocar',
@@ -288,7 +291,7 @@ export const TOMO01_LABS: Record<string, Tomo01Lab> = {
     requirements: ['Baseline EVO‑L01 + Checkpoint EVO‑L05', 'Misma escena/carga y entorno comparable', 'Tres arranques/corridas por condición si están archivados', 'Checklist de apps, drivers, sync y actualizaciones'],
     baseline: 'Recuperar sin alterar los valores A originales: logon‑to‑responsive, GB libres, RAM disponible, E/S idle/carga, apertura fría/tibia y frametime.',
     controls: ['No completar A retrospectivamente desde memoria', 'Registrar cambios de Windows/driver entre fechas', 'Separar percepción subjetiva de métricas', 'Mantener outliers y explicarlos'],
-    steps: ['Reiniciar y esperar el mismo criterio de estado comparable usado en A.', 'Repetir mediciones B en la misma unidad y ventana.', 'Ejecutar checklist funcional y revisar Reliability Monitor/Event Viewer.', 'Calcular delta y dispersión por métrica; aplicar matriz de página 43.', 'Revertir el paquete o el elemento sospechoso si hay regresión; para causalidad, rehacer una variable a la vez.'],
+    steps: ['Reiniciar y esperar el mismo criterio de estado comparable usado en A.', 'Repetir mediciones B en la misma unidad y ventana.', 'Ejecutar checklist funcional y revisar Reliability Monitor/Event Viewer.', 'Calcular delta y dispersión por métrica; aplicar la matriz de EVO‑L09.', 'Revertir el paquete o el elemento sospechoso si hay regresión; para causalidad, rehacer una variable a la vez.'],
     command: standardRead('Snapshot comparable de memoria y volumen', `Get-CimInstance Win32_OperatingSystem |\n  Select-Object LastBootUpTime, @{N='FreeRAM_GiB';E={[math]::Round($_.FreePhysicalMemory / 1MB,2)}}\nGet-Volume -DriveLetter C |\n  Select-Object DriveLetter, FileSystem, @{N='Free_GiB';E={[math]::Round($_.SizeRemaining / 1GB,2)}}`, 'Repite la misma consulta de A para memoria física disponible y espacio libre en GiB. No sustituye serie temporal de E/S ni frametime; evita inventar esos valores.'),
     expected: 'Espacio libre puede subir por limpieza; logon puede cambiar por autoinicio; BIOS time no debería cambiar por apps de usuario; FPS depende de contención previa.',
     interpretation: 'Una interfaz “más ágil” por animaciones no es throughput. Procesos totales tampoco son score: Windows agrupa/divide servicios según memoria y versión.',
@@ -366,7 +369,18 @@ export const TOMO01_LABS: Record<string, Tomo01Lab> = {
   },
 };
 
+export const TOMO01_LABS: Record<string, Tomo01Lab> = Object.fromEntries(
+  Object.entries({ ...TOMO01_BASE_LABS, ...TOMO01_NEW_LABS }).map(([id, base]) => {
+    const enrichment = TOMO01_LAB_ENRICHMENT[id];
+    const lab = { ...base, ...enrichment, page: TOMO01_LAB_PAGES[id]?.A } as Tomo01Lab;
+    if (!lab.page || !lab.level || !lab.concepts?.length || !lab.prerequisites?.length || !lab.tools?.length) {
+      throw new Error(`Contrato curricular incompleto para ${id}`);
+    }
+    return [id, lab];
+  }),
+);
+
 export const TOMO01_LAB_REQUIRED_FIELDS = [
-  'id', 'objective', 'hypothesis', 'requirements', 'baseline', 'controls', 'steps', 'command',
+  'id', 'concepts', 'objective', 'hypothesis', 'requirements', 'baseline', 'controls', 'steps', 'command', 'tools',
   'expected', 'interpretation', 'commonErrors', 'reversal', 'evidence', 'conclusionRule',
 ] as const;

@@ -16,7 +16,7 @@ import {
   Download,
 } from 'lucide-react';
 import { ChapterItem } from '../types';
-import { TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
+import { TOMO01_EDITORIAL_PAGE_COUNT, TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../data/tomo01Editorial';
 import { TutorReturningUserBanner } from './tutor/TutorReturningUserBanner';
 import { TutorTomo01TourModal } from './tutor/TutorTomo01TourModal';
 import { TutorTomo01WelcomeModal } from './tutor/TutorTomo01WelcomeModal';
@@ -265,13 +265,13 @@ export const EditorialIndex: React.FC<EditorialIndexProps> = ({
           <span className="w-3 h-3 bg-yellow-400 inline-block shadow-[0_0_10px_#facc15]" />
           <div>
             <span className="font-mono-tech text-[10px] text-yellow-400 font-bold uppercase tracking-wider block">
-              EDICIÓN FACSIMILAR // 46 PÁGINAS A4
+              EDICIÓN INTEGRAL // {TOMO01_EDITORIAL_PAGE_COUNT} PÁGINAS A4
             </span>
             <h3 className="font-display font-black text-base sm:text-lg text-white uppercase tracking-tight">
               REVISTA A4 // CONOCÉ TU PC
             </h3>
             <p className="text-xs text-zinc-300 font-sans-editorial max-w-2xl mt-0.5">
-              46 páginas A4 · siete capítulos + dossier Windows · 9 laboratorios + 8 mitos · fuentes primarias y bitácora local.
+              {TOMO01_EDITORIAL_PAGE_COUNT} páginas A4 · 11 bloques + apertura · 18 laboratorios + 8 mitos en pliegos A/B · 60 fuentes y bitácora local.
             </p>
           </div>
         </div>

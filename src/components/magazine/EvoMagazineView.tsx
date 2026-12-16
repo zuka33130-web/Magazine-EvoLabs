@@ -1,13 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Columns2, Download, ExternalLink,
-  FileArchive, FileJson, FileSpreadsheet, FlaskConical, Layers, LoaderCircle,
-  NotebookPen, Printer, Rows3, Square, Trash2, X,
+  FlaskConical, Layers, LoaderCircle,
+  NotebookPen, Printer, Route as RouteIcon, Rows3, Square,
 } from 'lucide-react';
 import { TOMO01_PAGE_COUNT, TOMO01_PAGES, validateTomo01Matrix } from './tomo01/content';
-import { clearEvidenceSnapshot, downloadEvidence, readEvidenceSnapshot, TOMO01_EVIDENCE_EVENT, TOMO01_NOTEBOOK_EVENT, type EvidenceEntry } from './tomo01/evidenceStore';
+import { TOMO01_BACK_COVER_PAGE, TOMO01_INDEX_PAGE, resolveTomo01Location } from './tomo01/curriculum';
+import { TOMO01_NOTEBOOK_EVENT } from './tomo01/evidenceStore';
 import { downloadOfflineMagazine } from './tomo01/offlineExport';
 import { Tomo01Page } from './tomo01/Tomo01Page';
+import { LearningRouteDrawer, type LearningDrawerTab } from './tomo01/LearningRouteDrawer';
+import { learningStore, useLearningStore } from './tomo01/learning/learningStore';
+import { resetEvaluationSessions } from './tomo01/EvaluationPages';
+import { PRINT_HANDOFF_CHANNEL, restoreLearningDrafts, snapshotLearningDrafts } from './tomo01/learning/draftSession';
+import './tomo01/learning-drawer.css';
 import { TOMO01_EDITORIAL_PDF, TOMO01_EDITORIAL_PDF_FILENAME } from '../../data/tomo01Editorial';
 
 validateTomo01Matrix();
@@ -22,21 +28,14 @@ interface EvoMagazineViewProps {
 
 type ViewMode = 'continuous' | 'single' | 'spread';
 const clampPage = (page: number) => Math.max(1, Math.min(TOMO01_PAGE_COUNT, page));
-const pad = (n: number) => String(n).padStart(2, '0');
-
-function initialPageFromLocation(fallback: number) {
-  try {
-    const query = Number(new URLSearchParams(window.location.search).get('page'));
-    if (Number.isInteger(query) && query >= 1 && query <= TOMO01_PAGE_COUNT) return query;
-    const hash = window.location.hash.match(/magazine-page-(\d{1,2})/);
-    if (hash) return clampPage(Number(hash[1]));
-  } catch { /* fallback */ }
-  return clampPage(fallback);
-}
+const pad = (n: number) => String(n).padStart(3, '0');
 
 async function waitForEditorialAssets(root: HTMLElement | null) {
   if (document.fonts?.ready) await document.fonts.ready;
   const images = root ? Array.from(root.querySelectorAll('img')) : [];
+  // Las páginas fuera de viewport conservan lazy-loading al leer, pero impresión/offline
+  // necesitan materializarlas todas antes de esperar load/decode.
+  images.forEach((image) => { image.loading = 'eager'; });
   await Promise.all(images.map(async (image) => {
     if (!image.complete) await new Promise<void>((resolve) => { image.addEventListener('load', () => resolve(), { once: true }); image.addEventListener('error', () => resolve(), { once: true }); });
     try { await image.decode(); } catch { /* broken image is caught by QA; do not deadlock print */ }
@@ -55,64 +54,68 @@ function useWideSpread() {
   return wide;
 }
 
-const NotebookDrawer: React.FC<{ onClose: () => void; onOffline: () => void; busy: boolean }> = ({ onClose, onOffline, busy }) => {
-  const [entries, setEntries] = useState<EvidenceEntry[]>(readEvidenceSnapshot);
-  const [filter, setFilter] = useState('');
-  const [confirmClear, setConfirmClear] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const sync = () => setEntries(readEvidenceSnapshot());
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener(TOMO01_EVIDENCE_EVENT, sync);
-    window.addEventListener('keydown', key);
-    return () => { document.body.style.overflow = oldOverflow; window.removeEventListener(TOMO01_EVIDENCE_EVENT, sync); window.removeEventListener('keydown', key); previous?.focus(); };
-  }, [onClose]);
-  const filtered = useMemo(() => entries.filter((entry) => `${entry.key} ${entry.value}`.toLowerCase().includes(filter.toLowerCase())), [entries, filter]);
-  return (
-    <div className="t01-drawer-backdrop no-print" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section className="t01-drawer" role="dialog" aria-modal="true" aria-labelledby="t01-notebook-title">
-        <header className="t01-drawer__head"><div><h2 id="t01-notebook-title">Mi bitácora de evidencia</h2><p>{entries.length} campos guardados sólo en este navegador · sin cuenta ni envío</p></div><button ref={closeRef} type="button" className="t01-icon-button" onClick={onClose} aria-label="Cerrar bitácora"><X size={18} /></button></header>
-        <div className="t01-drawer__body">
-          <div className="t01-drawer__actions">
-            <button type="button" className="t01-tool-button" onClick={() => downloadEvidence('json')} disabled={!entries.length}><FileJson size={15} />Exportar JSON</button>
-            <button type="button" className="t01-tool-button" onClick={() => downloadEvidence('csv')} disabled={!entries.length}><FileSpreadsheet size={15} />Exportar CSV</button>
-            <button type="button" className="t01-tool-button" onClick={onOffline} disabled={busy}>{busy ? <LoaderCircle size={15} className="animate-spin" /> : <FileArchive size={15} />}Archivo offline</button>
-          </div>
-          <p className="t01-drawer__note"><strong>Privacidad y respaldo:</strong> localStorage pertenece a este origen y navegador. Exportá tu bitácora antes de borrar datos del sitio. Los archivos exportados declaran <code>physicalWindowsHardwareValidated: false</code>: completar campos no acredita hardware físico por sí solo.</p>
-          <label className="t01-field"><span>Filtrar por laboratorio, campo o valor</span><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Ej.: EVO-M04 o frametime" style={{ height: 40, background: '#081018', color: '#fff' }} /></label>
-          <div className="t01-drawer__entries" style={{ marginTop: 12 }}>
-            {filtered.length ? filtered.map((entry) => <div className="t01-drawer__entry" key={entry.key}><b>{entry.key}</b><span>{entry.value}</span></div>) : <div className="t01-drawer__empty">{entries.length ? 'Ningún campo coincide con el filtro.' : 'Todavía no completaste campos. Abrí cualquier laboratorio o la ficha de página 14 para empezar.'}</div>}
-          </div>
-          {entries.length > 0 && <button type="button" className="t01-tool-button" style={{ marginTop: 12, color: confirmClear ? '#071019' : '#ffac96', background: confirmClear ? '#ffac96' : undefined }} onClick={() => { if (confirmClear) { clearEvidenceSnapshot(); setEntries([]); setConfirmClear(false); } else { setConfirmClear(true); window.setTimeout(() => setConfirmClear(false), 4000); } }}><Trash2 size={14} />{confirmClear ? 'Confirmar: borrar todos los campos locales' : 'Vaciar bitácora local'}</button>}
-          <div className="t01-print-help"><strong>Dos PDF, dos propósitos</strong><b>PDF editorial:</b> edición A4 preflightada sin tus datos, lista para descargar. <b>Imprimir con mis datos:</b> abre el diálogo del navegador con los valores actuales. Elegí A4 vertical · escala 100% · márgenes ninguno · gráficos de fondo activados.</div>
-        </div>
-      </section>
-    </div>
-  );
-};
-
 export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, onBackToTomo01, onOpenInteractive, onOpenLab, initialPage = 1 }) => {
-  const [currentPage, setCurrentPage] = useState(() => initialPageFromLocation(initialPage));
+  const [initialLocation] = useState(() => resolveTomo01Location(window.location.search, window.location.hash, initialPage));
+  const [currentPage, setCurrentPage] = useState(initialLocation.page);
   const [viewMode, setViewMode] = useState<ViewMode>('continuous');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<LearningDrawerTab>('route');
+  const learning = useLearningStore();
   const [busy, setBusy] = useState<'print' | 'offline' | null>(null);
-  const [notice, setNotice] = useState('46 páginas · fuentes locales · bitácora privada');
+  const [notice, setNotice] = useState(() => initialLocation.source === 'invalid-canonical'
+    ? `El ID “${initialLocation.invalidId}” no existe; se abrió la página ${initialLocation.page}.`
+    : initialLocation.legacyPage ? `Folio legacy ${initialLocation.legacyPage} → página ${initialLocation.page} · enlace actualizado a ID estable.`
+      : `${TOMO01_PAGE_COUNT} páginas · fuentes locales · progreso guardado sólo en este navegador`);
   const stackRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<HTMLElement>(null);
   const autoPrintRan = useRef(false);
   const wideSpread = useWideSpread();
   const isInIframe = useMemo(() => { try { return window.self !== window.top; } catch { return true; } }, []);
+  const [handoffToken] = useState(() => new URLSearchParams(window.location.search).get('printHandoff'));
+  const [handoffReady, setHandoffReady] = useState(!handoffToken);
+  const lifecycleRef = useRef<string>();
+
+  useEffect(() => {
+    if (!handoffToken || handoffReady) return;
+    let channel: BroadcastChannel | undefined;
+    let timer = 0;
+    const finish = () => {
+      window.clearTimeout(timer); channel?.close();
+      try { const url = new URL(window.location.href); url.searchParams.delete('printHandoff'); window.history.replaceState(window.history.state, '', url); } catch { /* embedded */ }
+      setHandoffReady(true);
+    };
+    if ('BroadcastChannel' in window) {
+      channel = new BroadcastChannel(PRINT_HANDOFF_CHANNEL);
+      channel.onmessage = (event: MessageEvent) => {
+        if (event.data?.type !== 'payload' || event.data.token !== handoffToken || !event.data.drafts) return;
+        restoreLearningDrafts(event.data.drafts);
+        finish();
+      };
+      channel.postMessage({ type: 'request', token: handoffToken });
+    }
+    timer = window.setTimeout(finish, 5000);
+    return () => { window.clearTimeout(timer); channel?.close(); };
+  }, [handoffReady, handoffToken]);
+
+  useEffect(() => {
+    if (!learning.ready) return;
+    const last = learning.profile.events.at(-1);
+    const key = last ? `${last.revision}|${last.timestamp}|${last.type}` : 'empty';
+    if (lifecycleRef.current === undefined) { lifecycleRef.current = key; return; }
+    if (lifecycleRef.current === key) return;
+    lifecycleRef.current = key;
+    if (last?.type === 'profile-reset' || last?.type === 'profile-replaced') resetEvaluationSessions();
+  }, [learning.ready, learning.profile.events]);
 
   const updatePageQuery = useCallback((page: number) => {
-    try { const url = new URL(window.location.href); url.searchParams.set('page', String(page)); url.hash = ''; window.history.replaceState(window.history.state, '', url); } catch { /* embedded */ }
+    try { const url = new URL(window.location.href); url.searchParams.set('p', TOMO01_PAGES[page - 1].id); url.searchParams.delete('page'); url.hash = ''; window.history.replaceState(window.history.state, '', url); } catch { /* embedded */ }
   }, []);
 
   const scrollToPage = useCallback((page: number, behavior: ScrollBehavior = 'smooth') => {
-    window.setTimeout(() => document.getElementById(`magazine-page-${pad(page)}`)?.scrollIntoView({ behavior, block: 'start' }), 30);
+    // `auto` hereda html{scroll-behavior:smooth}: un deep link lejano recorría decenas de
+    // páginas y el scroll spy reescribía ?p= con folios intermedios antes de llegar.
+    const resolvedBehavior: ScrollBehavior = behavior === 'auto' ? 'instant' : behavior;
+    window.setTimeout(() => document.getElementById(`magazine-page-${pad(page)}`)?.scrollIntoView({ behavior: resolvedBehavior, block: 'start' }), 30);
   }, []);
 
   const navigateTo = useCallback((page: number, behavior: ScrollBehavior = 'smooth') => {
@@ -122,13 +125,24 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
     else readerRef.current?.scrollIntoView({ behavior, block: 'start' });
   }, [scrollToPage, updatePageQuery, viewMode]);
 
-  const spreadStart = currentPage === 1 || currentPage === 46 ? currentPage : currentPage % 2 === 0 ? currentPage : currentPage - 1;
+  const spreadStart = currentPage === 1 || currentPage === TOMO01_BACK_COVER_PAGE ? currentPage : currentPage % 2 === 0 ? currentPage : currentPage - 1;
   const stepPage = useCallback((direction: -1 | 1) => {
     const base = viewMode === 'spread' ? spreadStart : currentPage;
     navigateTo(base + direction * (viewMode === 'spread' ? 2 : 1));
   }, [currentPage, navigateTo, spreadStart, viewMode]);
 
   useEffect(() => { if (!wideSpread && viewMode === 'spread') setViewMode('single'); }, [viewMode, wideSpread]);
+  useEffect(() => { updatePageQuery(currentPage); }, [currentPage, updatePageQuery]);
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const resolved = resolveTomo01Location(window.location.search, window.location.hash, currentPage);
+      setCurrentPage(resolved.page);
+      if (viewMode === 'continuous') scrollToPage(resolved.page, 'auto');
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => { window.removeEventListener('popstate', syncFromLocation); window.removeEventListener('hashchange', syncFromLocation); };
+  }, [currentPage, scrollToPage, viewMode]);
 
   // Scroll spy uses a reading line rather than a 50% threshold, so tall mobile lab pages also update.
   useEffect(() => {
@@ -163,30 +177,58 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const open = () => setDrawerOpen(true);
+    const open = (event: Event) => {
+      const requested = (event as CustomEvent<{ tab?: LearningDrawerTab }>).detail?.tab;
+      setDrawerTab(requested || 'route');
+      setDrawerOpen(true);
+    };
     window.addEventListener(TOMO01_NOTEBOOK_EVENT, open);
     return () => window.removeEventListener(TOMO01_NOTEBOOK_EVENT, open);
   }, []);
 
   const standalonePrintUrl = useMemo(() => {
-    const url = new URL(window.location.href); url.searchParams.set('mode', 'magazine'); url.searchParams.set('print', 'true'); url.searchParams.delete('page'); return url.toString();
+    const url = new URL(window.location.href); url.searchParams.set('mode', 'magazine'); url.searchParams.set('print', 'true'); url.searchParams.delete('page'); url.searchParams.delete('p'); url.hash = ''; return url.toString();
   }, []);
 
-  const printWithData = useCallback(async () => {
-    if (isInIframe) {
-      const popup = window.open(standalonePrintUrl, '_blank', 'noopener,noreferrer');
-      if (!popup) { setDrawerOpen(true); setNotice('El navegador bloqueó la pestaña: usá el enlace de impresión en Bitácora.'); }
-      return;
+  const openStandalonePrint = useCallback(() => {
+    const token = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    const url = new URL(standalonePrintUrl); url.searchParams.set('printHandoff', token);
+    const drafts = snapshotLearningDrafts();
+    let channel: BroadcastChannel | undefined;
+    let timer = 0;
+    if (Object.keys(drafts).length && 'BroadcastChannel' in window) {
+      channel = new BroadcastChannel(PRINT_HANDOFF_CHANNEL);
+      channel.onmessage = (event: MessageEvent) => {
+        if (event.data?.type !== 'request' || event.data.token !== token) return;
+        channel?.postMessage({ type: 'payload', token, drafts });
+        window.clearTimeout(timer); timer = window.setTimeout(() => channel?.close(), 500);
+      };
+      timer = window.setTimeout(() => channel?.close(), 15000);
     }
+    // Con la feature `noopener`, window.open devuelve null incluso cuando abre la pestaña:
+    // interpretarlo como bloqueo cerraba el canal antes de transferir los borradores.
+    // La URL es same-origin; anular opener de inmediato evita reverse-tabnabbing y conserva el handle real.
+    const popup = window.open(url.toString(), '_blank');
+    if (popup) {
+      try { popup.opener = null; } catch { /* el destino same-origin no necesita acceso al opener */ }
+    } else {
+      window.clearTimeout(timer); channel?.close();
+      setNotice('El navegador bloqueó la pestaña de impresión. Permití ventanas emergentes para conservar los borradores no guardados.');
+    }
+  }, [standalonePrintUrl]);
+
+  const printWithData = useCallback(async () => {
+    if (isInIframe) { openStandalonePrint(); return; }
     setBusy('print');
     const title = document.title;
     document.title = 'EVO_TOMO_01_CONOCE_TU_PC_CON_MIS_DATOS_A4';
-    try { await waitForEditorialAssets(stackRef.current); window.print(); setNotice('Impresión preparada con 46 páginas y tus campos actuales.'); }
-    catch { setDrawerOpen(true); }
+    try { await learningStore.init(); await waitForEditorialAssets(stackRef.current); window.print(); setNotice(`Impresión preparada con ${TOMO01_PAGE_COUNT} páginas y tus campos actuales.`); }
+    catch { setDrawerTab('backup'); setDrawerOpen(true); }
     finally { setBusy(null); window.setTimeout(() => { document.title = title; }, 1500); }
-  }, [isInIframe, standalonePrintUrl]);
+  }, [isInIframe, openStandalonePrint]);
 
   useEffect(() => {
+    if (!handoffReady) return;
     const params = new URLSearchParams(window.location.search);
     if ((params.get('print') === 'true' || params.get('pdf') === 'true') && !autoPrintRan.current) {
       autoPrintRan.current = true;
@@ -195,7 +237,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
     const after = () => setBusy(null);
     window.addEventListener('afterprint', after);
     return () => window.removeEventListener('afterprint', after);
-  }, [printWithData]);
+  }, [handoffReady, printWithData]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -225,7 +267,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
       setNotice(`Archivo offline generado · ${(result.bytes / 1048576).toFixed(1)} MB · assets y fuentes embebidos.`);
     } catch (error) {
       setNotice(`No se pudo generar la copia offline: ${error instanceof Error ? error.message : 'error desconocido'}`);
-      setDrawerOpen(true);
+      setDrawerTab('backup'); setDrawerOpen(true);
     } finally { setBusy(null); }
   };
 
@@ -233,7 +275,9 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
     const anchor = document.createElement('a'); anchor.href = TOMO01_EDITORIAL_PDF; anchor.download = TOMO01_EDITORIAL_PDF_FILENAME; document.body.appendChild(anchor); anchor.click(); anchor.remove();
   };
 
-  const displayCount = viewMode === 'spread' && spreadStart < 46 && spreadStart > 1 ? `${pad(spreadStart)}–${pad(spreadStart + 1)}` : pad(currentPage);
+  if (!handoffReady) return <div className="t01-shell t01-print-handoff" role="status"><LoaderCircle size={20} className="animate-spin" /><strong>Preparando tus borradores locales para imprimir…</strong><span>Sin red · sólo esta sesión del navegador</span></div>;
+
+  const displayCount = viewMode === 'spread' && spreadStart < TOMO01_BACK_COVER_PAGE && spreadStart > 1 ? `${pad(spreadStart)}–${pad(spreadStart + 1)}` : pad(currentPage);
   return (
     <div className="t01-shell magazine-view-wrapper" data-magazine="tomo-01" data-page-count={TOMO01_PAGE_COUNT}>
       <header className="t01-toolbar magazine-header-bar no-print">
@@ -250,16 +294,17 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
             </div>
             <button type="button" className="t01-icon-button" onClick={() => stepPage(-1)} disabled={currentPage === 1} aria-label="Página anterior" title="Página anterior"><ChevronLeft size={17} /></button>
             <label><span className="t01-sr-only">Ir a página</span><select aria-label="Ir a página" value={currentPage} onChange={(e) => navigateTo(Number(e.target.value))}>{TOMO01_PAGES.map((page) => <option key={page.number} value={page.number}>{pad(page.number)} · {page.navTitle}</option>)}</select></label>
-            <span className="t01-toolbar__count" aria-live="polite"><b>{displayCount}</b> / 46</span>
-            <button type="button" className="t01-icon-button" onClick={() => stepPage(1)} disabled={viewMode === 'spread' ? spreadStart >= 46 : currentPage === 46} aria-label="Página siguiente" title="Página siguiente"><ChevronRight size={17} /></button>
+            <span className="t01-toolbar__count" aria-live="polite"><b>{displayCount}</b> / {TOMO01_PAGE_COUNT}</span>
+            <button type="button" className="t01-icon-button" onClick={() => stepPage(1)} disabled={viewMode === 'spread' ? spreadStart >= TOMO01_BACK_COVER_PAGE : currentPage === TOMO01_BACK_COVER_PAGE} aria-label="Página siguiente" title="Página siguiente"><ChevronRight size={17} /></button>
           </div>
           <div className="t01-toolbar__actions">
-            <button type="button" className="t01-tool-button" onClick={() => setDrawerOpen(true)} title="Abrir bitácora y exportaciones"><NotebookPen size={15} /><span className="t01-tool-label">Bitácora</span></button>
+            <button type="button" className="t01-tool-button" onClick={() => { setDrawerTab('route'); setDrawerOpen(true); }} title="Abrir Mi ruta y progreso"><RouteIcon size={15} /><span className="t01-tool-label">Mi ruta</span></button>
+            <button type="button" className="t01-tool-button" onClick={() => { setDrawerTab('legacy'); setDrawerOpen(true); }} title="Abrir bitácora y exportaciones"><NotebookPen size={15} /><span className="t01-tool-label">Bitácora</span></button>
             <button id="btn-imprimir-datos" type="button" className="t01-tool-button" onClick={printWithData} disabled={busy !== null} title="Imprimir con mis datos">{busy === 'print' ? <LoaderCircle size={15} className="animate-spin" /> : <Printer size={15} />}<span className="t01-tool-label">Imprimir con mis datos</span></button>
             <a id="btn-descargar-pdf" className="t01-tool-button t01-toolbar__primary" href={TOMO01_EDITORIAL_PDF} download={TOMO01_EDITORIAL_PDF_FILENAME} title="Descargar PDF editorial A4 preflightado"><Download size={15} /><span>PDF editorial</span></a>
           </div>
         </div>
-        <div className="t01-toolbar__sub"><span><i />{notice}</span><span>A4 · 210×297 mm · 46/46</span><span>Texto vectorial + foto documental + SVG</span><a href={standalonePrintUrl} target="_blank" rel="noopener noreferrer">Pestaña limpia de impresión <ExternalLink size={10} style={{ verticalAlign: 'middle' }} /></a></div>
+        <div className="t01-toolbar__sub"><span role="status"><i />{notice}</span><span>A4 · 210×297 mm · {TOMO01_PAGE_COUNT}/{TOMO01_PAGE_COUNT}</span><span>Texto vectorial + foto documental + SVG</span><button type="button" className="t01-print-tab-link" onClick={openStandalonePrint}>Pestaña limpia de impresión <ExternalLink size={10} style={{ verticalAlign: 'middle' }} /></button></div>
       </header>
 
       <main ref={readerRef} className="t01-reader magazine-scroll-container" aria-label="Lector de la revista Tomo 01">
@@ -267,7 +312,7 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
         <div id="magazine-continuous-stack" ref={stackRef} className={`t01-stack t01-stack--${viewMode} continuous-editorial-stack`} data-print-container="true">
           {TOMO01_PAGES.map((page) => {
             const isCurrent = viewMode === 'spread' ? page.number === spreadStart : page.number === currentPage;
-            const isSpreadNext = viewMode === 'spread' && spreadStart > 1 && spreadStart < 46 && page.number === spreadStart + 1;
+            const isSpreadNext = viewMode === 'spread' && spreadStart > 1 && spreadStart < TOMO01_BACK_COVER_PAGE && page.number === spreadStart + 1;
             return <div key={page.number} className={`t01-page-slot page-print-wrapper ${isCurrent ? 'is-current' : ''} ${isSpreadNext ? 'is-spread-next' : ''}`} data-slot-page={page.number}><Tomo01Page page={page} onSelectPage={navigateTo} onOpenInteractive={onOpenInteractive} onDownloadPdf={downloadEditorialPdf} /></div>;
           })}
         </div>
@@ -275,14 +320,14 @@ export const EvoMagazineView: React.FC<EvoMagazineViewProps> = ({ onBackToApp, o
 
       <nav className="t01-bottom-nav no-print" aria-label="Navegación rápida de revista">
         <button type="button" className="t01-icon-button" onClick={() => stepPage(-1)} disabled={currentPage === 1} aria-label="Anterior"><ChevronLeft size={17} /></button>
-        <span>{displayCount} / 46 · {TOMO01_PAGES[currentPage - 1].section}</span>
-        <button type="button" className="t01-tool-button" onClick={() => navigateTo(7)}><BookOpen size={14} />Índice</button>
+        <span>{displayCount} / {TOMO01_PAGE_COUNT} · {TOMO01_PAGES[currentPage - 1].section}</span>
+        <button type="button" className="t01-tool-button" onClick={() => navigateTo(TOMO01_INDEX_PAGE)}><BookOpen size={14} />Índice</button>
         {onOpenInteractive && <button type="button" className="t01-tool-button" onClick={onOpenInteractive}><FlaskConical size={14} />Academy</button>}
         {onOpenLab && <button type="button" className="t01-tool-button" onClick={onOpenLab}><Layers size={14} />Lab</button>}
-        <button type="button" className="t01-icon-button" onClick={() => stepPage(1)} disabled={currentPage === 46} aria-label="Siguiente"><ChevronRight size={17} /></button>
+        <button type="button" className="t01-icon-button" onClick={() => stepPage(1)} disabled={currentPage === TOMO01_BACK_COVER_PAGE} aria-label="Siguiente"><ChevronRight size={17} /></button>
       </nav>
 
-      {drawerOpen && <NotebookDrawer onClose={() => setDrawerOpen(false)} onOffline={handleOffline} busy={busy === 'offline'} />}
+      {drawerOpen && <LearningRouteDrawer initialTab={drawerTab} learning={learning} onClose={() => setDrawerOpen(false)} onNavigate={navigateTo} onOffline={handleOffline} busy={busy === 'offline'} />}
     </div>
   );
 };
